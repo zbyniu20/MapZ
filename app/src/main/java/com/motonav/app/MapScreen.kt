@@ -108,7 +108,7 @@ private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przel
 private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
 
 /** Ekrany aplikacji. Mapa jest zawsze pod spodem, pozostałe ekrany ją przykrywają. */
-private enum class Screen { MAP, SEARCH, SAVED, RECENT_ROUTES, RECENT_PLACES, SETTINGS }
+private enum class Screen { MAP, SEARCH, SAVED, RECENT_ROUTES, RECENT_PLACES, SETTINGS, OFFLINE }
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -140,6 +140,11 @@ fun MapScreen(mapView: MapView) {
     var fuelLoading by remember { mutableStateOf(false) }
     var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
     var roundTripLoading by remember { mutableStateOf(false) }
+
+    // --- Mapy offline i Android Auto ---
+    val offline = remember { OfflineMapsController(context) }
+    var carPlanning by remember { mutableStateOf(false) }
+    var carMessage by remember { mutableStateOf<String?>(null) }
     var lastSpeedWarnMs by remember { mutableStateOf(0L) }
     var overLimitCount by remember { mutableStateOf(0) }
 
@@ -199,7 +204,9 @@ fun MapScreen(mapView: MapView) {
                 location = myLocation,
                 bearing = myBearing,
                 destinationName = waypoints.lastOrNull()?.label ?: "",
-                rerouting = rerouting
+                rerouting = rerouting,
+                planning = carPlanning,
+                message = carMessage
             )
         )
     }
@@ -553,8 +560,8 @@ fun MapScreen(mapView: MapView) {
         publishCar()
     }
 
-    fun startNavigation() {
-        val r = route ?: return
+    fun startNavigation(given: RouteResult? = null) {
+        val r = given ?: route ?: return
         val loc = myLocation
         if (!settings.simulate && loc == null) {
             errorText = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy w ustawieniach."
@@ -689,8 +696,59 @@ fun MapScreen(mapView: MapView) {
 
     // Polecenia z Android Auto (np. "Zakończ" na ekranie w samochodzie)
     LaunchedEffect(Unit) {
+        // Wyznacza trasę i rusza od razu (działa też przy zablokowanym telefonie)
+        suspend fun startFromCar(points: List<Waypoint>, prof: String) {
+            if (navigating) stopNavigation()
+            carPlanning = true
+            carMessage = null
+            publishCar()
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    RouteApi.route(points.map { it.point }, prof, settings.avoid)
+                }
+                selectedPlace = null
+                waypoints.clear()
+                waypoints.addAll(points)
+                profile = prof
+                routes = mapOf(prof to r)
+                carPlanning = false
+                startNavigation(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                carPlanning = false
+                carMessage = e.message ?: "Nie udało się wyznaczyć trasy"
+                publishCar()
+            }
+        }
+
         CarBridge.commands.collect { command ->
-            if (command == CarCommand.STOP_NAVIGATION && navigating) stopNavigation()
+            val here = myLocation ?: CarBridge.state.value.location
+            when (command) {
+                is CarCommand.StopNavigation -> if (navigating) stopNavigation()
+
+                is CarCommand.NavigateTo -> {
+                    if (here == null) {
+                        carMessage = "Brak sygnału GPS"
+                        publishCar()
+                    } else {
+                        startFromCar(
+                            listOf(
+                                Waypoint(here, MY_POSITION_LABEL),
+                                Waypoint(command.place.point, command.place.name)
+                            ),
+                            settings.defaultProfile
+                        )
+                    }
+                }
+
+                is CarCommand.StartSavedRoute -> {
+                    val pts = command.route.waypoints.mapIndexed { i, w ->
+                        if (i == 0 && w.label == MY_POSITION_LABEL && here != null) Waypoint(here, MY_POSITION_LABEL) else w
+                    }
+                    startFromCar(pts, command.route.profile)
+                }
+            }
         }
     }
 
@@ -952,6 +1010,7 @@ fun MapScreen(mapView: MapView) {
                 DrawerItem("Historia wyszukiwania", Icons.Filled.DateRange) { menu { screen = Screen.RECENT_PLACES } }
                 DrawerItem("Zaplanuj pętlę", Icons.Filled.Refresh) { menu { showRoundTrip = true } }
                 DrawerItem("Importuj trasę GPX", Icons.Filled.Add) { menu { importGpx() } }
+                DrawerItem("Mapy offline", Icons.Filled.LocationOn) { menu { screen = Screen.OFFLINE } }
                 DrawerItem("Ustawienia", Icons.Filled.Settings) { menu { screen = Screen.SETTINGS } }
             }
         }
@@ -1166,6 +1225,31 @@ fun MapScreen(mapView: MapView) {
                     places = recentPlaces,
                     onPick = { showPlace(it) },
                     onClear = { storage.clearRecentPlaces(); recentPlaces.clear() },
+                    onBack = { screen = Screen.MAP }
+                )
+
+                Screen.OFFLINE -> OfflineMapsScreen(
+                    controller = offline,
+                    hasRoute = route != null,
+                    onDownloadVisible = {
+                        map?.projection?.visibleRegion?.latLngBounds?.let { bounds ->
+                            val stamp = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.forLanguageTag("pl-PL"))
+                                .format(java.util.Date())
+                            offline.download("Obszar $stamp", bounds, 14.0, settings.mapStyle)
+                        }
+                    },
+                    onDownloadRoute = {
+                        route?.let { r ->
+                            if (r.points.size >= 2) {
+                                val bounds = LatLngBounds.Builder()
+                                    .includes(r.points.map { LatLng(it.lat, it.lon) }).build()
+                                offline.download("Trasa: ${waypoints.lastOrNull()?.label ?: ""}", bounds, 14.0, settings.mapStyle)
+                            }
+                        }
+                    },
+                    onDownloadNetherlands = {
+                        offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, settings.mapStyle)
+                    },
                     onBack = { screen = Screen.MAP }
                 )
 

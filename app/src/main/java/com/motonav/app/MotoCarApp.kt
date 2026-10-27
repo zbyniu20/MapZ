@@ -5,11 +5,15 @@ import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
 import androidx.car.app.Session
+import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.DateTimeWithZone
 import androidx.car.app.model.Distance
+import androidx.car.app.model.ItemList
+import androidx.car.app.model.ListTemplate
+import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.NavigationManager
 import androidx.car.app.navigation.NavigationManagerCallback
@@ -63,7 +67,7 @@ class MotoCarScreen(carContext: CarContext) : Screen(carContext) {
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
-                CarBridge.send(CarCommand.STOP_NAVIGATION)
+                CarBridge.send(CarCommand.StopNavigation)
             }
         })
 
@@ -107,12 +111,13 @@ class MotoCarScreen(carContext: CarContext) : Screen(carContext) {
         val mainAction = if (s.navigating) {
             Action.Builder()
                 .setTitle("Zakończ")
-                .setOnClickListener { CarBridge.send(CarCommand.STOP_NAVIGATION) }
+                .setOnClickListener { CarBridge.send(CarCommand.StopNavigation) }
                 .build()
         } else {
+            // Wybór celu prosto z ekranu samochodu
             Action.Builder()
-                .setTitle("MotoNav")
-                .setOnClickListener { }
+                .setTitle("Cel")
+                .setOnClickListener { screenManager.push(CarDestinationScreen(carContext)) }
                 .build()
         }
 
@@ -121,9 +126,17 @@ class MotoCarScreen(carContext: CarContext) : Screen(carContext) {
 
         val progress = s.progress
         when {
+            s.planning -> builder.setNavigationInfo(
+                RoutingInfo.Builder().setLoading(true).build()
+            )
+
+            !s.navigating && s.message != null -> builder.setNavigationInfo(
+                MessageInfo.Builder("Nie udało się").setText(s.message).build()
+            )
+
             !s.navigating -> builder.setNavigationInfo(
-                MessageInfo.Builder("Zaplanuj trasę w telefonie")
-                    .setText("Potem stuknij Start — prowadzenie pojawi się tutaj")
+                MessageInfo.Builder("Dokąd jedziemy?")
+                    .setText("Stuknij „Cel” albo zaplanuj trasę w telefonie")
                     .build()
             )
 
@@ -191,4 +204,117 @@ class MotoCarScreen(carContext: CarContext) : Screen(carContext) {
         } else {
             Distance.create(meters / 1000.0, Distance.UNIT_KILOMETERS_P1)
         }
+}
+
+
+// =====================================================================
+// Wybór celu w samochodzie
+// =====================================================================
+
+/** Najwięcej pozycji na liście, ile pozwala system samochodu. */
+private fun listLimit(carContext: CarContext): Int = try {
+    carContext.getCarService(ConstraintManager::class.java)
+        .getContentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+} catch (e: Exception) {
+    6
+}
+
+/** "Dokąd jedziemy?": Dom, Praca, Ulubione, Ostatnie trasy. */
+class CarDestinationScreen(carContext: CarContext) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val storage = AppStorage(carContext)
+        val home = storage.loadHome()
+        val work = storage.loadWork()
+        val list = ItemList.Builder()
+
+        list.addItem(placeRow("Dom", home, "Ustaw dom w telefonie"))
+        list.addItem(placeRow("Praca", work, "Ustaw pracę w telefonie"))
+        list.addItem(
+            Row.Builder()
+                .setTitle("Ulubione")
+                .addText("${storage.loadFavorites().size} miejsc")
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarFavoritesScreen(carContext)) }
+                .build()
+        )
+        list.addItem(
+            Row.Builder()
+                .setTitle("Ostatnie trasy")
+                .addText("${storage.loadRecentRoutes().size} tras")
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarRecentRoutesScreen(carContext)) }
+                .build()
+        )
+
+        return ListTemplate.Builder()
+            .setTitle("Dokąd jedziemy?")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+
+    private fun placeRow(title: String, place: Place?, emptyText: String): Row {
+        val row = Row.Builder().setTitle(title)
+        if (place == null) {
+            row.addText(emptyText)
+        } else {
+            row.addText(place.detail.ifBlank { place.name })
+            row.setOnClickListener {
+                CarBridge.send(CarCommand.NavigateTo(place))
+                screenManager.popToRoot()
+            }
+        }
+        return row.build()
+    }
+}
+
+/** Ulubione miejsca. */
+class CarFavoritesScreen(carContext: CarContext) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val favorites = AppStorage(carContext).loadFavorites().take(listLimit(carContext))
+        val list = ItemList.Builder().setNoItemsMessage("Brak ulubionych. Dodaj je w telefonie przyciskiem „Zapisz”.")
+        favorites.forEach { place ->
+            val row = Row.Builder()
+                .setTitle(place.name)
+                .setOnClickListener {
+                    CarBridge.send(CarCommand.NavigateTo(place))
+                    screenManager.popToRoot()
+                }
+            if (place.detail.isNotBlank()) row.addText(place.detail)
+            list.addItem(row.build())
+        }
+        return ListTemplate.Builder()
+            .setTitle("Ulubione")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+/** Ostatnio przejechane trasy. */
+class CarRecentRoutesScreen(carContext: CarContext) : Screen(carContext) {
+
+    override fun onGetTemplate(): Template {
+        val routes = AppStorage(carContext).loadRecentRoutes().take(listLimit(carContext))
+        val list = ItemList.Builder().setNoItemsMessage("Brak tras. Trasa zapisuje się, gdy uruchomisz nawigację.")
+        routes.forEach { r ->
+            list.addItem(
+                Row.Builder()
+                    .setTitle(r.name)
+                    .addText("${formatKm(r.distanceM)} · ${formatDuration(r.timeMs)} · ${profileLabel(r.profile)}")
+                    .setOnClickListener {
+                        CarBridge.send(CarCommand.StartSavedRoute(r))
+                        screenManager.popToRoot()
+                    }
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle("Ostatnie trasy")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
 }

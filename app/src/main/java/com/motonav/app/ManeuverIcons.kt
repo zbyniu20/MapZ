@@ -1,0 +1,140 @@
+package com.motonav.app
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Rysuje strzałki manewrów (jak w Mapach Google) jako obrazki.
+ * Te same strzałki są w telefonie i w Android Auto.
+ */
+object ManeuverIcons {
+
+    private val cache = mutableMapOf<String, Bitmap>()
+
+    fun bitmap(sign: Int, sizePx: Int, color: Int = android.graphics.Color.WHITE): Bitmap =
+        cache.getOrPut("$sign-$sizePx-$color") { draw(sign, sizePx, color) }
+
+    private fun draw(sign: Int, sizePx: Int, color: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+
+        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.STROKE
+            strokeWidth = s * 0.12f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val faint = Paint(stroke).apply { alpha = 90 }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            style = Paint.Style.FILL
+        }
+
+        // Współrzędne podajemy w ułamkach rozmiaru (0..1), y rośnie w dół
+        fun pt(x: Float, y: Float) = floatArrayOf(x * s, y * s)
+
+        fun arrowHead(a: FloatArray, b: FloatArray) {
+            val angle = atan2(b[1] - a[1], b[0] - a[0])
+            val len = s * 0.26f
+            val spread = Math.toRadians(32.0).toFloat()
+            val head = Path().apply {
+                moveTo(b[0] + cos(angle) * len * 0.35f, b[1] + sin(angle) * len * 0.35f)
+                lineTo(b[0] - cos(angle - spread) * len, b[1] - sin(angle - spread) * len)
+                lineTo(b[0] - cos(angle + spread) * len, b[1] - sin(angle + spread) * len)
+                close()
+            }
+            c.drawPath(head, fill)
+        }
+
+        fun line(points: List<FloatArray>, paint: Paint, arrow: Boolean) {
+            val path = Path()
+            path.moveTo(points[0][0], points[0][1])
+            for (i in 1 until points.size) path.lineTo(points[i][0], points[i][1])
+            c.drawPath(path, paint)
+            if (arrow) arrowHead(points[points.size - 2], points[points.size - 1])
+        }
+
+        fun arc(cx: Float, cy: Float, r: Float, fromDeg: Float, toDeg: Float, steps: Int = 18): List<FloatArray> =
+            (0..steps).map { i ->
+                val a = Math.toRadians((fromDeg + (toDeg - fromDeg) * i / steps).toDouble())
+                pt(cx + r * cos(a).toFloat(), cy + r * sin(a).toFloat())
+            }
+
+        when (sign) {
+            Sign.RIGHT -> line(listOf(pt(0.36f, 0.92f), pt(0.36f, 0.46f), pt(0.80f, 0.46f)), stroke, true)
+            Sign.LEFT -> line(listOf(pt(0.64f, 0.92f), pt(0.64f, 0.46f), pt(0.20f, 0.46f)), stroke, true)
+            Sign.SLIGHT_RIGHT -> line(listOf(pt(0.40f, 0.92f), pt(0.40f, 0.58f), pt(0.74f, 0.24f)), stroke, true)
+            Sign.SLIGHT_LEFT -> line(listOf(pt(0.60f, 0.92f), pt(0.60f, 0.58f), pt(0.26f, 0.24f)), stroke, true)
+            Sign.SHARP_RIGHT -> line(listOf(pt(0.34f, 0.92f), pt(0.34f, 0.30f), pt(0.72f, 0.70f)), stroke, true)
+            Sign.SHARP_LEFT -> line(listOf(pt(0.66f, 0.92f), pt(0.66f, 0.30f), pt(0.28f, 0.70f)), stroke, true)
+            Sign.KEEP_RIGHT -> {
+                line(listOf(pt(0.5f, 0.62f), pt(0.28f, 0.20f)), faint, false)
+                line(listOf(pt(0.5f, 0.92f), pt(0.5f, 0.62f), pt(0.70f, 0.24f)), stroke, true)
+            }
+            Sign.KEEP_LEFT -> {
+                line(listOf(pt(0.5f, 0.62f), pt(0.72f, 0.20f)), faint, false)
+                line(listOf(pt(0.5f, 0.92f), pt(0.5f, 0.62f), pt(0.30f, 0.24f)), stroke, true)
+            }
+            Sign.U_TURN_LEFT, Sign.U_TURN_UNKNOWN -> {
+                val pts = listOf(pt(0.68f, 0.92f)) + arc(0.5f, 0.42f, 0.18f, 0f, -180f) + listOf(pt(0.32f, 0.66f))
+                line(pts, stroke, true)
+            }
+            Sign.U_TURN_RIGHT -> {
+                val pts = listOf(pt(0.32f, 0.92f)) + arc(0.5f, 0.42f, 0.18f, 180f, 360f) + listOf(pt(0.68f, 0.66f))
+                line(pts, stroke, true)
+            }
+            Sign.ROUNDABOUT -> {
+                // Rondo (ruch prawostronny): wjazd od dołu, objazd w prawo, wyjazd do góry
+                c.drawCircle(0.5f * s, 0.5f * s, 0.2f * s, faint)
+                val pts = listOf(pt(0.5f, 0.95f)) + arc(0.5f, 0.5f, 0.2f, 90f, -90f) + listOf(pt(0.5f, 0.12f))
+                line(pts, stroke, true)
+            }
+            Sign.FINISH -> {
+                line(listOf(pt(0.32f, 0.92f), pt(0.32f, 0.12f)), stroke, false)
+                val flag = Path().apply {
+                    moveTo(0.32f * s, 0.12f * s)
+                    lineTo(0.82f * s, 0.25f * s)
+                    lineTo(0.32f * s, 0.42f * s)
+                    close()
+                }
+                c.drawPath(flag, fill)
+            }
+            Sign.VIA_REACHED -> {
+                c.drawCircle(0.5f * s, 0.38f * s, 0.2f * s, stroke)
+                c.drawCircle(0.5f * s, 0.38f * s, 0.07f * s, fill)
+                line(listOf(pt(0.5f, 0.6f), pt(0.5f, 0.92f)), stroke, false)
+            }
+            else -> line(listOf(pt(0.5f, 0.92f), pt(0.5f, 0.18f)), stroke, true)
+        }
+        return bmp
+    }
+
+    /** Znacznik "moja pozycja" jako strzałka kierunku (jak w Mapach Google). */
+    fun puck(sizePx: Int): Bitmap = cache.getOrPut("puck-$sizePx") {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        val blue = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(30, 111, 232) }
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(70, 0, 0, 0) }
+        c.drawCircle(s / 2, s / 2 + s * 0.03f, s * 0.42f, shadow)
+        c.drawCircle(s / 2, s / 2, s * 0.42f, white)
+        c.drawCircle(s / 2, s / 2, s * 0.34f, blue)
+        val arrow = Path().apply {
+            moveTo(s * 0.5f, s * 0.22f)
+            lineTo(s * 0.70f, s * 0.70f)
+            lineTo(s * 0.5f, s * 0.60f)
+            lineTo(s * 0.30f, s * 0.70f)
+            close()
+        }
+        c.drawPath(arrow, white)
+        bmp
+    }
+}

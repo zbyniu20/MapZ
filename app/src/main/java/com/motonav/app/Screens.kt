@@ -696,3 +696,125 @@ fun profileLabel(profile: String) = when (profile) {
     "bardzo" -> "Bardzo kręta"
     else -> "Kręta"
 }
+
+// =====================================================================
+// Mapy offline
+// =====================================================================
+
+@Composable
+fun OfflineMapsScreen(
+    controller: OfflineMapsController,
+    hasRoute: Boolean,
+    onDownloadVisible: () -> Unit,
+    onDownloadRoute: () -> Unit,
+    onDownloadNetherlands: () -> Unit,
+    onBack: () -> Unit
+) {
+    val busy = controller.downloadingName != null
+    ScreenScaffold(title = "Mapy offline", onBack = onBack) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Text(
+                "Pobrana mapa działa bez internetu, np. w miejscach bez zasięgu. " +
+                        "Trasę wyznacz, mając zasięg — samo prowadzenie po trasie działa już offline. " +
+                        "Pobieraj przez Wi-Fi.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+
+            // Trwające pobieranie
+            controller.downloadingName?.let { name ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.padding(16.dp).fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text("Pobieram: $name", style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { controller.downloadPercent / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text("${controller.downloadPercent}%", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            }
+            controller.message?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            }
+
+            SectionTitle("Pobierz")
+            OfflineOption(
+                title = "Obszar widoczny na mapie",
+                subtitle = "Pełne szczegóły (wszystkie drogi i nazwy ulic). Najpierw ustaw mapę na wybranym obszarze.",
+                enabled = !busy,
+                onClick = onDownloadVisible
+            )
+            OfflineOption(
+                title = "Okolica aktualnej trasy",
+                subtitle = if (hasRoute) "Pełne szczegóły wokół wyznaczonej trasy" else "Najpierw wyznacz trasę",
+                enabled = !busy && hasRoute,
+                onClick = onDownloadRoute
+            )
+            OfflineOption(
+                title = "Cała Holandia (przegląd)",
+                subtitle = "Drogi i miasta w całym kraju, bez najdrobniejszych szczegółów. Zwykle kilkaset MB.",
+                enabled = !busy,
+                onClick = onDownloadNetherlands
+            )
+
+            SectionTitle("Pobrane mapy")
+            if (controller.areas.isEmpty()) {
+                EmptyInfo("Nie masz jeszcze pobranych map.")
+            } else {
+                controller.areas.forEach { area ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundIcon(Icons.Filled.Place, highlighted = area.complete)
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(area.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                String.format(Locale.US, "%.0f MB", area.sizeBytes / 1_048_576.0) +
+                                        if (area.complete) " · gotowe" else " · ${area.percent}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { controller.delete(area.id) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Usuń",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineOption(title: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("Pobierz", color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
