@@ -1,9 +1,6 @@
 package com.motonav.app
 
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.Screen
@@ -183,19 +180,9 @@ class MotoCarScreen(carContext: CarContext) : Screen(carContext) {
         else -> Maneuver.TYPE_STRAIGHT
     }
 
-    /** Ikona strzałki rysowana w pamięci (bez dodatkowych plików graficznych). */
+    /** Ikona strzałki: ta sama wektorowa strzałka co w telefonie. */
     private fun arrowIcon(sign: Int): CarIcon = iconCache.getOrPut(sign) {
-        val size = 128
-        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            textSize = 100f
-            textAlign = Paint.Align.CENTER
-        }
-        val y = size / 2f - (paint.descent() + paint.ascent()) / 2f
-        canvas.drawText(Sign.arrow(sign), size / 2f, y, paint)
-        CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
+        CarIcon.Builder(IconCompat.createWithBitmap(ManeuverIcons.bitmap(sign, 128))).build()
     }
 
     private fun carDistance(meters: Double): Distance =

@@ -1,6 +1,11 @@
 package com.motonav.app
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -38,13 +44,21 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -130,6 +144,17 @@ fun BottomPanel(content: @Composable () -> Unit) {
     }
 }
 
+/** Strzałka manewru rysowana wektorowo (ostra w każdym rozmiarze). */
+@Composable
+fun ManeuverIcon(sign: Int, sizeDp: Int, color: Color = Color.White) {
+    val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }
+    val argb = android.graphics.Color.argb(
+        (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
+    )
+    val bmp = remember(sign, px, argb) { ManeuverIcons.bitmap(sign, px, argb).asImageBitmap() }
+    Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(sizeDp.dp))
+}
+
 fun arrivalClock(remainingMs: Long): String =
     SimpleDateFormat("HH:mm", Locale.forLanguageTag("pl-PL")).format(Date(System.currentTimeMillis() + remainingMs))
 
@@ -146,7 +171,9 @@ fun BrowseTop(
     onHome: () -> Unit,
     onWork: () -> Unit,
     onSaved: () -> Unit,
-    onRecent: () -> Unit
+    onRecent: () -> Unit,
+    onRoundTrip: () -> Unit,
+    onImportGpx: () -> Unit
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Surface(
@@ -183,7 +210,9 @@ fun BrowseTop(
             ChipButton(if (hasHome) "Dom" else "Ustaw dom", Icons.Filled.Home, onClick = onHome)
             ChipButton(if (hasWork) "Praca" else "Ustaw pracę", Icons.Filled.Star, onClick = onWork)
             ChipButton("Zapisane", Icons.Filled.Star, onClick = onSaved)
+            ChipButton("Pętla", Icons.Filled.Refresh, onClick = onRoundTrip)
             ChipButton("Ostatnie trasy", Icons.Filled.DateRange, onClick = onRecent)
+            ChipButton("Import GPX", Icons.Filled.Add, onClick = onImportGpx)
         }
     }
 }
@@ -263,8 +292,7 @@ fun PlaceCard(
 fun DirectionsTop(
     waypoints: List<Waypoint>,
     profile: String,
-    timeKreta: Long?,
-    timeAuto: Long?,
+    times: Map<String, Long>,
     avoidCount: Int,
     onBack: () -> Unit,
     onSwap: () -> Unit,
@@ -334,14 +362,12 @@ fun DirectionsTop(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ChipButton(
-                "Kręta" + (timeKreta?.let { " · " + formatDuration(it) } ?: ""),
-                selected = profile == "kreta", onClick = { onProfile("kreta") }
-            )
-            ChipButton(
-                "Najszybsza" + (timeAuto?.let { " · " + formatDuration(it) } ?: ""),
-                selected = profile == "auto", onClick = { onProfile("auto") }
-            )
+            listOf("kreta", "bardzo", "auto").forEach { prof ->
+                ChipButton(
+                    profileLabel(prof) + (times[prof]?.let { " · " + formatDuration(it) } ?: ""),
+                    selected = profile == prof, onClick = { onProfile(prof) }
+                )
+            }
             ChipButton(
                 if (avoidCount > 0) "Opcje ($avoidCount)" else "Opcje",
                 Icons.Filled.Settings, onClick = onOptions
@@ -358,6 +384,10 @@ fun DirectionsSheet(
     errorText: String?,
     simulate: Boolean,
     avoid: AvoidOptions,
+    weather: List<WeatherPoint>,
+    fuelLoading: Boolean,
+    onFuel: () -> Unit,
+    onExportGpx: () -> Unit,
     onStart: () -> Unit
 ) {
     BottomPanel {
@@ -397,6 +427,58 @@ fun DirectionsSheet(
                 }
             }
         }
+        // Pogoda na trasie
+        if (route != null && weather.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        weather.forEach { w ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(w.label, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${WeatherService.icon(w.rainChance)} ${w.temperatureC}°",
+                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("deszcz ${w.rainChance}% · ${w.windKmh} km/h",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    val maxRain = weather.maxOf { it.rainChance }
+                    if (maxRain >= 50) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Uwaga: na trasie możliwy deszcz ($maxRain%) — weź przeciwdeszczówkę",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                }
+            }
+        }
+
+        // Dodatkowe akcje: stacje paliw, eksport GPX
+        if (route != null) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(onClick = onFuel, shape = RoundedCornerShape(50)) {
+                    if (fuelLoading) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text("⛽ Stacje na trasie")
+                }
+                OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50)) {
+                    Text("Eksport GPX")
+                }
+            }
+        }
+
         Spacer(Modifier.height(14.dp))
         Button(
             onClick = onStart,
@@ -426,6 +508,98 @@ fun RouteOptionsDialog(avoid: AvoidOptions, onChange: (AvoidOptions) -> Unit, on
                 OptionRow("Dróg nieutwardzonych", avoid.unpaved) { onChange(avoid.copy(unpaved = it)) }
             }
         }
+    )
+}
+
+/** Planowanie pętli (wycieczka z powrotem do startu). */
+@Composable
+fun RoundTripDialog(loading: Boolean, onPlan: (Int, String) -> Unit, onDismiss: () -> Unit) {
+    var km by remember { mutableFloatStateOf(100f) }
+    var curvy by remember { mutableStateOf("kreta") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Zaplanuj pętlę") },
+        text = {
+            Column {
+                Text("Wycieczka z Twojej pozycji z powrotem do startu.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                Text("Długość: ${km.toInt()} km", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold)
+                Slider(value = km, onValueChange = { km = it }, valueRange = 30f..300f, steps = 26)
+                Spacer(Modifier.height(8.dp))
+                Text("Rodzaj:", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChipButton("Kręta", selected = curvy == "kreta", onClick = { curvy = "kreta" })
+                    ChipButton("Bardzo kręta", selected = curvy == "bardzo", onClick = { curvy = "bardzo" })
+                }
+                if (loading) {
+                    Spacer(Modifier.height(14.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Szukam ciekawej pętli…")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onPlan(km.toInt(), curvy) }, enabled = !loading) {
+                Text("Wyznacz")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Anuluj") } }
+    )
+}
+
+/** Lista stacji paliw wzdłuż trasy. Stuknięcie dodaje stację jako przystanek. */
+@Composable
+fun FuelDialog(
+    stations: List<FuelStation>,
+    loading: Boolean,
+    onPick: (FuelStation) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("⛽ Stacje paliw na trasie") },
+        text = {
+            when {
+                loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Szukam stacji wzdłuż trasy…")
+                }
+                stations.isEmpty() -> Text("Nie znaleziono stacji w pobliżu trasy.")
+                else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                    items(stations) { st ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPick(st) }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("⛽", fontSize = 22.sp)
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(st.name, style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("po ${formatDistanceShort(st.distanceFromStartM)} od startu",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text("Dodaj", color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
     )
 }
 
@@ -480,12 +654,12 @@ fun NavigationOverlay(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val arrow = when {
-                        arrived -> "🏁"
-                        next != null -> Sign.arrow(next.sign)
-                        else -> "⬆"
+                    val iconSign = when {
+                        arrived -> Sign.FINISH
+                        next != null -> next.sign
+                        else -> Sign.CONTINUE
                     }
-                    Text(arrow, fontSize = 46.sp, color = Color.White)
+                    ManeuverIcon(iconSign, 64)
                     Spacer(Modifier.width(16.dp))
                     Column {
                         when {
@@ -517,7 +691,7 @@ fun NavigationOverlay(
                     ) {
                         Text("Potem", color = Color(0xFFE3F2EA), fontSize = 16.sp)
                         Spacer(Modifier.width(8.dp))
-                        Text(Sign.arrow(then.sign), color = Color.White, fontSize = 22.sp)
+                        ManeuverIcon(then.sign, 26)
                     }
                 }
             }

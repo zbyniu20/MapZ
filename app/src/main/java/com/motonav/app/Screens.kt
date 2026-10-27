@@ -578,6 +578,9 @@ fun SettingsScreen(
                 ProfilePill("Kręta", settings.defaultProfile == "kreta") {
                     onSettingsChange(settings.copy(defaultProfile = "kreta"))
                 }
+                ProfilePill("Bardzo kręta", settings.defaultProfile == "bardzo") {
+                    onSettingsChange(settings.copy(defaultProfile = "bardzo"))
+                }
             }
 
             SectionTitle("Opcje trasy: unikaj")
@@ -688,4 +691,8 @@ fun formatDuration(ms: Long): String {
     return if (h > 0) "$h h ${m.toString().padStart(2, '0')} min" else "$m min"
 }
 
-fun profileLabel(profile: String) = if (profile == "auto") "Najszybsza" else "Kręta"
+fun profileLabel(profile: String) = when (profile) {
+    "auto" -> "Najszybsza"
+    "bardzo" -> "Bardzo kręta"
+    else -> "Kręta"
+}
