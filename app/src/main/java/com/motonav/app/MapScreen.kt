@@ -9,6 +9,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.os.Build
 import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -169,6 +170,22 @@ fun MapScreen(mapView: MapView) {
         if (settings.voiceOn) voice.speak(text)
     }
 
+    /** Wysyła aktualny stan nawigacji do Android Auto (ekran w samochodzie). */
+    fun publishCar() {
+        CarBridge.publish(
+            CarNavState(
+                navigating = navigating,
+                arrived = arrived,
+                progress = progress,
+                routePoints = navRoute?.points ?: emptyList(),
+                location = myLocation,
+                bearing = myBearing,
+                destinationName = waypoints.lastOrNull()?.label ?: "",
+                rerouting = rerouting
+            )
+        )
+    }
+
     // Ekran nie gaśnie w czasie nawigacji
     DisposableEffect(navigating) {
         view.keepScreenOn = navigating
@@ -178,12 +195,24 @@ fun MapScreen(mapView: MapView) {
     // Prośba o dostęp do lokalizacji przy pierwszym uruchomieniu
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { result -> hasLocationPermission = result.values.any { it } }
+    ) { result ->
+        hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
+    }
 
     LaunchedEffect(Unit) {
-        if (!hasLocationPermission) {
+        // Pytamy, jeśli brakuje lokalizacji ALBO (Android 13+) zgody na powiadomienia
+        val needsNotifications = Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        if (!hasLocationPermission || needsNotifications) {
             permissionLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                buildList {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    // Powiadomienie "MotoNav prowadzi do celu" (Android 13 i nowsze)
+                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                }.toTypedArray()
             )
         }
     }
@@ -333,12 +362,13 @@ fun MapScreen(mapView: MapView) {
             } finally {
                 offRouteCount = 0
                 rerouting = false
+                publishCar()
             }
         }
     }
 
     // Wywoływane przy każdej nowej pozycji (prawdziwej z GPS albo z symulacji)
-    fun onNewLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
+    fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
         myLocation = p
         if (bearing != null) myBearing = bearing
         speedKmh = speed
@@ -367,6 +397,11 @@ fun MapScreen(mapView: MapView) {
             lastRerouteMs = now
             reroute(p)
         }
+    }
+
+    fun onNewLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
+        handleLocation(p, bearing, speed)
+        publishCar()
     }
 
     fun startNavigation() {
@@ -407,15 +442,20 @@ fun MapScreen(mapView: MapView) {
         selectedPlace = null
         navigating = true
         say("Nawigacja rozpoczęta")
+        // Usługa w tle: nawigacja działa przy zgaszonym ekranie i w Android Auto
+        NavForegroundService.start(context)
+        publishCar()
     }
 
     fun stopNavigation() {
+        NavForegroundService.stop(context)
         navigating = false
         arrived = false
         progress = null
         navRoute = null
         engine = null
         following = true
+        publishCar()
         map?.let { m ->
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
@@ -496,6 +536,13 @@ fun MapScreen(mapView: MapView) {
             }
         }
         onDispose { lm.removeUpdates(listener) }
+    }
+
+    // Polecenia z Android Auto (np. "Zakończ" na ekranie w samochodzie)
+    LaunchedEffect(Unit) {
+        CarBridge.commands.collect { command ->
+            if (command == CarCommand.STOP_NAVIGATION && navigating) stopNavigation()
+        }
     }
 
     LaunchedEffect(navigating, settings.simulate, engine) {

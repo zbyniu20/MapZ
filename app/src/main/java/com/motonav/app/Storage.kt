@@ -7,7 +7,7 @@ import org.json.JSONObject
 const val MY_POSITION_LABEL = "Moja pozycja"
 
 /** Miejsce znalezione w wyszukiwarce, np. "Arnhem" albo "Dorpsstraat 12". */
-data class Place(val name: String, val detail: String, val point: GeoPoint)
+data class Place(val name: String, val detail: String, val point: GeoPoint, val city: String = "")
 
 /** Punkt trasy z nazwą wyświetlaną na liście. */
 data class Waypoint(val point: GeoPoint, val label: String)
@@ -152,12 +152,13 @@ class AppStorage(context: Context) {
     private fun pointFromJson(o: JSONObject) = GeoPoint(o.getDouble("lat"), o.getDouble("lon"))
 
     private fun placeToJson(p: Place) = JSONObject()
-        .put("name", p.name).put("detail", p.detail).put("point", pointToJson(p.point))
+        .put("name", p.name).put("detail", p.detail).put("city", p.city).put("point", pointToJson(p.point))
 
     private fun placeFromJson(o: JSONObject) = Place(
         name = o.optString("name", ""),
         detail = o.optString("detail", ""),
-        point = pointFromJson(o.getJSONObject("point"))
+        point = pointFromJson(o.getJSONObject("point")),
+        city = o.optString("city", "")
     )
 
     private fun routeToJson(r: SavedRoute): JSONObject {

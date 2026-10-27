@@ -82,6 +82,6 @@ object PlaceSearch {
             prop("country")
         ).filter { it.isNotBlank() }.joinToString(", ")
 
-        return Place(name, detail, GeoPoint(lat = coords.getDouble(1), lon = coords.getDouble(0)))
+        return Place(name, detail, GeoPoint(lat = coords.getDouble(1), lon = coords.getDouble(0)), city = city)
     }
 }

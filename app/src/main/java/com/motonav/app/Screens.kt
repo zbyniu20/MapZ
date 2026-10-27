@@ -56,7 +56,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -177,6 +179,44 @@ fun PlaceRow(
     }
 }
 
+/** Wiersz podpowiedzi: stuknięcie przenosi tekst do pola, "Wybierz" wybiera miejsce. */
+@Composable
+fun SuggestionRow(
+    place: Place,
+    onFill: () -> Unit,
+    onSelect: () -> Unit,
+    onAdd: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onFill)
+            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RoundIcon(Icons.Filled.Place)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(place.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (place.detail.isNotBlank()) {
+                Text(
+                    place.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        TextButton(onClick = onSelect) { Text("Wybierz") }
+        if (onAdd != null) {
+            IconButton(onClick = onAdd) {
+                Icon(Icons.Filled.Add, contentDescription = "Dodaj jako przystanek")
+            }
+        }
+    }
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(
@@ -214,7 +254,9 @@ fun SearchScreen(
     onAddStop: (Place) -> Unit,
     onBack: () -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
+    // Pole tekstowe z pozycją kursora (żeby po stuknięciu w podpowiedź kursor stanął przy nazwie ulicy)
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val query = field.text
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -254,15 +296,15 @@ fun SearchScreen(
 
     ScreenScaffold(title = title, onBack = onBack) {
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = field,
+            onValueChange = { field = it },
             placeholder = { Text("Wpisz adres, miasto lub miejsce") },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 if (searching) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
+                    IconButton(onClick = { field = TextFieldValue("") }) {
                         Icon(Icons.Filled.Close, contentDescription = "Wyczyść")
                     }
                 }
@@ -270,7 +312,12 @@ fun SearchScreen(
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            // "Szukaj" na klawiaturze wybiera pierwszą podpowiedź
+            keyboardActions = KeyboardActions(onSearch = {
+                val first = results.firstOrNull()
+                keyboard?.hide()
+                if (first != null) onPick(first)
+            }),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
@@ -280,6 +327,16 @@ fun SearchScreen(
         Spacer(Modifier.height(8.dp))
 
         val pick: (Place) -> Unit = { keyboard?.hide(); onPick(it) }
+
+        // Stuknięcie w podpowiedź: przenosi ją do pola wyszukiwania.
+        // Kursor staje zaraz za nazwą ulicy, żeby od razu dopisać numer domu.
+        val fill: (Place) -> Unit = { p ->
+            val head = p.name + " "
+            val tail = if (p.city.isNotBlank() && p.city != p.name) ", ${p.city}" else ""
+            field = TextFieldValue(head + tail, selection = TextRange(head.length))
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
         val add: ((Place) -> Unit)? =
             if (purpose == SearchPurpose.DESTINATION) { p -> keyboard?.hide(); onAddStop(p) } else null
 
@@ -311,9 +368,24 @@ fun SearchScreen(
                 if (!searching && error == null && results.isEmpty()) {
                     item { EmptyInfo("Nic nie znaleziono. Spróbuj wpisać inaczej.") }
                 }
+                if (results.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Stuknij podpowiedź, aby przenieść ją do pola i dopisać numer domu. " +
+                                    "„Wybierz” pokazuje miejsce na mapie.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 items(results) { p ->
-                    PlaceRow(p, Icons.Filled.Place,
-                        onClick = { pick(p) }, onAdd = add?.let { a -> { a(p) } })
+                    SuggestionRow(
+                        place = p,
+                        onFill = { fill(p) },
+                        onSelect = { pick(p) },
+                        onAdd = add?.let { a -> { a(p) } }
+                    )
                 }
             }
         }
