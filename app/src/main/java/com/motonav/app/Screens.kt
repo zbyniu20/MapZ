@@ -1,0 +1,619 @@
+package com.motonav.app
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// =====================================================================
+// Wspólne elementy wyglądu
+// =====================================================================
+
+/** Pełnoekranowa karta z paskiem tytułu i strzałką "wstecz". */
+@Composable
+fun ScreenScaffold(
+    title: String,
+    onBack: () -> Unit,
+    action: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit
+) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(modifier = Modifier.statusBarsPadding().navigationBarsPadding()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wstecz")
+                }
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
+                )
+                action?.invoke()
+            }
+            content()
+        }
+    }
+}
+
+/** Zaokrąglony przycisk-przełącznik, np. "Najszybsza" / "Kręta". */
+@Composable
+fun ProfilePill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 4.dp
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/** Okrągła ikonka w kolorze aplikacji. */
+@Composable
+fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
+    Surface(
+        shape = CircleShape,
+        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.size(40.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/** Wiersz z miejscem: ikonka, nazwa, opis i opcjonalny przycisk "+". */
+@Composable
+fun PlaceRow(
+    place: Place,
+    icon: ImageVector,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    onAdd: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RoundIcon(icon, highlighted)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(place.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (place.detail.isNotBlank()) {
+                Text(
+                    place.detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (onAdd != null) {
+            IconButton(onClick = onAdd) {
+                Icon(Icons.Filled.Add, contentDescription = "Dodaj jako przystanek")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)
+    )
+}
+
+@Composable
+private fun EmptyInfo(text: String) {
+    Text(
+        text,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(24.dp)
+    )
+}
+
+// =====================================================================
+// Ekran wyszukiwania
+// =====================================================================
+
+enum class SearchPurpose { DESTINATION, ADD_STOP, HOME, WORK }
+
+@Composable
+fun SearchScreen(
+    purpose: SearchPurpose,
+    near: GeoPoint?,
+    home: Place?,
+    work: Place?,
+    recentPlaces: List<Place>,
+    onPick: (Place) -> Unit,
+    onAddStop: (Place) -> Unit,
+    onBack: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    // Podpowiedzi: szukamy 0,35 s po tym, jak przestaniesz pisać
+    LaunchedEffect(query) {
+        error = null
+        val q = query.trim()
+        if (q.length < 3) {
+            results = emptyList()
+            searching = false
+            return@LaunchedEffect
+        }
+        delay(350)
+        searching = true
+        try {
+            results = withContext(Dispatchers.IO) { PlaceSearch.search(q, near) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Błąd wyszukiwania"
+        } finally {
+            searching = false
+        }
+    }
+
+    val title = when (purpose) {
+        SearchPurpose.DESTINATION -> "Dokąd jedziemy?"
+        SearchPurpose.ADD_STOP -> "Dodaj przystanek"
+        SearchPurpose.HOME -> "Adres domowy"
+        SearchPurpose.WORK -> "Adres pracy"
+    }
+
+    ScreenScaffold(title = title, onBack = onBack) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Wpisz adres, miasto lub miejsce") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searching) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else if (query.isNotEmpty()) {
+                    IconButton(onClick = { query = "" }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Wyczyść")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .focusRequester(focusRequester)
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        val pick: (Place) -> Unit = { keyboard?.hide(); onPick(it) }
+        val add: ((Place) -> Unit)? =
+            if (purpose == SearchPurpose.DESTINATION) { p -> keyboard?.hide(); onAddStop(p) } else null
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            if (query.trim().length < 3) {
+                val choosingSaved = purpose == SearchPurpose.HOME || purpose == SearchPurpose.WORK
+                if (!choosingSaved && (home != null || work != null)) {
+                    item { SectionTitle("Zapisane") }
+                    if (home != null) item {
+                        PlaceRow(home, Icons.Filled.Home, highlighted = true,
+                            onClick = { pick(home) }, onAdd = add?.let { a -> { a(home) } })
+                    }
+                    if (work != null) item {
+                        PlaceRow(work, Icons.Filled.Star, highlighted = true,
+                            onClick = { pick(work) }, onAdd = add?.let { a -> { a(work) } })
+                    }
+                }
+                item { SectionTitle("Ostatnio wyszukiwane") }
+                if (recentPlaces.isEmpty()) {
+                    item { EmptyInfo("Tu pojawią się miejsca, których szukałeś.") }
+                } else {
+                    items(recentPlaces) { p ->
+                        PlaceRow(p, Icons.Filled.DateRange,
+                            onClick = { pick(p) }, onAdd = add?.let { a -> { a(p) } })
+                    }
+                }
+            } else {
+                error?.let { e -> item { EmptyInfo("Błąd: $e") } }
+                if (!searching && error == null && results.isEmpty()) {
+                    item { EmptyInfo("Nic nie znaleziono. Spróbuj wpisać inaczej.") }
+                }
+                items(results) { p ->
+                    PlaceRow(p, Icons.Filled.Place,
+                        onClick = { pick(p) }, onAdd = add?.let { a -> { a(p) } })
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// Ostatnie trasy
+// =====================================================================
+
+@Composable
+fun RecentRoutesScreen(
+    routes: List<SavedRoute>,
+    onPick: (SavedRoute) -> Unit,
+    onClear: () -> Unit,
+    onBack: () -> Unit
+) {
+    val dateFormat = remember { SimpleDateFormat("d MMM, HH:mm", Locale.forLanguageTag("pl-PL")) }
+    ScreenScaffold(
+        title = "Ostatnie trasy",
+        onBack = onBack,
+        action = { if (routes.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+    ) {
+        if (routes.isEmpty()) {
+            EmptyInfo("Nie masz jeszcze żadnych tras. Trasa zapisuje się tutaj, gdy uruchomisz nawigację.")
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(routes) { r ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(r) }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundIcon(Icons.Filled.Place, highlighted = r.profile == "kreta")
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "${formatKm(r.distanceM)} · ${formatDuration(r.timeMs)} · " +
+                                        "${profileLabel(r.profile)} · ${dateFormat.format(Date(r.savedAt))}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// Ostatnie miejsca
+// =====================================================================
+
+@Composable
+fun RecentPlacesScreen(
+    places: List<Place>,
+    onPick: (Place) -> Unit,
+    onClear: () -> Unit,
+    onBack: () -> Unit
+) {
+    ScreenScaffold(
+        title = "Ostatnie miejsca",
+        onBack = onBack,
+        action = { if (places.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+    ) {
+        if (places.isEmpty()) {
+            EmptyInfo("Nie szukałeś jeszcze żadnych miejsc.")
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(places) { p ->
+                    PlaceRow(p, Icons.Filled.DateRange, onClick = { onPick(p) })
+                }
+            }
+        }
+    }
+}
+
+// =====================================================================
+// Zapisane miejsca: dom, praca, ulubione
+// =====================================================================
+
+@Composable
+fun SavedPlacesScreen(
+    home: Place?,
+    work: Place?,
+    favorites: List<Place>,
+    onOpen: (Place) -> Unit,
+    onSetHome: () -> Unit,
+    onSetWork: () -> Unit,
+    onRemoveHome: () -> Unit,
+    onRemoveWork: () -> Unit,
+    onRemoveFavorite: (Place) -> Unit,
+    onBack: () -> Unit
+) {
+    ScreenScaffold(title = "Zapisane", onBack = onBack) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item { SectionTitle("Twoje miejsca") }
+            item {
+                SavedSlot("Dom", home, Icons.Filled.Home, onOpen, onSetHome, onRemoveHome)
+            }
+            item {
+                SavedSlot("Praca", work, Icons.Filled.Star, onOpen, onSetWork, onRemoveWork)
+            }
+            item { SectionTitle("Ulubione") }
+            if (favorites.isEmpty()) {
+                item { EmptyInfo("Wyszukaj miejsce i stuknij „Zapisz”, żeby dodać je do ulubionych.") }
+            } else {
+                items(favorites) { p ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            PlaceRow(p, Icons.Filled.Star, highlighted = true, onClick = { onOpen(p) })
+                        }
+                        IconButton(onClick = { onRemoveFavorite(p) }) {
+                            Icon(Icons.Filled.Delete, contentDescription = "Usuń z ulubionych",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedSlot(
+    title: String,
+    place: Place?,
+    icon: ImageVector,
+    onOpen: (Place) -> Unit,
+    onSet: () -> Unit,
+    onRemove: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { if (place != null) onOpen(place) else onSet() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RoundIcon(icon, highlighted = place != null)
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                place?.let { it.detail.ifBlank { it.name } } ?: "Stuknij, aby ustawić",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        TextButton(onClick = onSet) { Text(if (place == null) "Ustaw" else "Zmień") }
+        if (place != null) {
+            IconButton(onClick = onRemove) {
+                Icon(Icons.Filled.Delete, contentDescription = "Usuń",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// =====================================================================
+// Ustawienia
+// =====================================================================
+
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    onSettingsChange: (AppSettings) -> Unit,
+    onClearRoutes: () -> Unit,
+    onClearPlaces: () -> Unit,
+    onBack: () -> Unit
+) {
+    ScreenScaffold(title = "Ustawienia", onBack = onBack) {
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+
+            SectionTitle("Domyślny rodzaj trasy")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ProfilePill("Najszybsza", settings.defaultProfile == "auto") {
+                    onSettingsChange(settings.copy(defaultProfile = "auto"))
+                }
+                ProfilePill("Kręta", settings.defaultProfile == "kreta") {
+                    onSettingsChange(settings.copy(defaultProfile = "kreta"))
+                }
+            }
+
+            SectionTitle("Opcje trasy: unikaj")
+            SettingSwitch(
+                title = "Autostrad i dróg ekspresowych",
+                subtitle = "Trasa ominie je, jeśli to tylko możliwe",
+                checked = settings.avoid.highways,
+                onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(highways = it))) }
+            )
+            SettingSwitch(
+                title = "Promów",
+                subtitle = "W Holandii jest ich sporo na rzekach",
+                checked = settings.avoid.ferries,
+                onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(ferries = it))) }
+            )
+            SettingSwitch(
+                title = "Dróg nieutwardzonych",
+                subtitle = "Szuter, ziemia, piach",
+                checked = settings.avoid.unpaved,
+                onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(unpaved = it))) }
+            )
+
+            SectionTitle("Styl mapy")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ProfilePill("Auto", settings.mapStyle == "auto") {
+                    onSettingsChange(settings.copy(mapStyle = "auto"))
+                }
+                ProfilePill("Kolor", settings.mapStyle == "liberty") {
+                    onSettingsChange(settings.copy(mapStyle = "liberty"))
+                }
+                ProfilePill("Jasna", settings.mapStyle == "positron") {
+                    onSettingsChange(settings.copy(mapStyle = "positron"))
+                }
+                ProfilePill("Ciemna", settings.mapStyle == "dark") {
+                    onSettingsChange(settings.copy(mapStyle = "dark"))
+                }
+            }
+            Text(
+                "Auto: kolorowa w dzień, ciemna wieczorem i w nocy.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
+            SectionTitle("Nawigacja")
+            SettingSwitch(
+                title = "Komunikaty głosowe",
+                subtitle = "Wskazówki czytane na głos przed manewrem",
+                checked = settings.voiceOn,
+                onChange = { onSettingsChange(settings.copy(voiceOn = it)) }
+            )
+            SettingSwitch(
+                title = "Tryb testowy (symulacja)",
+                subtitle = "Kropka sama jedzie po trasie, do testów przy biurku",
+                checked = settings.simulate,
+                onChange = { onSettingsChange(settings.copy(simulate = it)) }
+            )
+
+            SectionTitle("Historia")
+            Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                TextButton(onClick = onClearRoutes) { Text("Wyczyść ostatnie trasy") }
+                TextButton(onClick = onClearPlaces) { Text("Wyczyść historię wyszukiwania") }
+            }
+
+            SectionTitle("O aplikacji")
+            Text(
+                "MotoNav · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon · Trasy: GraphHopper",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+// =====================================================================
+// Formatowanie tekstu
+// =====================================================================
+
+fun formatKm(meters: Double): String =
+    String.format(Locale.forLanguageTag("pl-PL"), "%.1f km", meters / 1000)
+
+fun formatDuration(ms: Long): String {
+    val totalMin = ms / 60_000
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (h > 0) "$h h ${m.toString().padStart(2, '0')} min" else "$m min"
+}
+
+fun profileLabel(profile: String) = if (profile == "auto") "Najszybsza" else "Kręta"

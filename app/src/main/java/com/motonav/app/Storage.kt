@@ -1,0 +1,195 @@
+package com.motonav.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val MY_POSITION_LABEL = "Moja pozycja"
+
+/** Miejsce znalezione w wyszukiwarce, np. "Arnhem" albo "Dorpsstraat 12". */
+data class Place(val name: String, val detail: String, val point: GeoPoint)
+
+/** Punkt trasy z nazwą wyświetlaną na liście. */
+data class Waypoint(val point: GeoPoint, val label: String)
+
+/** Trasa zapisana w historii. */
+data class SavedRoute(
+    val name: String,
+    val waypoints: List<Waypoint>,
+    val profile: String,
+    val distanceM: Double,
+    val timeMs: Long,
+    val savedAt: Long
+)
+
+/** Ustawienia aplikacji. */
+data class AppSettings(
+    val defaultProfile: String = "kreta",
+    val voiceOn: Boolean = true,
+    val simulate: Boolean = false,
+    val mapStyle: String = "auto",       // auto = jasna w dzień, ciemna w nocy
+    val avoid: AvoidOptions = AvoidOptions()
+)
+
+/** Zapisuje dane w pamięci telefonu (zostają po zamknięciu aplikacji). */
+class AppStorage(context: Context) {
+
+    private val prefs = context.getSharedPreferences("motonav", Context.MODE_PRIVATE)
+
+    // ---------- Dom ----------
+
+    fun loadHome(): Place? {
+        val raw = prefs.getString(KEY_HOME, null) ?: return null
+        return try { placeFromJson(JSONObject(raw)) } catch (e: Exception) { null }
+    }
+
+    fun saveHome(place: Place?) {
+        val editor = prefs.edit()
+        if (place == null) editor.remove(KEY_HOME) else editor.putString(KEY_HOME, placeToJson(place).toString())
+        editor.apply()
+    }
+
+    // ---------- Praca ----------
+
+    fun loadWork(): Place? {
+        val raw = prefs.getString(KEY_WORK, null) ?: return null
+        return try { placeFromJson(JSONObject(raw)) } catch (e: Exception) { null }
+    }
+
+    fun saveWork(place: Place?) {
+        val editor = prefs.edit()
+        if (place == null) editor.remove(KEY_WORK) else editor.putString(KEY_WORK, placeToJson(place).toString())
+        editor.apply()
+    }
+
+    // ---------- Ulubione ----------
+
+    fun loadFavorites(): List<Place> = readArray(KEY_FAVORITES) { placeFromJson(it) }
+
+    fun saveFavorites(list: List<Place>) = writeArray(KEY_FAVORITES, list.map { placeToJson(it) })
+
+    fun isSamePlace(a: Place, b: Place) = samePlace(a, b)
+
+    // ---------- Ostatnie miejsca ----------
+
+    fun loadRecentPlaces(): List<Place> = readArray(KEY_PLACES) { placeFromJson(it) }
+
+    fun addRecentPlace(place: Place): List<Place> {
+        val list = (listOf(place) + loadRecentPlaces().filterNot { samePlace(it, place) }).take(MAX_ITEMS)
+        writeArray(KEY_PLACES, list.map { placeToJson(it) })
+        return list
+    }
+
+    fun clearRecentPlaces() = prefs.edit().remove(KEY_PLACES).apply()
+
+    // ---------- Ostatnie trasy ----------
+
+    fun loadRecentRoutes(): List<SavedRoute> = readArray(KEY_ROUTES) { routeFromJson(it) }
+
+    fun addRecentRoute(route: SavedRoute): List<SavedRoute> {
+        val list = (listOf(route) + loadRecentRoutes().filterNot { sameRoute(it, route) }).take(MAX_ITEMS)
+        writeArray(KEY_ROUTES, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun clearRecentRoutes() = prefs.edit().remove(KEY_ROUTES).apply()
+
+    // ---------- Ustawienia ----------
+
+    fun loadSettings(): AppSettings = AppSettings(
+        defaultProfile = prefs.getString("set_profile", "kreta") ?: "kreta",
+        voiceOn = prefs.getBoolean("set_voice", true),
+        simulate = prefs.getBoolean("set_simulate", false),
+        mapStyle = prefs.getString("set_map_style", "auto") ?: "auto",
+        avoid = AvoidOptions(
+            highways = prefs.getBoolean("avoid_highways", false),
+            ferries = prefs.getBoolean("avoid_ferries", false),
+            unpaved = prefs.getBoolean("avoid_unpaved", false)
+        )
+    )
+
+    fun saveSettings(s: AppSettings) {
+        prefs.edit()
+            .putString("set_profile", s.defaultProfile)
+            .putBoolean("set_voice", s.voiceOn)
+            .putBoolean("set_simulate", s.simulate)
+            .putString("set_map_style", s.mapStyle)
+            .putBoolean("avoid_highways", s.avoid.highways)
+            .putBoolean("avoid_ferries", s.avoid.ferries)
+            .putBoolean("avoid_unpaved", s.avoid.unpaved)
+            .apply()
+    }
+
+    // ---------- Pomocnicze ----------
+
+    private fun samePlace(a: Place, b: Place) =
+        a.name == b.name && Geo.distance(a.point, b.point) < 50
+
+    private fun sameRoute(a: SavedRoute, b: SavedRoute): Boolean {
+        if (a.profile != b.profile || a.waypoints.size != b.waypoints.size) return false
+        return a.waypoints.indices.all { i ->
+            Geo.distance(a.waypoints[i].point, b.waypoints[i].point) < 50
+        }
+    }
+
+    private fun <T> readArray(key: String, parse: (JSONObject) -> T): List<T> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { parse(arr.getJSONObject(it)) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeArray(key: String, items: List<JSONObject>) {
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    private fun pointToJson(p: GeoPoint) = JSONObject().put("lat", p.lat).put("lon", p.lon)
+    private fun pointFromJson(o: JSONObject) = GeoPoint(o.getDouble("lat"), o.getDouble("lon"))
+
+    private fun placeToJson(p: Place) = JSONObject()
+        .put("name", p.name).put("detail", p.detail).put("point", pointToJson(p.point))
+
+    private fun placeFromJson(o: JSONObject) = Place(
+        name = o.optString("name", ""),
+        detail = o.optString("detail", ""),
+        point = pointFromJson(o.getJSONObject("point"))
+    )
+
+    private fun routeToJson(r: SavedRoute): JSONObject {
+        val wps = JSONArray()
+        r.waypoints.forEach { wps.put(JSONObject().put("label", it.label).put("point", pointToJson(it.point))) }
+        return JSONObject()
+            .put("name", r.name).put("profile", r.profile)
+            .put("distance", r.distanceM).put("time", r.timeMs)
+            .put("savedAt", r.savedAt).put("waypoints", wps)
+    }
+
+    private fun routeFromJson(o: JSONObject): SavedRoute {
+        val wps = o.getJSONArray("waypoints")
+        return SavedRoute(
+            name = o.optString("name", "Trasa"),
+            waypoints = (0 until wps.length()).map { i ->
+                val w = wps.getJSONObject(i)
+                Waypoint(pointFromJson(w.getJSONObject("point")), w.optString("label", "Punkt"))
+            },
+            profile = o.optString("profile", "kreta"),
+            distanceM = o.optDouble("distance", 0.0),
+            timeMs = o.optLong("time", 0L),
+            savedAt = o.optLong("savedAt", 0L)
+        )
+    }
+
+    companion object {
+        private const val KEY_HOME = "home"
+        private const val KEY_WORK = "work"
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_PLACES = "recent_places"
+        private const val KEY_ROUTES = "recent_routes"
+        private const val MAX_ITEMS = 20
+    }
+}
