@@ -559,6 +559,8 @@ private fun SavedSlot(
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
+    voiceOptions: List<Pair<String, String>>,
+    onTestVoice: (String) -> Unit,
     onSettingsChange: (AppSettings) -> Unit,
     onClearRoutes: () -> Unit,
     onClearPlaces: () -> Unit,
@@ -636,6 +638,95 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(voiceOn = it)) }
             )
             SettingSwitch(
+                title = "Ostrzeżenia o ostrych zakrętach",
+                subtitle = "Komunikat przed ciasnym lub zacieśniającym się łukiem",
+                checked = settings.curveWarnings,
+                onChange = { onSettingsChange(settings.copy(curveWarnings = it)) }
+            )
+            SettingSwitch(
+                title = "Fotoradary i odcinkowe pomiary",
+                subtitle = "Dozwolone w Holandii. W Niemczech, Szwajcarii i Francji wyłącz!",
+                checked = settings.cameraWarnings,
+                onChange = { onSettingsChange(settings.copy(cameraWarnings = it)) }
+            )
+            SettingSwitch(
+                title = "Stacje paliw na trasie",
+                subtitle = "Pokazuj stacje na mapie i szukaj ich automatycznie po starcie",
+                checked = settings.showFuel,
+                onChange = { onSettingsChange(settings.copy(showFuel = it)) }
+            )
+
+            SectionTitle("Korki i utrudnienia (TomTom)")
+            Text(
+                "Wpisz darmowy klucz z developer.tomtom.com (konto → Keys). " +
+                        "Bez klucza aplikacja działa normalnie, tylko bez korków.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            var keyText by remember { mutableStateOf(settings.tomtomKey) }
+            OutlinedTextField(
+                value = keyText,
+                onValueChange = { keyText = it.trim() },
+                label = { Text("Klucz TomTom") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            )
+            Row(modifier = Modifier.padding(horizontal = 8.dp)) {
+                TextButton(
+                    onClick = { onSettingsChange(settings.copy(tomtomKey = keyText)) },
+                    enabled = keyText != settings.tomtomKey
+                ) { Text("Zapisz klucz") }
+                if (settings.tomtomKey.isNotBlank()) {
+                    Text(
+                        "✓ klucz zapisany",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(start = 8.dp)
+                    )
+                }
+            }
+            SettingSwitch(
+                title = "Pokazuj korki i utrudnienia",
+                subtitle = "Kolorowe drogi na mapie, ostrzeżenia o korkach i wypadkach, objazd zamkniętych dróg",
+                checked = settings.showTraffic,
+                onChange = { onSettingsChange(settings.copy(showTraffic = it)) }
+            )
+
+            SectionTitle("Serwer tras")
+            var serverKeyText by remember { mutableStateOf(settings.serverKey) }
+            OutlinedTextField(
+                value = serverKeyText,
+                onValueChange = { serverKeyText = it.trim() },
+                label = { Text("Hasło serwera (opcjonalne)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            )
+            TextButton(
+                onClick = { onSettingsChange(settings.copy(serverKey = serverKeyText)) },
+                enabled = serverKeyText != settings.serverKey,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) { Text("Zapisz hasło") }
+
+            SectionTitle("Głos")
+            Text(
+                "Najlepiej brzmią głosy „online”. Więcej głosów: Ustawienia telefonu → System → Języki → " +
+                        "Synteza mowy → Usługi Google ⚙ → Zainstaluj dane głosowe → Polski.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            VoiceRow("Automatycznie (najlepszy)", settings.voiceName.isBlank(),
+                onSelect = { onSettingsChange(settings.copy(voiceName = "")) },
+                onTest = { onTestVoice("") })
+            voiceOptions.forEach { (name, label) ->
+                VoiceRow(label, settings.voiceName == name,
+                    onSelect = { onSettingsChange(settings.copy(voiceName = name)) },
+                    onTest = { onTestVoice(name) })
+            }
+
+            SectionTitle("Testy")
+            SettingSwitch(
                 title = "Tryb testowy (symulacja)",
                 subtitle = "Kropka sama jedzie po trasie, do testów przy biurku",
                 checked = settings.simulate,
@@ -656,6 +747,22 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onTest: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.RadioButton(selected = selected, onClick = onSelect)
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onTest) { Text("Posłuchaj") }
     }
 }
 

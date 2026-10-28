@@ -28,7 +28,14 @@ data class AppSettings(
     val voiceOn: Boolean = true,
     val simulate: Boolean = false,
     val mapStyle: String = "auto",       // auto = jasna w dzień, ciemna w nocy
-    val avoid: AvoidOptions = AvoidOptions()
+    val avoid: AvoidOptions = AvoidOptions(),
+    val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
+    val curveWarnings: Boolean = true,   // ostrzeżenia o ostrych zakrętach
+    val cameraWarnings: Boolean = true,  // fotoradary i odcinkowe pomiary
+    val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
+    val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
+    val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
+    val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
 )
 
 /** Zapisuje dane w pamięci telefonu (zostają po zamknięciu aplikacji). */
@@ -105,7 +112,14 @@ class AppStorage(context: Context) {
             highways = prefs.getBoolean("avoid_highways", false),
             ferries = prefs.getBoolean("avoid_ferries", false),
             unpaved = prefs.getBoolean("avoid_unpaved", false)
-        )
+        ),
+        showFuel = prefs.getBoolean("set_show_fuel", true),
+        curveWarnings = prefs.getBoolean("set_curves", true),
+        cameraWarnings = prefs.getBoolean("set_cameras", true),
+        voiceName = prefs.getString("set_voice_name", "") ?: "",
+        tomtomKey = prefs.getString("set_tomtom_key", "") ?: "",
+        showTraffic = prefs.getBoolean("set_traffic", true),
+        serverKey = prefs.getString("set_server_key", "") ?: ""
     )
 
     fun saveSettings(s: AppSettings) {
@@ -117,6 +131,13 @@ class AppStorage(context: Context) {
             .putBoolean("avoid_highways", s.avoid.highways)
             .putBoolean("avoid_ferries", s.avoid.ferries)
             .putBoolean("avoid_unpaved", s.avoid.unpaved)
+            .putBoolean("set_show_fuel", s.showFuel)
+            .putBoolean("set_curves", s.curveWarnings)
+            .putBoolean("set_cameras", s.cameraWarnings)
+            .putString("set_voice_name", s.voiceName)
+            .putString("set_tomtom_key", s.tomtomKey.trim())
+            .putBoolean("set_traffic", s.showTraffic)
+            .putString("set_server_key", s.serverKey.trim())
             .apply()
     }
 

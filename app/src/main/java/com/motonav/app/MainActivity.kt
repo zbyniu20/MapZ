@@ -14,6 +14,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Rdzeń nawigacji (GPS, prowadzenie, głos) — wspólny z Android Auto
+        NavSession.init(this)
+
         // MapLibre musi zostać zainicjowany przed utworzeniem MapView
         MapLibre.getInstance(this)
         mapView = MapView(this)
@@ -28,10 +31,10 @@ class MainActivity : ComponentActivity() {
     }
 
     // MapView wymaga przekazywania zdarzeń cyklu życia aktywności
-    override fun onStart() { super.onStart(); mapView.onStart() }
+    override fun onStart() { super.onStart(); mapView.onStart(); NavSession.setUiVisible(true) }
     override fun onResume() { super.onResume(); mapView.onResume() }
     override fun onPause() { mapView.onPause(); super.onPause() }
-    override fun onStop() { mapView.onStop(); super.onStop() }
+    override fun onStop() { mapView.onStop(); NavSession.setUiVisible(false); super.onStop() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() { mapView.onDestroy(); super.onDestroy() }
 

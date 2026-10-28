@@ -5,14 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.RectF
-import android.location.Location
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.location.LocationListener
-import android.location.LocationManager
-import android.os.Bundle
 import android.os.Build
-import android.os.Looper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,9 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -45,6 +38,7 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -101,11 +95,9 @@ private const val PIN_SOURCE = "pin-src"
 private const val ME_SOURCE = "me-src"
 private const val ME_ARROW_LAYER = "me-arrow"
 private const val FUEL_SOURCE = "fuel-src"
+private const val INCIDENT_SOURCE = "incident-src"
+private const val CAMERA_SOURCE = "camera-src"
 private const val PROFILES = "kreta,bardzo,auto"
-
-private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
-private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przeliczeniami
-private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
 
 /** Ekrany aplikacji. Mapa jest zawsze pod spodem, pozostałe ekrany ją przykrywają. */
 private enum class Screen { MAP, SEARCH, SAVED, RECENT_ROUTES, RECENT_PLACES, SETTINGS, OFFLINE }
@@ -119,6 +111,9 @@ fun MapScreen(mapView: MapView) {
     val scope = rememberCoroutineScope()
     val storage = remember { AppStorage(context) }
 
+    // --- Nawigacja (działa w tle, wspólna z Android Auto) ---
+    val nav by NavSession.state.collectAsState()
+
     // --- Ustawienia i zapisane dane ---
     var settings by remember { mutableStateOf(storage.loadSettings()) }
     var home by remember { mutableStateOf(storage.loadHome()) }
@@ -127,26 +122,13 @@ fun MapScreen(mapView: MapView) {
     val recentPlaces = remember { mutableStateListOf<Place>().apply { addAll(storage.loadRecentPlaces()) } }
     val recentRoutes = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadRecentRoutes()) } }
 
-    // --- Ekrany i menu ---
+    // --- Ekrany, menu, okna ---
     var screen by remember { mutableStateOf(Screen.MAP) }
     var searchPurpose by remember { mutableStateOf(SearchPurpose.DESTINATION) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     var showOptions by remember { mutableStateOf(false) }
     var showRoundTrip by remember { mutableStateOf(false) }
     var showFuel by remember { mutableStateOf(false) }
-
-    // --- Dodatki: stacje paliw, pogoda, pętle ---
-    var fuelStations by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
-    var fuelLoading by remember { mutableStateOf(false) }
-    var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
-    var roundTripLoading by remember { mutableStateOf(false) }
-
-    // --- Mapy offline i Android Auto ---
-    val offline = remember { OfflineMapsController(context) }
-    var carPlanning by remember { mutableStateOf(false) }
-    var carMessage by remember { mutableStateOf<String?>(null) }
-    var lastSpeedWarnMs by remember { mutableStateOf(0L) }
-    var overLimitCount by remember { mutableStateOf(0) }
 
     // --- Wybrane miejsce (karta miejsca) ---
     var selectedPlace by remember { mutableStateOf<Place?>(null) }
@@ -155,78 +137,41 @@ fun MapScreen(mapView: MapView) {
     val waypoints = remember { mutableStateListOf<Waypoint>() }
     var profile by remember { mutableStateOf(settings.defaultProfile) }
     var routes by remember { mutableStateOf<Map<String, RouteResult>>(emptyMap()) }
+    var importedTrack by remember { mutableStateOf<RouteResult?>(null) } // dokładny ślad z GPX
     var loading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var pendingStart by remember { mutableStateOf(false) }
     val route = routes[profile]
 
+    // --- Dodatki przy planowaniu: stacje (podgląd), pogoda, pętle ---
+    var planFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
+    var planFuelLoading by remember { mutableStateOf(false) }
+    var planFuelError by remember { mutableStateOf<String?>(null) }
+    var planPrices by remember { mutableStateOf<FuelPrices?>(null) }
+    var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
+    var planIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
+    var roundTripLoading by remember { mutableStateOf(false) }
+
     // --- Mapa ---
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyle by remember { mutableStateOf<Style?>(null) }
     var hourNow by remember { mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
-
-    // --- Pozycja GPS ---
-    var hasLocationPermission by remember { mutableStateOf(isLocationGranted(context)) }
-    var myLocation by remember { mutableStateOf<GeoPoint?>(null) }
-    var myBearing by remember { mutableStateOf(0.0) }
-    var speedKmh by remember { mutableStateOf<Int?>(null) }
-
-    // --- Nawigacja ---
-    var navigating by remember { mutableStateOf(false) }
-    var navRoute by remember { mutableStateOf<RouteResult?>(null) }
-    var engine by remember { mutableStateOf<NavigationEngine?>(null) }
-    var planner by remember { mutableStateOf(AnnouncementPlanner()) }
-    var progress by remember { mutableStateOf<NavProgress?>(null) }
-    val remainingWaypoints = remember { mutableStateListOf<GeoPoint>() }
-    var offRouteCount by remember { mutableStateOf(0) }
-    var rerouting by remember { mutableStateOf(false) }
-    var lastRerouteMs by remember { mutableStateOf(0L) }
-    var arrived by remember { mutableStateOf(false) }
     var following by remember { mutableStateOf(true) }
 
-    // --- Głos ---
-    val voice = remember { VoiceGuide(context) }
-    DisposableEffect(Unit) {
-        onDispose { voice.shutdown() }
-    }
-    fun say(text: String) {
-        if (settings.voiceOn) voice.speak(text)
-    }
+    // --- Mapy offline ---
+    val offline = remember { OfflineMapsController(context) }
 
-    /** Wysyła aktualny stan nawigacji do Android Auto (ekran w samochodzie). */
-    fun publishCar() {
-        CarBridge.publish(
-            CarNavState(
-                navigating = navigating,
-                arrived = arrived,
-                progress = progress,
-                routePoints = navRoute?.points ?: emptyList(),
-                location = myLocation,
-                bearing = myBearing,
-                destinationName = waypoints.lastOrNull()?.label ?: "",
-                rerouting = rerouting,
-                planning = carPlanning,
-                message = carMessage
-            )
-        )
-    }
-
-    // Ekran nie gaśnie w czasie nawigacji
-    DisposableEffect(navigating) {
-        view.keepScreenOn = navigating
-        onDispose { view.keepScreenOn = false }
-    }
-
-    // Prośba o dostęp do lokalizacji przy pierwszym uruchomieniu
+    // --- Uprawnienia ---
+    var hasLocationPermission by remember { mutableStateOf(isLocationGranted(context)) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
+        NavSession.updateGps()
     }
 
     LaunchedEffect(Unit) {
-        // Pytamy, jeśli brakuje lokalizacji ALBO (Android 13+) zgody na powiadomienia
         val needsNotifications = Build.VERSION.SDK_INT >= 33 &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
@@ -235,11 +180,23 @@ fun MapScreen(mapView: MapView) {
                 buildList {
                     add(Manifest.permission.ACCESS_FINE_LOCATION)
                     add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    // Powiadomienie "MotoNav prowadzi do celu" (Android 13 i nowsze)
                     if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
                 }.toTypedArray()
             )
         }
+    }
+
+    // Ekran telefonu nie gaśnie w czasie nawigacji
+    DisposableEffect(nav.navigating) {
+        view.keepScreenOn = nav.navigating
+        onDispose { view.keepScreenOn = false }
+    }
+
+    // Po starcie/końcu nawigacji (także z samochodu) odświeżamy historię tras
+    LaunchedEffect(nav.navigating) {
+        recentRoutes.clear()
+        recentRoutes.addAll(storage.loadRecentRoutes())
+        if (nav.navigating) following = true
     }
 
     // Zegar do automatycznego stylu mapy (dzień / noc)
@@ -257,6 +214,7 @@ fun MapScreen(mapView: MapView) {
     fun updateSettings(s: AppSettings) {
         settings = s
         storage.saveSettings(s)
+        NavSession.applySettings(s)
     }
 
     fun rememberPlace(place: Place) {
@@ -279,26 +237,29 @@ fun MapScreen(mapView: MapView) {
         )
     }
 
-    /** Pokazuje kartę miejsca (jak po wyszukaniu w Mapach Google). */
     fun showPlace(place: Place) {
         selectedPlace = place
         screen = Screen.MAP
         moveCameraTo(place.point, 15.0)
     }
 
-    /** Trasa z Twojej pozycji (jeśli jest) do miejsca. */
     fun directionsTo(place: Place) {
+        importedTrack = null
         waypoints.clear()
-        myLocation?.let { waypoints.add(Waypoint(it, MY_POSITION_LABEL)) }
+        nav.location?.let { waypoints.add(Waypoint(it, MY_POSITION_LABEL)) }
         waypoints.add(Waypoint(place.point, place.name))
         selectedPlace = null
         screen = Screen.MAP
     }
 
-    /** Dodaje przystanek przed celem (albo na koniec, jeśli trasa ma jeden punkt). */
     fun addStop(place: Place) {
         val wp = Waypoint(place.point, place.name)
-        if (waypoints.size >= 2) waypoints.add(waypoints.lastIndex, wp) else waypoints.add(wp)
+        if (nav.navigating) {
+            NavSession.addStop(wp.point, wp.label)
+        } else {
+            importedTrack = null
+            if (waypoints.size >= 2) waypoints.add(waypoints.lastIndex, wp) else waypoints.add(wp)
+        }
         selectedPlace = null
         screen = Screen.MAP
     }
@@ -328,9 +289,10 @@ fun MapScreen(mapView: MapView) {
     }
 
     fun loadSavedRoute(r: SavedRoute) {
+        importedTrack = null
         waypoints.clear()
         r.waypoints.forEachIndexed { i, w ->
-            val loc = myLocation
+            val loc = nav.location
             if (i == 0 && w.label == MY_POSITION_LABEL && loc != null) {
                 waypoints.add(Waypoint(loc, MY_POSITION_LABEL))
             } else {
@@ -343,12 +305,14 @@ fun MapScreen(mapView: MapView) {
     }
 
     fun swapWaypoints() {
+        importedTrack = null
         val reversed = waypoints.reversed()
         waypoints.clear()
         waypoints.addAll(reversed)
     }
 
     fun exitDirections() {
+        importedTrack = null
         waypoints.clear()
         routes = emptyMap()
         errorText = null
@@ -365,253 +329,16 @@ fun MapScreen(mapView: MapView) {
         m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, side, top, side, bottom), 800)
     }
 
-    // --- Eksport trasy do pliku GPX (zapis w telefonie, np. w Pobranych) ---
-    val gpxExportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/gpx+xml")
-    ) { uri ->
-        val r = route
-        if (uri != null && waypoints.size >= 2) {
-            try {
-                val name = "${waypoints.first().label} → ${waypoints.last().label}"
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(Gpx.export(name, waypoints.toList(), r).toByteArray(Charsets.UTF_8))
-                }
-                errorText = null
-            } catch (e: Exception) {
-                errorText = "Nie udało się zapisać pliku GPX"
-            }
-        }
-    }
-
-    // --- Import trasy z pliku GPX (z Calimoto, Kurvigera, Garmina…) ---
-    val gpxImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val text = context.contentResolver.openInputStream(uri)?.use {
-                    it.readBytes().toString(Charsets.UTF_8)
-                } ?: ""
-                val imported = Gpx.import(text)
-                if (imported.size >= 2) {
-                    selectedPlace = null
-                    waypoints.clear()
-                    waypoints.addAll(imported)
-                    screen = Screen.MAP
-                } else {
-                    errorText = "W pliku GPX nie znaleziono trasy"
-                }
-            } catch (e: Exception) {
-                errorText = "Nie udało się wczytać pliku GPX"
-            }
-        }
-    }
-
-    fun exportGpx() {
-        val safe = (waypoints.lastOrNull()?.label ?: "trasa").replace(Regex("[^A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ -]"), "")
-        gpxExportLauncher.launch("MotoNav-$safe.gpx")
-    }
-
-    fun importGpx() {
-        gpxImportLauncher.launch(arrayOf("*/*"))
-    }
-
-    /** Pętla: wycieczka z powrotem do startu o wybranej długości (jak "Rundtour" w Calimoto). */
-    fun planRoundTrip(distanceKm: Int, curvy: String) {
-        val start = myLocation ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) } ?: return
-        roundTripLoading = true
-        errorText = null
-        val avoid = settings.avoid
-        scope.launch {
-            try {
-                val seed = System.currentTimeMillis() % 100_000
-                val loop = withContext(Dispatchers.IO) {
-                    RouteApi.roundTrip(start, distanceKm * 1000, seed, curvy, avoid)
-                }
-                // Zamieniamy pętlę na kilka punktów pośrednich: dzięki temu działa przeliczanie
-                // trasy po zjechaniu, a nawigacja prowadzi dalej po pętli
-                val eng = NavigationEngine(loop)
-                val vias = listOf(0.2, 0.4, 0.6, 0.8).map { f ->
-                    eng.pointAlong(eng.totalM * f)
-                }
-                selectedPlace = null
-                waypoints.clear()
-                waypoints.add(Waypoint(start, if (myLocation != null) MY_POSITION_LABEL else "Start pętli"))
-                vias.forEachIndexed { i, v -> waypoints.add(Waypoint(v, "Pętla ${i + 1}")) }
-                waypoints.add(Waypoint(start, "Meta (start pętli)"))
-                profile = curvy
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errorText = e.message ?: "Nie udało się wyznaczyć pętli"
-            } finally {
-                roundTripLoading = false
-                showRoundTrip = false
-            }
-        }
-    }
-
-    /** Stacje paliw wzdłuż wybranej trasy. */
-    fun findFuel() {
+    fun startNavigation() {
         val r = route ?: return
-        showFuel = true
-        if (fuelStations.isNotEmpty() || fuelLoading) return
-        fuelLoading = true
-        scope.launch {
-            try {
-                fuelStations = withContext(Dispatchers.IO) { FuelSearch.alongRoute(r) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errorText = e.message ?: "Nie udało się znaleźć stacji"
-            } finally {
-                fuelLoading = false
-            }
-        }
-    }
-
-    fun addFuelStop(st: FuelStation) {
-        val wp = Waypoint(st.point, "⛽ " + st.name)
-        // Wstawiamy stację w odpowiednie miejsce trasy (przed punktem, do którego jest jej bliżej)
-        val r = route
-        if (r != null && waypoints.size >= 2) {
-            val eng = NavigationEngine(r)
-            val wpAlong = waypoints.map { eng.totalM - eng.update(it.point).remainingM }
-            val idx = wpAlong.indexOfFirst { it > st.distanceFromStartM }.let { if (it <= 0) waypoints.lastIndex else it }
-            waypoints.add(idx, wp)
-        } else {
-            waypoints.add(wp)
-        }
-        showFuel = false
-    }
-
-    // Przeliczenie trasy po zjechaniu z niej
-    fun reroute(from: GeoPoint) {
-        if (rerouting || remainingWaypoints.isEmpty()) return
-        rerouting = true
-        val points = listOf(from) + remainingWaypoints.toList()
-        val currentProfile = profile
-        val avoid = settings.avoid
-        scope.launch {
-            try {
-                val r = withContext(Dispatchers.IO) { RouteApi.route(points, currentProfile, avoid) }
-                navRoute = r
-                engine = NavigationEngine(r)
-                planner = AnnouncementPlanner()
-                errorText = null
-                say("Nowa trasa")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errorText = e.message ?: "Nie udało się przeliczyć trasy"
-            } finally {
-                offRouteCount = 0
-                rerouting = false
-                publishCar()
-            }
-        }
-    }
-
-    // Wywoływane przy każdej nowej pozycji (prawdziwej z GPS albo z symulacji)
-    fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
-        myLocation = p
-        if (bearing != null) myBearing = bearing
-        speedKmh = speed
-        if (!navigating || arrived) return
-        val eng = engine ?: return
-
-        val pr = eng.update(p)
-        progress = pr
-
-        val nextWaypoint = remainingWaypoints.firstOrNull()
-        if (nextWaypoint != null && remainingWaypoints.size > 1 && Geo.distance(p, nextWaypoint) < 60) {
-            remainingWaypoints.removeAt(0)
-        }
-
-        if (pr.arrived) {
-            arrived = true
-            say("Jesteś u celu")
-            return
-        }
-
-        planner.check(pr)?.let { say(it) }
-
-        // Ostrzeżenie o przekroczeniu prędkości: krótki sygnał (najwyżej co 20 s)
-        val limit = pr.speedLimitKmh
-        overLimitCount = if (limit != null && speed != null && speed > limit + 5) overLimitCount + 1 else 0
-        val nowMs = System.currentTimeMillis()
-        if (overLimitCount >= 3 && nowMs - lastSpeedWarnMs > 20_000 && settings.voiceOn) {
-            lastSpeedWarnMs = nowMs
-            try {
-                ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
-            } catch (e: Exception) { }
-        }
-
-        offRouteCount = if (pr.distanceToRouteM > OFF_ROUTE_M) offRouteCount + 1 else 0
-        val now = System.currentTimeMillis()
-        if (offRouteCount >= 3 && now - lastRerouteMs > REROUTE_PAUSE_MS) {
-            lastRerouteMs = now
-            reroute(p)
-        }
-    }
-
-    fun onNewLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
-        handleLocation(p, bearing, speed)
-        publishCar()
-    }
-
-    fun startNavigation(given: RouteResult? = null) {
-        val r = given ?: route ?: return
-        val loc = myLocation
-        if (!settings.simulate && loc == null) {
-            errorText = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy w ustawieniach."
-            return
-        }
-        if (waypoints.size >= 2) {
-            val saved = SavedRoute(
-                name = "${waypoints.first().label} → ${waypoints.last().label}",
-                waypoints = waypoints.toList(),
-                profile = profile,
-                distanceM = r.distanceM,
-                timeMs = r.timeMs,
-                savedAt = System.currentTimeMillis()
-            )
-            val list = storage.addRecentRoute(saved)
-            recentRoutes.clear()
-            recentRoutes.addAll(list)
-        }
-
-        navRoute = r
-        engine = NavigationEngine(r)
-        planner = AnnouncementPlanner()
-        progress = null
-        remainingWaypoints.clear()
-        val farFromStart = !settings.simulate && loc != null && waypoints.isNotEmpty() &&
-                Geo.distance(loc, waypoints.first().point) > 150
-        val points = waypoints.map { it.point }
-        remainingWaypoints.addAll(if (farFromStart) points else points.drop(1))
-        offRouteCount = 0
-        lastRerouteMs = 0L
-        arrived = false
-        errorText = null
+        NavSession.start(r, waypoints.toList(), profile)
         following = true
         selectedPlace = null
-        navigating = true
-        say("Nawigacja rozpoczęta")
-        // Usługa w tle: nawigacja działa przy zgaszonym ekranie i w Android Auto
-        NavForegroundService.start(context)
-        publishCar()
     }
 
     fun stopNavigation() {
-        NavForegroundService.stop(context)
-        navigating = false
-        arrived = false
-        progress = null
-        navRoute = null
-        engine = null
+        NavSession.stop()
         following = true
-        publishCar()
         map?.let { m ->
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
@@ -625,7 +352,7 @@ fun MapScreen(mapView: MapView) {
     }
 
     fun centerOnMe() {
-        val loc = myLocation
+        val loc = nav.location
         if (loc == null) {
             errorText = "Brak sygnału GPS"
             return
@@ -653,114 +380,162 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Przycisk "wstecz" w telefonie: menu → ekran → karta miejsca → podgląd trasy
-    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
-    BackHandler(enabled = !drawerState.isOpen && screen != Screen.MAP) { screen = Screen.MAP }
-    BackHandler(enabled = screen == Screen.MAP && !navigating && selectedPlace != null) { selectedPlace = null }
-    BackHandler(enabled = screen == Screen.MAP && !navigating && selectedPlace == null && waypoints.isNotEmpty()) {
-        exitDirections()
-    }
-
-    // =================================================================
-    // GPS i symulacja
-    // =================================================================
-
-    DisposableEffect(hasLocationPermission) {
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                if (settings.simulate && navigating) return // w symulacji ignorujemy prawdziwy GPS
-                val b = if (location.hasBearing() && location.speed > 2f) location.bearing.toDouble() else null
-                val s = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else null
-                onNewLocation(GeoPoint(location.latitude, location.longitude), b, s)
-            }
-
-            override fun onProviderEnabled(provider: String) {}
-            override fun onProviderDisabled(provider: String) {}
-
-            @Deprecated("Wymagane tylko na starszych Androidach")
-            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        }
-        if (hasLocationPermission) {
+    // --- Eksport trasy do pliku GPX ---
+    val gpxExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/gpx+xml")
+    ) { uri ->
+        val r = route
+        if (uri != null && waypoints.size >= 2) {
             try {
-                val last = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                if (last != null) myLocation = GeoPoint(last.latitude, last.longitude)
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
-            } catch (e: Exception) {
-                errorText = "GPS niedostępny: ${e.message}"
-            }
-        }
-        onDispose { lm.removeUpdates(listener) }
-    }
-
-    // Polecenia z Android Auto (np. "Zakończ" na ekranie w samochodzie)
-    LaunchedEffect(Unit) {
-        // Wyznacza trasę i rusza od razu (działa też przy zablokowanym telefonie)
-        suspend fun startFromCar(points: List<Waypoint>, prof: String) {
-            if (navigating) stopNavigation()
-            carPlanning = true
-            carMessage = null
-            publishCar()
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    RouteApi.route(points.map { it.point }, prof, settings.avoid)
+                val name = "${waypoints.first().label} → ${waypoints.last().label}"
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(Gpx.export(name, waypoints.toList(), r).toByteArray(Charsets.UTF_8))
                 }
+                errorText = null
+            } catch (e: Exception) {
+                errorText = "Nie udało się zapisać pliku GPX"
+            }
+        }
+    }
+
+    // --- Import trasy z pliku GPX (Kurviger, MyRoute-app, Calimoto, Garmin…) ---
+    val gpxImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+        val imported = Gpx.import(text)
+        if (imported.size < 2) {
+            errorText = "W pliku GPX nie znaleziono trasy"
+            return@rememberLauncherForActivityResult
+        }
+        selectedPlace = null
+        screen = Screen.MAP
+        if (Gpx.hasTrack(text)) {
+            // Ślad: serwer odwzorowuje go dokładnie, metr po metrze
+            loading = true
+            scope.launch {
+                try {
+                    val matched = withContext(Dispatchers.IO) { RouteApi.matchTrack(Gpx.trackOnly(text), profile) }
+                    waypoints.clear()
+                    waypoints.addAll(imported)
+                    importedTrack = matched
+                    routes = mapOf(profile to matched)
+                    fitToRoute(matched)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Gdy dopasowanie się nie uda, prowadzimy przez punkty z pliku
+                    importedTrack = null
+                    waypoints.clear()
+                    waypoints.addAll(imported)
+                    errorText = "Nie udało się odwzorować śladu dokładnie — trasa przez punkty z pliku"
+                } finally {
+                    loading = false
+                }
+            }
+        } else {
+            importedTrack = null
+            waypoints.clear()
+            waypoints.addAll(imported)
+        }
+    }
+
+    fun exportGpx() {
+        val safe = (waypoints.lastOrNull()?.label ?: "trasa").replace(Regex("[^A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ -]"), "")
+        gpxExportLauncher.launch("MotoNav-$safe.gpx")
+    }
+
+    fun importGpx() {
+        gpxImportLauncher.launch(arrayOf("*/*"))
+    }
+
+    /** Pętla: wycieczka z powrotem do startu o wybranej długości. */
+    fun planRoundTrip(distanceKm: Int, curvy: String) {
+        val start = nav.location ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) } ?: return
+        roundTripLoading = true
+        errorText = null
+        val avoid = settings.avoid
+        scope.launch {
+            try {
+                val seed = System.currentTimeMillis() % 100_000
+                val loop = withContext(Dispatchers.IO) {
+                    RouteApi.roundTrip(start, distanceKm * 1000, seed, curvy, avoid)
+                }
+                val eng = NavigationEngine(loop)
+                val vias = listOf(0.2, 0.4, 0.6, 0.8).map { f -> eng.pointAlong(eng.totalM * f) }
+                importedTrack = null
                 selectedPlace = null
                 waypoints.clear()
-                waypoints.addAll(points)
-                profile = prof
-                routes = mapOf(prof to r)
-                carPlanning = false
-                startNavigation(r)
+                waypoints.add(Waypoint(start, if (nav.location != null) MY_POSITION_LABEL else "Start pętli"))
+                vias.forEachIndexed { i, v -> waypoints.add(Waypoint(v, "Pętla ${i + 1}")) }
+                waypoints.add(Waypoint(start, "Meta (start pętli)"))
+                profile = curvy
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                carPlanning = false
-                carMessage = e.message ?: "Nie udało się wyznaczyć trasy"
-                publishCar()
-            }
-        }
-
-        CarBridge.commands.collect { command ->
-            val here = myLocation ?: CarBridge.state.value.location
-            when (command) {
-                is CarCommand.StopNavigation -> if (navigating) stopNavigation()
-
-                is CarCommand.NavigateTo -> {
-                    if (here == null) {
-                        carMessage = "Brak sygnału GPS"
-                        publishCar()
-                    } else {
-                        startFromCar(
-                            listOf(
-                                Waypoint(here, MY_POSITION_LABEL),
-                                Waypoint(command.place.point, command.place.name)
-                            ),
-                            settings.defaultProfile
-                        )
-                    }
-                }
-
-                is CarCommand.StartSavedRoute -> {
-                    val pts = command.route.waypoints.mapIndexed { i, w ->
-                        if (i == 0 && w.label == MY_POSITION_LABEL && here != null) Waypoint(here, MY_POSITION_LABEL) else w
-                    }
-                    startFromCar(pts, command.route.profile)
-                }
+                errorText = e.message ?: "Nie udało się wyznaczyć pętli"
+            } finally {
+                roundTripLoading = false
+                showRoundTrip = false
             }
         }
     }
 
-    LaunchedEffect(navigating, settings.simulate, engine) {
-        val eng = engine
-        if (!navigating || !settings.simulate || eng == null) return@LaunchedEffect
-        var d = 0.0
-        while (isActive && navigating && !arrived) {
-            onNewLocation(eng.pointAlong(d), eng.bearingAlong(d), (SIM_SPEED_MS * 3.6).toInt())
-            d += SIM_SPEED_MS
-            delay(1000)
+    /** Stacje paliw wzdłuż trasy: w czasie jazdy z rdzenia nawigacji, przy planowaniu — tutaj. */
+    fun findFuel(force: Boolean = false) {
+        showFuel = true
+        if (nav.navigating) {
+            if (force || (nav.fuel.isEmpty() && !nav.fuelLoading)) NavSession.loadFuel()
+            return
         }
+        val r = route ?: return
+        if (!force && (planFuel.isNotEmpty() || planFuelLoading)) return
+        planFuelLoading = true
+        planFuelError = null
+        scope.launch {
+            try {
+                planFuel = withContext(Dispatchers.IO) { FuelSearch.alongRoute(r) }
+                planPrices = withContext(Dispatchers.IO) { FuelPriceService.nationalAverage() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                planFuelError = e.message ?: "Nie udało się znaleźć stacji"
+            } finally {
+                planFuelLoading = false
+            }
+        }
+    }
+
+    fun addFuelStop(st: FuelStation) {
+        showFuel = false
+        if (nav.navigating) {
+            NavSession.addStop(st.point, "⛽ " + st.name)
+            return
+        }
+        val wp = Waypoint(st.point, "⛽ " + st.name)
+        importedTrack = null
+        val r = route
+        if (r != null && waypoints.size >= 2) {
+            val eng = NavigationEngine(r)
+            val wpAlong = waypoints.map { eng.totalM - eng.update(it.point).remainingM }
+            val idx = wpAlong.indexOfFirst { it > st.distanceFromStartM }.let { if (it <= 0) waypoints.lastIndex else it }
+            waypoints.add(idx, wp)
+        } else {
+            waypoints.add(wp)
+        }
+    }
+
+    // Przycisk "wstecz" w telefonie: menu → ekran → karta miejsca → podgląd trasy
+    BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    BackHandler(enabled = !drawerState.isOpen && screen != Screen.MAP) { screen = Screen.MAP }
+    BackHandler(enabled = screen == Screen.MAP && !nav.navigating && selectedPlace != null) { selectedPlace = null }
+    BackHandler(enabled = screen == Screen.MAP && !nav.navigating && selectedPlace == null && waypoints.isNotEmpty()) {
+        exitDirections()
     }
 
     // =================================================================
@@ -772,13 +547,12 @@ fun MapScreen(mapView: MapView) {
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.setCompassMargins(0, with(density) { 150.dp.roundToPx() }, with(density) { 16.dp.roundToPx() }, 0)
             m.cameraPosition = CameraPosition.Builder()
-                .target(LatLng(52.15, 5.3)) // środek Holandii
-                .zoom(7.5)
+                .target(nav.location?.let { LatLng(it.lat, it.lon) } ?: LatLng(52.15, 5.3))
+                .zoom(if (nav.location != null) 13.0 else 7.5)
                 .build()
 
-            // Przytrzymanie palca: pinezka z adresem
             m.addOnMapLongClickListener { point ->
-                if (navigating) {
+                if (NavSession.state.value.navigating) {
                     false
                 } else {
                     dropPin(GeoPoint(point.latitude, point.longitude))
@@ -786,9 +560,8 @@ fun MapScreen(mapView: MapView) {
                 }
             }
 
-            // Stuknięcie: wybór szarej trasy alternatywnej albo zamknięcie karty miejsca
             m.addOnMapClickListener { point ->
-                if (navigating) return@addOnMapClickListener false
+                if (NavSession.state.value.navigating) return@addOnMapClickListener false
                 if (waypoints.isNotEmpty() && routes.size > 1) {
                     val screenPoint = m.projection.toScreenLocation(point)
                     val r = with(density) { 24.dp.toPx() }
@@ -812,7 +585,9 @@ fun MapScreen(mapView: MapView) {
 
             // Przesunięcie mapy palcem w czasie nawigacji wyłącza śledzenie (pojawia się "Wyśrodkuj")
             m.addOnCameraMoveStartedListener { reason ->
-                if (navigating && reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                if (NavSession.state.value.navigating &&
+                    reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
+                ) {
                     following = false
                 }
             }
@@ -820,7 +595,7 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Styl mapy (także "auto": ciemna od 20:00 do 7:00)
+    // Styl mapy (także "auto": ciemna od 20:00 do 7:00) + rozjaśnione drogi w ciemnym stylu
     val effectiveStyle = if (settings.mapStyle == "auto") {
         if (hourNow in 7..19) "liberty" else "dark"
     } else settings.mapStyle
@@ -829,19 +604,27 @@ fun MapScreen(mapView: MapView) {
         val m = map ?: return@LaunchedEffect
         mapStyle = null
         m.setStyle(Style.Builder().fromUri(styleUrl(effectiveStyle))) { style ->
+            MapStyleTweaks.apply(style, effectiveStyle)
             addAppLayers(style)
+            TrafficLayer.sync(style, settings.tomtomKey, settings.showTraffic, ALT_LAYER)
             mapStyle = style
         }
     }
 
-    // Liczenie tras: kręta i najszybsza naraz (jak trasy alternatywne w Mapach Google)
+    // Liczenie tras przy planowaniu: trzy rodzaje naraz
     LaunchedEffect(waypoints.toList(), settings.avoid) {
-        if (navigating) return@LaunchedEffect
+        if (nav.navigating) return@LaunchedEffect
         errorText = null
-        fuelStations = emptyList()
+        planFuel = emptyList()
+        planFuelError = null
         weather = emptyList()
         if (waypoints.size < 2) {
             routes = emptyMap()
+            return@LaunchedEffect
+        }
+        // Dokładny ślad z GPX: nie przeliczamy, jedziemy dokładnie nim
+        importedTrack?.let {
+            routes = mapOf(profile to it)
             return@LaunchedEffect
         }
         loading = true
@@ -874,10 +657,30 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Pogoda na trasie (start, połowa, cel) po wyznaczeniu trasy
+    // Warstwa korków: włączana i wyłączana w ustawieniach
+    LaunchedEffect(mapStyle, settings.tomtomKey, settings.showTraffic) {
+        val st = mapStyle ?: return@LaunchedEffect
+        TrafficLayer.sync(st, settings.tomtomKey, settings.showTraffic, ALT_LAYER)
+    }
+
+    // Utrudnienia na wyznaczonej trasie (przed startem)
+    LaunchedEffect(route, settings.tomtomKey, settings.showTraffic) {
+        planIncidents = emptyList()
+        val r = route ?: return@LaunchedEffect
+        if (nav.navigating || !settings.showTraffic || settings.tomtomKey.isBlank()) return@LaunchedEffect
+        planIncidents = try {
+            withContext(Dispatchers.IO) { TrafficService.incidentsAlongRoute(r, settings.tomtomKey) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // Pogoda na trasie i (gdy włączone) stacje paliw po wyznaczeniu trasy
     LaunchedEffect(route) {
         val r = route ?: return@LaunchedEffect
-        if (navigating) return@LaunchedEffect
+        if (nav.navigating) return@LaunchedEffect
         delay(400)
         weather = try {
             withContext(Dispatchers.IO) { WeatherService.alongRoute(r) }
@@ -898,18 +701,21 @@ fun MapScreen(mapView: MapView) {
 
     // Jeden punkt bez trasy: pokaż go
     LaunchedEffect(map, waypoints.size) {
-        if (waypoints.size != 1 || navigating) return@LaunchedEffect
+        if (waypoints.size != 1 || nav.navigating) return@LaunchedEffect
         moveCameraTo(waypoints.first().point, 12.0)
     }
 
-    // Rysowanie: wybrana trasa, alternatywa, punkty, pinezka
-    val shownRoute = if (navigating) navRoute else route
-    val altRoutes = if (navigating) emptyMap() else routes.filterKeys { it != profile }
-    LaunchedEffect(mapStyle, shownRoute, altRoutes, waypoints.toList(), selectedPlace, fuelStations, showFuel) {
+    // Rysowanie: trasa, alternatywy, punkty, pinezka, stacje, fotoradary
+    val shownRoute = if (nav.navigating) nav.route else route
+    val altRoutes = if (nav.navigating) emptyMap() else routes.filterKeys { it != profile }
+    val fuelOnMap = if (!settings.showFuel) emptyList() else if (nav.navigating) nav.fuel else planFuel
+    val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
+    val shownWaypoints = if (nav.navigating) nav.waypoints else waypoints.toList()
+    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap) {
         val style = mapStyle ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>(WAYPOINT_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(
-                waypoints.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
+                shownWaypoints.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
             )
         )
         style.getSourceAs<GeoJsonSource>(ROUTE_SOURCE)?.setGeoJson(lineData(shownRoute))
@@ -922,10 +728,14 @@ fun MapScreen(mapView: MapView) {
             })
         )
         style.getSourceAs<GeoJsonSource>(FUEL_SOURCE)?.setGeoJson(
-            FeatureCollection.fromFeatures(
-                if (navigating) emptyList()
-                else fuelStations.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
-            )
+            FeatureCollection.fromFeatures(fuelOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
+        )
+        val incidentsOnMap = if (!settings.showTraffic) emptyList() else if (nav.navigating) nav.incidents else planIncidents
+        style.getSourceAs<GeoJsonSource>(INCIDENT_SOURCE)?.setGeoJson(
+            FeatureCollection.fromFeatures(incidentsOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
+        )
+        style.getSourceAs<GeoJsonSource>(CAMERA_SOURCE)?.setGeoJson(
+            FeatureCollection.fromFeatures(camerasOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
         )
         val pin = selectedPlace
         style.getSourceAs<GeoJsonSource>(PIN_SOURCE)?.setGeoJson(
@@ -934,47 +744,45 @@ fun MapScreen(mapView: MapView) {
         )
     }
 
-    // Rysowanie mojej pozycji
-    LaunchedEffect(mapStyle, myLocation, myBearing) {
+    // Moja pozycja: strzałka obracana w kierunku jazdy
+    LaunchedEffect(mapStyle, nav.location, nav.bearing) {
         val style = mapStyle ?: return@LaunchedEffect
-        val loc = myLocation
+        val loc = nav.location
         style.getSourceAs<GeoJsonSource>(ME_SOURCE)?.setGeoJson(
             if (loc == null) FeatureCollection.fromFeatures(emptyList<Feature>())
             else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat)))
         )
-        style.getLayer(ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconRotate(myBearing.toFloat()))
+        style.getLayer(ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconRotate(nav.bearing.toFloat()))
     }
 
-    // Kamera jedzie za Tobą w czasie nawigacji
-    LaunchedEffect(map, myLocation, navigating, following) {
+    // Kamera jedzie za Tobą w czasie nawigacji, z inteligentnym zoomem jak w Mapach Google
+    LaunchedEffect(map, nav.location, nav.navigating, following) {
         val m = map ?: return@LaunchedEffect
-        val loc = myLocation ?: return@LaunchedEffect
-        if (!navigating || !following) return@LaunchedEffect
+        val loc = nav.location ?: return@LaunchedEffect
+        if (!nav.navigating || !following) return@LaunchedEffect
         val topPadding = mapView.height * 0.45
-
-        // Inteligentny zoom jak w Mapach Google:
-        // blisko skrzyżowania przybliżamy, na prostych i przy większej prędkości oddalamy
-        val toNext = progress?.distanceToNextM ?: Double.MAX_VALUE
-        val speed = speedKmh ?: 0
+        val toNext = nav.progress?.distanceToNextM ?: Double.MAX_VALUE
+        val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
+        val speed = nav.speedKmh ?: 0
         val cruiseZoom = when {
             speed >= 100 -> 14.8
             speed >= 75 -> 15.3
             speed >= 45 -> 15.9
             else -> 16.4
         }
+        val nearest = minOf(toNext, toCurve)
         val zoom = when {
-            toNext < 120 -> 17.6
-            toNext < 300 -> 17.0
-            toNext < 600 -> maxOf(cruiseZoom, 16.3)
+            nearest < 120 -> 17.6
+            nearest < 300 -> 17.0
+            nearest < 600 -> maxOf(cruiseZoom, 16.3)
             else -> cruiseZoom
         }
-        val tilt = if (toNext < 300) 55.0 else 45.0
-
+        val tilt = if (nearest < 300) 55.0 else 45.0
         m.animateCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
                     .target(LatLng(loc.lat, loc.lon))
-                    .zoom(zoom).tilt(tilt).bearing(myBearing)
+                    .zoom(zoom).tilt(tilt).bearing(nav.bearing)
                     .padding(0.0, topPadding, 0.0, 0.0)
                     .build()
             ),
@@ -988,7 +796,7 @@ fun MapScreen(mapView: MapView) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = drawerState.isOpen, // nie przeszkadza w przesuwaniu mapy
+        gesturesEnabled = drawerState.isOpen,
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.padding(24.dp)) {
@@ -1020,22 +828,29 @@ fun MapScreen(mapView: MapView) {
 
             when (screen) {
                 Screen.MAP -> {
-                    if (navigating) {
+                    if (nav.navigating) {
                         NavigationOverlay(
-                            progress = progress,
-                            arrived = arrived,
-                            rerouting = rerouting,
-                            simulate = settings.simulate,
-                            errorText = errorText,
-                            muted = !settings.voiceOn,
+                            progress = nav.progress,
+                            arrived = nav.arrived,
+                            rerouting = nav.rerouting,
+                            simulate = nav.simulate,
+                            errorText = nav.message,
+                            muted = !nav.voiceOn,
                             following = following,
-                            speedKmh = speedKmh,
-                            onMute = { updateSettings(settings.copy(voiceOn = !settings.voiceOn)) },
+                            speedKmh = nav.speedKmh,
+                            hazardText = nav.hazardText,
+                            hazardKind = nav.hazardKind,
+                            hazardDistanceM = nav.hazardDistanceM,
+                            onMute = {
+                                NavSession.toggleVoice()
+                                settings = storage.loadSettings()
+                            },
                             onOverview = {
                                 following = false
-                                navRoute?.let { fitToRoute(it) }
+                                nav.route?.let { fitToRoute(it) }
                             },
                             onRecenter = { following = true },
+                            onFuel = { findFuel() },
                             onStop = { stopNavigation() }
                         )
                     } else {
@@ -1064,8 +879,13 @@ fun MapScreen(mapView: MapView) {
                                     onBack = { exitDirections() },
                                     onSwap = { swapWaypoints() },
                                     onAddStop = { openSearch(SearchPurpose.ADD_STOP) },
-                                    onRemove = { i -> if (i in waypoints.indices) waypoints.removeAt(i) },
-                                    onProfile = { profile = it },
+                                    onRemove = { i ->
+                                        if (i in waypoints.indices) {
+                                            importedTrack = null
+                                            waypoints.removeAt(i)
+                                        }
+                                    },
+                                    onProfile = { if (importedTrack == null) profile = it },
                                     onOptions = { showOptions = true }
                                 )
                             }
@@ -1090,7 +910,6 @@ fun MapScreen(mapView: MapView) {
                                 }
                                 if (waypoints.isEmpty() && selectedPlace == null) {
                                     Spacer(Modifier.height(12.dp))
-                                    // Przycisk "Trasa" jak w Mapach Google
                                     MapRoundButton(
                                         onClick = { openSearch(SearchPurpose.DESTINATION) },
                                         size = 60,
@@ -1105,7 +924,7 @@ fun MapScreen(mapView: MapView) {
                             if (place != null) {
                                 PlaceCard(
                                     place = place,
-                                    distanceFromMeM = myLocation?.let { Geo.distance(it, place.point) },
+                                    distanceFromMeM = nav.location?.let { Geo.distance(it, place.point) },
                                     isFavorite = isFavorite(place),
                                     hasRoute = waypoints.isNotEmpty(),
                                     onDirections = { directionsTo(place) },
@@ -1128,14 +947,15 @@ fun MapScreen(mapView: MapView) {
                                     simulate = settings.simulate,
                                     avoid = settings.avoid,
                                     weather = weather,
-                                    fuelLoading = fuelLoading,
+                                    fuelLoading = planFuelLoading,
+                                    trafficNote = trafficNote(planIncidents),
                                     onFuel = { findFuel() },
                                     onExportGpx = { exportGpx() },
                                     onStart = { startNavigation() }
                                 )
-                            } else if (errorText != null) {
+                            } else if (errorText != null || nav.message != null) {
                                 BottomPanel {
-                                    Text(errorText ?: "", color = MaterialTheme.colorScheme.error)
+                                    Text(errorText ?: nav.message ?: "", color = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -1154,20 +974,26 @@ fun MapScreen(mapView: MapView) {
                                 onDismiss = { if (!roundTripLoading) showRoundTrip = false }
                             )
                         }
-                        if (showFuel) {
-                            FuelDialog(
-                                stations = fuelStations,
-                                loading = fuelLoading,
-                                onPick = { addFuelStop(it) },
-                                onDismiss = { showFuel = false }
-                            )
-                        }
+                    }
+
+                    // Okno stacji: także w czasie jazdy (stację można dodać w każdej chwili)
+                    if (showFuel) {
+                        FuelDialog(
+                            stations = if (nav.navigating) nav.fuel else planFuel,
+                            loading = if (nav.navigating) nav.fuelLoading else planFuelLoading,
+                            error = if (nav.navigating) nav.fuelError else planFuelError,
+                            prices = if (nav.navigating) nav.fuelPrices else planPrices,
+                            alongM = if (nav.navigating) nav.progress?.alongM ?: 0.0 else 0.0,
+                            onPick = { addFuelStop(it) },
+                            onRetry = { findFuel(force = true) },
+                            onDismiss = { showFuel = false }
+                        )
                     }
                 }
 
                 Screen.SEARCH -> SearchScreen(
                     purpose = searchPurpose,
-                    near = myLocation ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) },
+                    near = nav.location ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) },
                     home = home,
                     work = work,
                     recentPlaces = recentPlaces,
@@ -1255,6 +1081,8 @@ fun MapScreen(mapView: MapView) {
 
                 Screen.SETTINGS -> SettingsScreen(
                     settings = settings,
+                    voiceOptions = remember(screen) { NavSession.voiceOptions() },
+                    onTestVoice = { NavSession.testVoice(it) },
                     onSettingsChange = { updateSettings(it) },
                     onClearRoutes = { storage.clearRecentRoutes(); recentRoutes.clear() },
                     onClearPlaces = { storage.clearRecentPlaces(); recentPlaces.clear() },
@@ -1325,6 +1153,26 @@ private fun addAppLayers(style: Style) {
             PropertyFactory.circleStrokeWidth(3f)
         )
     )
+    // Fotoradary i odcinkowe pomiary
+    style.addSource(GeoJsonSource(CAMERA_SOURCE))
+    style.addLayer(
+        CircleLayer("camera-circle", CAMERA_SOURCE).withProperties(
+            PropertyFactory.circleRadius(8f),
+            PropertyFactory.circleColor("#C62828"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(2.5f)
+        )
+    )
+    // Utrudnienia (TomTom): czerwone kółka
+    style.addSource(GeoJsonSource(INCIDENT_SOURCE))
+    style.addLayer(
+        CircleLayer("incident-circle", INCIDENT_SOURCE).withProperties(
+            PropertyFactory.circleRadius(9f),
+            PropertyFactory.circleColor("#D84315"),
+            PropertyFactory.circleStrokeColor("#FFFFFF"),
+            PropertyFactory.circleStrokeWidth(2.5f)
+        )
+    )
     // Stacje paliw na trasie
     style.addSource(GeoJsonSource(FUEL_SOURCE))
     style.addLayer(
@@ -1374,3 +1222,15 @@ private fun isLocationGranted(context: Context): Boolean =
             PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
+
+
+/** Krótki opis utrudnień na trasie, np. "🚗 2 utrudnienia · +6 min korków · ⛔ zamknięta droga". */
+private fun trafficNote(list: List<TrafficIncident>): String? {
+    if (list.isEmpty()) return null
+    val delayMin = list.sumOf { it.delaySec } / 60
+    val parts = mutableListOf("🚗 ${list.size} " + if (list.size == 1) "utrudnienie" else "utrudnienia")
+    if (delayMin >= 1) parts.add("+$delayMin min korków")
+    if (list.any { it.closure }) parts.add("⛔ zamknięta droga na trasie")
+    if (list.any { it.category == 1 }) parts.add("💥 wypadek")
+    return parts.joinToString(" · ")
+}

@@ -1,5 +1,6 @@
 package com.motonav.app
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,30 +33,66 @@ object RouteApi {
      *
      * Profile: "auto" (najszybsza), "kreta", "bardzo" (bardzo kręta).
      */
-    fun route(waypoints: List<GeoPoint>, profile: String, avoid: AvoidOptions = AvoidOptions()): RouteResult {
+    fun route(
+        waypoints: List<GeoPoint>,
+        profile: String,
+        avoid: AvoidOptions = AvoidOptions(),
+        blocked: List<GeoPoint> = emptyList()   // zamknięte drogi do ominięcia (z TomToma)
+    ): RouteResult {
         require(waypoints.size >= 2) { "Potrzebne są co najmniej 2 punkty" }
-        val body = baseBody(waypoints, profile, avoid)
-        return send(body)
+        val body = baseBody(waypoints, profile, avoid, blocked)
+        return try {
+            send(body)
+        } catch (e: Exception) {
+            // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
+            if (blocked.isNotEmpty()) send(baseBody(waypoints, profile, avoid)) else throw e
+        }
     }
 
     /**
      * Pętla (wycieczka z powrotem do startu) o podanej długości.
-     * Zmiana "seed" daje inną pętlę z tego samego miejsca.
+     * Serwer losuje kierunek. Gdy wylosowany punkt wypadnie np. w morzu
+     * (częste przy wybrzeżu i na Afsluitdijk), próbujemy kilka razy z innym losowaniem.
      */
     fun roundTrip(start: GeoPoint, distanceM: Int, seed: Long, profile: String, avoid: AvoidOptions): RouteResult {
-        val body = baseBody(listOf(start), profile, avoid)
-            .put("algorithm", "round_trip")
-            .put("round_trip.distance", distanceM)
-            .put("round_trip.seed", seed)
-        return try {
-            send(body)
-        } catch (e: Exception) {
-            // Niektóre ustawienia serwera wymagają wyłączenia przyspieszenia LM dla pętli
-            send(body.put("lm.disable", true))
+        var lastError: Exception? = null
+        for (attempt in 0 until 8) {
+            val body = baseBody(listOf(start), profile, avoid)
+                .put("algorithm", "round_trip")
+                .put("round_trip.distance", distanceM)
+                .put("round_trip.seed", seed + attempt * 7919)
+            try {
+                return send(body)
+            } catch (e: Exception) {
+                lastError = e
+                // Niektóre ustawienia serwera wymagają wyłączenia przyspieszenia LM dla pętli
+                if (e.message?.contains("lm", ignoreCase = true) == true ||
+                    e.message?.contains("not supported", ignoreCase = true) == true
+                ) {
+                    try {
+                        return send(body.put("lm.disable", true))
+                    } catch (e2: Exception) {
+                        lastError = e2
+                    }
+                }
+            }
         }
+        val msg = lastError?.message ?: ""
+        if (msg.contains("Could not find a valid point", ignoreCase = true) ||
+            msg.contains("Cannot find point", ignoreCase = true)
+        ) {
+            error("Nie udało się wyznaczyć pętli z tego miejsca — wokół jest dużo wody lub brak dróg. " +
+                    "Spróbuj krótszej pętli albo zacznij kawałek dalej w głąb lądu.")
+        }
+        throw lastError ?: IllegalStateException("Nie udało się wyznaczyć pętli")
     }
 
-    private fun baseBody(waypoints: List<GeoPoint>, profile: String, avoid: AvoidOptions): JSONObject {
+    private fun baseBody(
+        waypoints: List<GeoPoint>,
+        profile: String,
+        avoid: AvoidOptions,
+        blocked: List<GeoPoint> = emptyList()
+    ): JSONObject {
         val points = JSONArray()
         waypoints.forEach { points.put(JSONArray().put(it.lon).put(it.lat)) }
 
@@ -81,8 +118,50 @@ object RouteApi {
         if (avoid.unpaved) priority.put(
             rule("surface == GRAVEL || surface == UNPAVED || surface == DIRT || surface == GROUND || surface == SAND", "0.01")
         )
-        if (priority.length() > 0) body.put("custom_model", JSONObject().put("priority", priority))
+        // Zamknięte drogi: mały kwadrat (ok. 80 m) wokół każdego zamknięcia, przez który trasa nie przejdzie
+        val areas = JSONArray()
+        blocked.take(20).forEachIndexed { i, p ->
+            val dLat = 0.0004
+            val dLon = 0.0006
+            val ring = JSONArray()
+                .put(JSONArray().put(p.lon - dLon).put(p.lat - dLat))
+                .put(JSONArray().put(p.lon + dLon).put(p.lat - dLat))
+                .put(JSONArray().put(p.lon + dLon).put(p.lat + dLat))
+                .put(JSONArray().put(p.lon - dLon).put(p.lat + dLat))
+                .put(JSONArray().put(p.lon - dLon).put(p.lat - dLat))
+            areas.put(
+                JSONObject().put("type", "Feature").put("id", "closed$i").put("properties", JSONObject())
+                    .put("geometry", JSONObject().put("type", "Polygon").put("coordinates", JSONArray().put(ring)))
+            )
+            priority.put(rule("in_closed$i", "0"))
+        }
+
+        if (priority.length() > 0) {
+            val model = JSONObject().put("priority", priority)
+            if (areas.length() > 0) model.put("areas", JSONObject().put("type", "FeatureCollection").put("features", areas))
+            body.put("custom_model", model)
+        }
         return body
+    }
+
+    /**
+     * Dokładne odwzorowanie śladu GPX (np. z Kurvigera, MyRoute-app, Calimoto):
+     * serwer dopasowuje ślad do dróg i zwraca trasę z komunikatami głosowymi.
+     */
+    fun matchTrack(gpx: String, profile: String): RouteResult {
+        val url = "${SERVER_URL.trim().trimEnd('/')}/match".toHttpUrl().newBuilder()
+            .addQueryParameter("profile", if (profile == "bardzo") "kreta" else profile)
+            .addQueryParameter("points_encoded", "false")
+            .addQueryParameter("locale", "pl")
+            .addQueryParameter("instructions", "true")
+            .addQueryParameter("details", "max_speed")
+            .addQueryParameter("gps_accuracy", "50")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post(gpx.toRequestBody("application/gpx+xml".toMediaType()))
+            .build()
+        return execute(request)
     }
 
     private fun send(body: JSONObject): RouteResult {
@@ -90,8 +169,18 @@ object RouteApi {
             .url("${SERVER_URL.trim().trimEnd('/')}/route")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
             .build()
+        return execute(request)
+    }
 
+    /** Hasło serwera (wysyłane w nagłówku). Ustawiane z ustawień aplikacji. */
+    @Volatile
+    var serverKey: String = ""
+
+    private fun execute(original: Request): RouteResult {
+        val request = if (serverKey.isBlank()) original
+        else original.newBuilder().header("X-MotoNav-Key", serverKey).build()
         client.newCall(request).execute().use { response ->
+            if (response.code == 403) error("Serwer odrzucił połączenie: sprawdź „Hasło serwera” w ustawieniach")
             val text = response.body?.string() ?: error("Pusta odpowiedź serwera")
             val json = try {
                 JSONObject(text)

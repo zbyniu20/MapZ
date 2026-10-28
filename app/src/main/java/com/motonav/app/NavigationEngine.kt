@@ -35,6 +35,30 @@ data class RouteResult(
     val speedLimits: List<SpeedInterval> = emptyList()
 )
 
+/**
+ * Niebezpieczny zakręt wykryty z kształtu trasy.
+ * direction: -1 = w lewo, +1 = w prawo. radiusM: najmniejszy promień łuku.
+ * tightening: łuk zacieśnia się (na końcu jest ostrzejszy niż na początku).
+ */
+data class Curve(
+    val startAlongM: Double,
+    val endAlongM: Double,
+    val direction: Int,
+    val radiusM: Double,
+    val angleDeg: Double,
+    val tightening: Boolean
+) {
+    val verySharp get() = radiusM < 30
+    fun describe(): String {
+        val side = if (direction < 0) "w lewo" else "w prawo"
+        return when {
+            tightening -> "zacieśniający się zakręt $side"
+            verySharp -> "bardzo ostry zakręt $side"
+            else -> "ostry zakręt $side"
+        }
+    }
+}
+
 /** Stan jazdy po trasie w danej chwili. */
 data class NavProgress(
     val distanceToRouteM: Double,     // jak daleko jesteśmy od linii trasy
@@ -44,7 +68,10 @@ data class NavProgress(
     val distanceToNextM: Double,      // odległość do tego manewru
     val arrived: Boolean,
     val thenInstruction: Instruction? = null, // manewr zaraz po następnym ("Potem…")
-    val speedLimitKmh: Int? = null            // ograniczenie prędkości tam, gdzie jesteś
+    val speedLimitKmh: Int? = null,           // ograniczenie prędkości tam, gdzie jesteś
+    val alongM: Double = 0.0,                 // ile przejechano od startu trasy
+    val nextCurve: Curve? = null,             // najbliższy niebezpieczny zakręt przed nami
+    val distanceToCurveM: Double = 0.0
 )
 
 // Kody manewrów GraphHoppera
@@ -139,11 +166,92 @@ class NavigationEngine(val route: RouteResult) {
     val totalM: Double
     private var lastSegment = 0
 
+    /** Niebezpieczne zakręty na całej trasie (liczone raz, przy tworzeniu). */
+    val curves: List<Curve>
+
     init {
         for (i in 1 until pts.size) {
             cum[i] = cum[i - 1] + Geo.distance(pts[i - 1], pts[i])
         }
         totalM = if (pts.isEmpty()) 0.0 else cum[pts.size - 1]
+        curves = try { detectCurves() } catch (e: Exception) { emptyList() }
+    }
+
+    /** Odległość od startu trasy do punktu o danym numerze. */
+    fun alongOfIndex(index: Int): Double = cum[index.coerceIn(0, cum.size - 1)]
+
+    /**
+     * Wykrywanie ostrych zakrętów: trasę próbkujemy co 5 m i liczymy,
+     * o ile zmienia się kierunek na odcinku 60 m. Duża zmiana = mały promień = ostry zakręt.
+     * Pomijamy skrzyżowania i ronda (tam i tak jest komunikat o manewrze).
+     */
+    private fun detectCurves(): List<Curve> {
+        if (pts.size < 3 || totalM < 80) return emptyList()
+        val step = 5.0
+        val n = (totalM / step).toInt()
+        val samples = (0..n).map { pointAlong(it * step) }
+        val headings = (0 until samples.size - 1).map { Geo.bearing(samples[it], samples[it + 1]) }
+        if (headings.size < 14) return emptyList()
+
+        val w = 6 // 6 próbek = 30 m w każdą stronę
+        val windowM = 2 * w * step
+        val turn = DoubleArray(headings.size)
+        for (i in w until headings.size - w) {
+            var d = headings[i + w] - headings[i - w]
+            while (d > 180) d -= 360
+            while (d < -180) d += 360
+            turn[i] = d
+        }
+
+        // Miejsca manewrów (skrzyżowania, ronda) do pominięcia
+        val maneuverAlongs = route.instructions
+            .filter { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH && it.startIndex < cum.size }
+            .map { Pair(cum[it.startIndex], if (it.sign == Sign.ROUNDABOUT) 70.0 else 30.0) }
+
+        val result = mutableListOf<Curve>()
+        var i = w
+        while (i < headings.size - w) {
+            val radius = if (turn[i] == 0.0) Double.MAX_VALUE else windowM / Math.toRadians(kotlin.math.abs(turn[i]))
+            if (radius < 60) {
+                val dir = if (turn[i] > 0) 1 else -1
+                val start = i
+                var minRadius = radius
+                var j = i
+                while (j < headings.size - w && turn[j] * dir > 0) {
+                    val r = windowM / Math.toRadians(kotlin.math.abs(turn[j]).coerceAtLeast(0.001))
+                    if (r < minRadius) minRadius = r
+                    if (r >= 60 && j - start > 2) break
+                    j++
+                }
+                val startAlong = (start - w) * step
+                val endAlong = (j + w) * step
+                val length = j - start
+                // Zacieśnianie: w drugiej połowie łuku zakręca wyraźnie mocniej niż w pierwszej
+                val tightening = length >= 8 && run {
+                    val half = start + length / 2
+                    val first = (start until half).map { kotlin.math.abs(turn[it]) }.average()
+                    val second = (half until j).map { kotlin.math.abs(turn[it]) }.average()
+                    second > first * 1.6
+                }
+                var totalAngle = 0.0
+                for (k in start until minOf(j + 1, headings.size - 1)) {
+                    var d = headings[k + 1] - headings[k]
+                    while (d > 180) d -= 360
+                    while (d < -180) d += 360
+                    totalAngle += d
+                }
+                val atManeuver = maneuverAlongs.any { (a, margin) ->
+                    a in (startAlong - margin)..(endAlong + margin)
+                }
+                if (!atManeuver && kotlin.math.abs(totalAngle) >= 45) {
+                    result.add(Curve(startAlong, endAlong, dir, minRadius, kotlin.math.abs(totalAngle), tightening))
+                }
+                i = j + 1
+            } else {
+                i++
+            }
+        }
+        return result
     }
 
     private data class Match(val segment: Int, val t: Double, val distance: Double)
@@ -195,6 +303,9 @@ class NavigationEngine(val route: RouteResult) {
 
         val remainingTime = if (totalM > 0) (route.timeMs * (remaining / totalM)).toLong() else 0L
 
+        // Najbliższy niebezpieczny zakręt przed nami (do 800 m)
+        val curve = curves.firstOrNull { it.startAlongM > along - 5 && it.startAlongM - along < 800 }
+
         return NavProgress(
             distanceToRouteM = best.distance,
             remainingM = remaining,
@@ -203,7 +314,10 @@ class NavigationEngine(val route: RouteResult) {
             distanceToNextM = toNext,
             arrived = remaining < 25,
             thenInstruction = then,
-            speedLimitKmh = limit
+            speedLimitKmh = limit,
+            alongM = along,
+            nextCurve = curve,
+            distanceToCurveM = if (curve == null) 0.0 else max(0.0, curve.startAlongM - along)
         )
     }
 

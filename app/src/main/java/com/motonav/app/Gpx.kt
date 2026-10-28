@@ -60,6 +60,18 @@ object Gpx {
         }
     }
 
+    /** Czy plik zawiera ślad (trkpt) — wtedy można go dokładnie odwzorować na serwerze. */
+    fun hasTrack(text: String): Boolean = readPoints(text, "trkpt").size >= 10
+
+    /** Prosty GPX z samym śladem (dla serwera), najwyżej [max] punktów. */
+    fun trackOnly(text: String, max: Int = 1500): String {
+        val trk = sample(readPoints(text, "trkpt"), max)
+        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"MotoNav\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n")
+        trk.forEach { (p, _) -> sb.append("<trkpt lat=\"").append(p.lat).append("\" lon=\"").append(p.lon).append("\"/>\n") }
+        sb.append("</trkseg></trk></gpx>")
+        return sb.toString()
+    }
+
     private val pointRegex = Regex(
         "<(rtept|wpt|trkpt)\\b([^>]*?)(/>|>(.*?)</\\1>)",
         setOf(RegexOption.DOT_MATCHES_ALL)

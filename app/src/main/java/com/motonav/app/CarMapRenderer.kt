@@ -1,9 +1,17 @@
 package com.motonav.app
 
 import android.app.Presentation
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.car.app.AppManager
 import androidx.car.app.CarContext
 import androidx.car.app.SurfaceCallback
@@ -14,6 +22,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -21,6 +30,7 @@ import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -29,9 +39,9 @@ import org.maplibre.geojson.Point
 import java.util.Calendar
 
 /**
- * Rysuje mapę na ekranie samochodu.
- * Android Auto daje nam "płótno" (Surface), a my wyświetlamy na nim zwykłą mapę MapLibre
- * przez wirtualny ekran (VirtualDisplay).
+ * Mapa na ekranie samochodu.
+ * Android Auto daje "płótno" (Surface); wyświetlamy na nim mapę MapLibre przez wirtualny ekran,
+ * a na mapie: trasę, podgląd tras, stacje, fotoradary, ograniczenie prędkości i ostrzeżenia.
  */
 class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObserver {
 
@@ -41,23 +51,44 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var map: MapLibreMap? = null
     private var style: Style? = null
 
-    private var lastState: CarNavState? = null
+    // Nakładki na mapie
+    private var limitView: TextView? = null
+    private var speedView: TextView? = null
+    private var hazardView: TextView? = null
+    private var overlayBox: LinearLayout? = null
+
+    private var lastState: NavSession.State? = null
     private var drawnRoute: List<GeoPoint>? = null
     private var visibleArea: Rect? = null
     private var surfaceWidth = 0
     private var surfaceHeight = 0
 
+    // Sterowanie kamerą przyciskami na ekranie samochodu
+    private var zoomOffset = 0.0
+    var following = true
+        private set
+
+    // Podgląd tras przed startem
+    private var previewRoutes: List<RouteResult> = emptyList()
+    private var previewSelected = 0
+
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-            createMap(surfaceContainer)
+            // Błąd przy rysowaniu mapy nie może rozłączyć Android Auto
+            try {
+                createMap(surfaceContainer)
+            } catch (e: Exception) {
+                try { destroyMap() } catch (e2: Exception) { }
+            }
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-            destroyMap()
+            try { destroyMap() } catch (e: Exception) { }
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
             this@CarMapRenderer.visibleArea = visibleArea
+            placeOverlay()
             lastState?.let { update(it) }
         }
     }
@@ -70,6 +101,39 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         destroyMap()
     }
 
+    // ---------------------------------------------------------------
+    // Sterowanie z przycisków na ekranie samochodu
+    // ---------------------------------------------------------------
+
+    fun zoomIn() { zoomOffset = (zoomOffset + 1).coerceAtMost(4.0); lastState?.let { update(it) } }
+    fun zoomOut() { zoomOffset = (zoomOffset - 1).coerceAtLeast(-6.0); lastState?.let { update(it) } }
+    fun recenter() { following = true; zoomOffset = 0.0; lastState?.let { update(it) } }
+
+    fun overview() {
+        following = false
+        val r = lastState?.route ?: return
+        fitBounds(r.points)
+    }
+
+    fun setPreview(routes: List<RouteResult>, selected: Int) {
+        previewRoutes = routes
+        previewSelected = selected
+        drawnRoute = null
+        lastState?.let { update(it) }
+        routes.getOrNull(selected)?.let { fitBounds(it.points) }
+    }
+
+    fun clearPreview() {
+        previewRoutes = emptyList()
+        drawnRoute = null
+        following = true
+        lastState?.let { update(it) }
+    }
+
+    // ---------------------------------------------------------------
+    // Tworzenie mapy
+    // ---------------------------------------------------------------
+
     private fun createMap(container: SurfaceContainer) {
         val surface = container.surface ?: return
         destroyMap()
@@ -79,60 +143,63 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         MapLibre.getInstance(carContext)
         val displayManager = carContext.getSystemService(DisplayManager::class.java)
         val display = displayManager.createVirtualDisplay(
-            "MotoNavCar",
-            container.width,
-            container.height,
-            container.dpi,
-            surface,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+            "MotoNavCar", container.width, container.height, container.dpi,
+            surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
         )
         virtualDisplay = display
 
         val pres = Presentation(carContext, display.display)
-        val mv = MapView(pres.context)
+        val ctx = pres.context
+        val root = FrameLayout(ctx)
+        val mv = MapView(ctx)
         mv.onCreate(null)
-        pres.setContentView(mv)
+        root.addView(mv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // Nakładka: ostrzeżenie + ograniczenie + prędkość (lewy dolny róg widocznej części)
+        val density = ctx.resources.displayMetrics.density
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
+        }
+        val hazard = TextView(ctx).apply {
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            visibility = View.GONE
+        }
+        val limit = circleText(ctx, Color.WHITE, Color.BLACK, Color.rgb(211, 47, 47), density)
+        val speed = circleText(ctx, Color.rgb(28, 29, 32), Color.WHITE, Color.TRANSPARENT, density)
+        val gap = (8 * density).toInt()
+        box.addView(hazard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        box.addView(limit, LinearLayout.LayoutParams((60 * density).toInt(), (60 * density).toInt()).apply { bottomMargin = gap })
+        box.addView(speed, LinearLayout.LayoutParams((60 * density).toInt(), (60 * density).toInt()))
+        root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START))
+
+        pres.setContentView(root)
         pres.show()
         mv.onStart()
         mv.onResume()
         presentation = pres
         mapView = mv
+        limitView = limit
+        speedView = speed
+        hazardView = hazard
+        overlayBox = box
+        placeOverlay()
 
         mv.getMapAsync { m ->
             map = m
             m.uiSettings.isCompassEnabled = false
             m.cameraPosition = CameraPosition.Builder().target(LatLng(52.15, 5.3)).zoom(8.0).build()
 
-            // Jasna mapa w dzień, ciemna od 20:00 do 7:00
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val styleName = if (hour in 7..19) "liberty" else "dark"
             m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/$styleName")) { st ->
-                st.addSource(GeoJsonSource("car-route"))
-                st.addLayer(
-                    LineLayer("car-route-casing", "car-route").withProperties(
-                        PropertyFactory.lineColor("#7A2E00"),
-                        PropertyFactory.lineWidth(12f),
-                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                    )
-                )
-                st.addLayer(
-                    LineLayer("car-route-line", "car-route").withProperties(
-                        PropertyFactory.lineColor(MOTO_ORANGE_HEX),
-                        PropertyFactory.lineWidth(8f),
-                        PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-                    )
-                )
-                st.addSource(GeoJsonSource("car-me"))
-                st.addLayer(
-                    CircleLayer("car-me-circle", "car-me").withProperties(
-                        PropertyFactory.circleRadius(11f),
-                        PropertyFactory.circleColor("#1E6FE8"),
-                        PropertyFactory.circleStrokeColor("#FFFFFF"),
-                        PropertyFactory.circleStrokeWidth(3f)
-                    )
-                )
+                MapStyleTweaks.apply(st, styleName)
+                addLayers(st)
+                val set = AppStorage(carContext).loadSettings()
+                TrafficLayer.sync(st, set.tomtomKey, set.showTraffic, "car-alt-line")
                 style = st
                 drawnRoute = null
                 lastState?.let { update(it) }
@@ -140,53 +207,244 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
 
-    /** Wywoływane przy każdej zmianie stanu nawigacji (co ok. sekundę w czasie jazdy). */
-    fun update(state: CarNavState) {
+    private fun circleText(ctx: android.content.Context, bg: Int, fg: Int, stroke: Int, density: Float) =
+        TextView(ctx).apply {
+            gravity = Gravity.CENTER
+            textSize = 20f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(fg)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bg)
+                if (stroke != Color.TRANSPARENT) setStroke((6 * density).toInt(), stroke)
+            }
+            visibility = View.GONE
+        }
+
+    private fun placeOverlay() {
+        val box = overlayBox ?: return
+        val area = visibleArea
+        val density = box.resources.displayMetrics.density
+        val margin = (16 * density).toInt()
+        val lp = box.layoutParams as? FrameLayout.LayoutParams ?: return
+        lp.leftMargin = (area?.left ?: 0) + margin
+        lp.bottomMargin = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin
+        box.layoutParams = lp
+    }
+
+    private fun addLayers(st: Style) {
+        st.addSource(GeoJsonSource("car-alt"))
+        st.addLayer(
+            LineLayer("car-alt-line", "car-alt").withProperties(
+                PropertyFactory.lineColor("#8E9196"),
+                PropertyFactory.lineWidth(8f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        st.addSource(GeoJsonSource("car-route"))
+        st.addLayer(
+            LineLayer("car-route-casing", "car-route").withProperties(
+                PropertyFactory.lineColor("#7A2E00"),
+                PropertyFactory.lineWidth(13f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        st.addLayer(
+            LineLayer("car-route-line", "car-route").withProperties(
+                PropertyFactory.lineColor(MOTO_ORANGE_HEX),
+                PropertyFactory.lineWidth(9f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        st.addSource(GeoJsonSource("car-cameras"))
+        st.addLayer(
+            CircleLayer("car-cameras-circle", "car-cameras").withProperties(
+                PropertyFactory.circleRadius(9f),
+                PropertyFactory.circleColor("#C62828"),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        st.addSource(GeoJsonSource("car-fuel"))
+        st.addLayer(
+            CircleLayer("car-fuel-circle", "car-fuel").withProperties(
+                PropertyFactory.circleRadius(10f),
+                PropertyFactory.circleColor("#1F8A4C"),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        st.addSource(GeoJsonSource("car-me"))
+        st.addImage("car-puck", ManeuverIcons.puck(112))
+        st.addLayer(
+            SymbolLayer("car-me-arrow", "car-me").withProperties(
+                PropertyFactory.iconImage("car-puck"),
+                PropertyFactory.iconSize(0.55f),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            )
+        )
+    }
+
+    // ---------------------------------------------------------------
+    // Odświeżanie (co ok. sekundę w czasie jazdy)
+    // ---------------------------------------------------------------
+
+    fun update(state: NavSession.State) {
+        try {
+            updateUnsafe(state)
+        } catch (e: Exception) {
+            // pojedyncza nieudana klatka nie może zatrzymać nawigacji w aucie
+        }
+    }
+
+    private fun updateUnsafe(state: NavSession.State) {
         lastState = state
+        updateOverlay(state)
         val st = style ?: return
         val m = map ?: return
 
-        // Trasa: rysujemy tylko, gdy się zmieniła
-        if (state.routePoints !== drawnRoute) {
-            drawnRoute = state.routePoints
-            val data = if (state.routePoints.size < 2) {
-                FeatureCollection.fromFeatures(emptyList<Feature>())
-            } else {
-                FeatureCollection.fromFeature(
-                    Feature.fromGeometry(
-                        LineString.fromLngLats(state.routePoints.map { Point.fromLngLat(it.lon, it.lat) })
-                    )
-                )
-            }
-            st.getSourceAs<GeoJsonSource>("car-route")?.setGeoJson(data)
+        // Trasa: w podglądzie wybrana trasa + alternatywy, w czasie jazdy trasa nawigacji
+        val main = if (previewRoutes.isNotEmpty()) previewRoutes.getOrNull(previewSelected)?.points
+        else state.route?.points
+        val mainPoints = main ?: emptyList()
+        if (mainPoints !== drawnRoute) {
+            drawnRoute = mainPoints
+            st.getSourceAs<GeoJsonSource>("car-route")?.setGeoJson(line(mainPoints))
+            val alts = previewRoutes.filterIndexed { i, _ -> i != previewSelected }
+            st.getSourceAs<GeoJsonSource>("car-alt")?.setGeoJson(
+                FeatureCollection.fromFeatures(alts.filter { it.points.size >= 2 }.map {
+                    Feature.fromGeometry(LineString.fromLngLats(it.points.map { p -> Point.fromLngLat(p.lon, p.lat) }))
+                })
+            )
         }
 
-        // Moja pozycja
+        val settings = AppStorage(carContext).loadSettings()
+        st.getSourceAs<GeoJsonSource>("car-fuel")?.setGeoJson(
+            FeatureCollection.fromFeatures(
+                if (!settings.showFuel) emptyList()
+                else state.fuel.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
+            )
+        )
+        st.getSourceAs<GeoJsonSource>("car-cameras")?.setGeoJson(
+            FeatureCollection.fromFeatures(
+                if (!settings.cameraWarnings) emptyList()
+                else state.cameras.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
+            )
+        )
+
         val loc = state.location
         st.getSourceAs<GeoJsonSource>("car-me")?.setGeoJson(
             if (loc == null) FeatureCollection.fromFeatures(emptyList<Feature>())
             else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat)))
         )
+        st.getLayer("car-me-arrow")?.setProperties(PropertyFactory.iconRotate(state.bearing.toFloat()))
 
-        // Kamera jedzie za Tobą, z uwzględnieniem części ekranu zasłoniętej przez kartę manewru
-        if (loc != null) {
-            val area = visibleArea
-            val left = (area?.left ?: 0).toDouble()
-            val right = if (area != null && surfaceWidth > 0) (surfaceWidth - area.right).toDouble() else 0.0
-            val top = (area?.top ?: 0).toDouble()
-            val bottom = if (area != null && surfaceHeight > 0) (surfaceHeight - area.bottom).toDouble() else 0.0
-            val extraTop = if (state.navigating && area != null) area.height() * 0.35 else 0.0
+        // Kamera
+        if (previewRoutes.isNotEmpty() || !following || loc == null) return
+        val area = visibleArea
+        val left = (area?.left ?: 0).toDouble()
+        val right = if (area != null && surfaceWidth > 0) (surfaceWidth - area.right).toDouble() else 0.0
+        val top = (area?.top ?: 0).toDouble()
+        val bottom = if (area != null && surfaceHeight > 0) (surfaceHeight - area.bottom).toDouble() else 0.0
 
-            val camera = CameraPosition.Builder()
+        val camera = if (state.navigating) {
+            // Inteligentny zoom jak w telefonie
+            val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
+            val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
+            val nearest = minOf(toNext, toCurve)
+            val speed = state.speedKmh ?: 0
+            val cruise = when {
+                speed >= 100 -> 14.8
+                speed >= 75 -> 15.3
+                speed >= 45 -> 15.9
+                else -> 16.3
+            }
+            val zoom = when {
+                nearest < 120 -> 17.4
+                nearest < 300 -> 16.9
+                else -> cruise
+            } + zoomOffset
+            val extraTop = if (area != null) area.height() * 0.35 else 0.0
+            CameraPosition.Builder()
                 .target(LatLng(loc.lat, loc.lon))
-                .zoom(if (state.navigating) 16.0 else 13.0)
-                .tilt(if (state.navigating) 45.0 else 0.0)
-                .bearing(if (state.navigating) state.bearing else 0.0)
+                .zoom(zoom).tilt(if (nearest < 300) 55.0 else 45.0).bearing(state.bearing)
                 .padding(left, top + extraTop, right, bottom)
                 .build()
-            m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
+        } else {
+            CameraPosition.Builder()
+                .target(LatLng(loc.lat, loc.lon))
+                .zoom(13.5 + zoomOffset).tilt(0.0).bearing(0.0)
+                .padding(left, top, right, bottom)
+                .build()
+        }
+        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
+    }
+
+    private fun updateOverlay(state: NavSession.State) {
+        val limit = state.progress?.speedLimitKmh
+        val speed = state.speedKmh
+        limitView?.let {
+            it.visibility = if (state.navigating && limit != null) View.VISIBLE else View.GONE
+            it.text = limit?.toString() ?: ""
+        }
+        speedView?.let {
+            it.visibility = if (state.navigating && speed != null) View.VISIBLE else View.GONE
+            it.text = speed?.toString() ?: ""
+            val tooFast = limit != null && speed != null && speed > limit + 3
+            (it.background as? GradientDrawable)?.setColor(if (tooFast) Color.rgb(211, 47, 47) else Color.rgb(28, 29, 32))
+        }
+        hazardView?.let {
+            val text = state.hazardText
+            if (state.navigating && text != null) {
+                it.visibility = View.VISIBLE
+                val dist = if (state.hazardDistanceM > 5) " · ${formatDistanceShort(state.hazardDistanceM)}" else ""
+                val icon = when (state.hazardKind) {
+                    "curve" -> "⚠ "
+                    "traffic" -> "🚗 "
+                    else -> "📷 "
+                }
+                it.text = icon + text + dist
+                val bg = when (state.hazardKind) {
+                    "camera" -> Color.rgb(198, 40, 40)
+                    "section" -> Color.rgb(106, 27, 154)
+                    "traffic" -> Color.rgb(216, 67, 21)
+                    else -> Color.rgb(242, 169, 0)
+                }
+                it.setTextColor(if (state.hazardKind == "curve") Color.BLACK else Color.WHITE)
+                it.background = GradientDrawable().apply {
+                    cornerRadius = 100f
+                    setColor(bg)
+                }
+            } else {
+                it.visibility = View.GONE
+            }
         }
     }
+
+    private fun fitBounds(points: List<GeoPoint>) {
+        val m = map ?: return
+        if (points.size < 2) return
+        val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+        val area = visibleArea
+        val pad = 40
+        val left = (area?.left ?: 0) + pad
+        val top = (area?.top ?: 0) + pad
+        val right = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + pad
+        val bottom = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + pad
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
+    }
+
+    private fun line(points: List<GeoPoint>): FeatureCollection =
+        if (points.size < 2) FeatureCollection.fromFeatures(emptyList<Feature>())
+        else FeatureCollection.fromFeature(
+            Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) }))
+        )
 
     private fun destroyMap() {
         mapView?.let {
@@ -202,5 +460,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         map = null
         style = null
         drawnRoute = null
+        limitView = null
+        speedView = null
+        hazardView = null
+        overlayBox = null
     }
 }

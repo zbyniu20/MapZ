@@ -386,6 +386,7 @@ fun DirectionsSheet(
     avoid: AvoidOptions,
     weather: List<WeatherPoint>,
     fuelLoading: Boolean,
+    trafficNote: String? = null,
     onFuel: () -> Unit,
     onExportGpx: () -> Unit,
     onStart: () -> Unit
@@ -418,6 +419,10 @@ fun DirectionsSheet(
                 if (avoided.isNotEmpty()) notes.add("bez " + avoided.joinToString(", "))
                 Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (trafficNote != null) {
+                    Text(trafficNote, style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
+                }
                 if (simulate) {
                     Text("Tryb testowy: symulacja jazdy", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary)
@@ -555,45 +560,78 @@ fun RoundTripDialog(loading: Boolean, onPlan: (Int, String) -> Unit, onDismiss: 
     )
 }
 
-/** Lista stacji paliw wzdłuż trasy. Stuknięcie dodaje stację jako przystanek. */
+/** Lista stacji paliw wzdłuż trasy (jak w ANWB Onderweg). Stuknięcie dodaje stację jako przystanek. */
 @Composable
 fun FuelDialog(
     stations: List<FuelStation>,
     loading: Boolean,
+    error: String?,
+    prices: FuelPrices?,
+    alongM: Double,
     onPick: (FuelStation) -> Unit,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    // Pokazujemy tylko stacje przed nami
+    val ahead = stations.filter { it.distanceFromStartM >= alongM - 200 }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("⛽ Stacje paliw na trasie") },
+        title = { Text("⛽ Stacje na trasie") },
         text = {
-            when {
-                loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Szukam stacji wzdłuż trasy…")
+            Column {
+                if (prices != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text("Średnia cena w Holandii (CBS)", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "Euro95 ${FuelPriceService.format(prices.euro95)} · Diesel ${FuelPriceService.format(prices.diesel)}",
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                 }
-                stations.isEmpty() -> Text("Nie znaleziono stacji w pobliżu trasy.")
-                else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                    items(stations) { st ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPick(st) }
-                                .padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("⛽", fontSize = 22.sp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(st.name, style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("po ${formatDistanceShort(st.distanceFromStartM)} od startu",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                when {
+                    loading -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Szukam stacji wzdłuż trasy…")
+                    }
+                    error != null -> Column {
+                        Text(error, color = MaterialTheme.colorScheme.error)
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onRetry, shape = RoundedCornerShape(50)) { Text("Spróbuj ponownie") }
+                    }
+                    ahead.isEmpty() -> Text("Nie znaleziono stacji w pobliżu trasy.")
+                    else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                        items(ahead) { st ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPick(st) }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("⛽", fontSize = 22.sp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(st.name, style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    val inKm = formatDistanceShort((st.distanceFromStartM - alongM).coerceAtLeast(0.0))
+                                    Text(
+                                        "za $inKm" + if (st.budgetBrand) " · zwykle taniej niż średnia" else "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (st.budgetBrand) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text("Dodaj", color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelLarge)
                             }
-                            Text("Dodaj", color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -628,9 +666,13 @@ fun NavigationOverlay(
     muted: Boolean,
     following: Boolean,
     speedKmh: Int?,
+    hazardText: String?,
+    hazardKind: String?,
+    hazardDistanceM: Double,
     onMute: () -> Unit,
     onOverview: () -> Unit,
     onRecenter: () -> Unit,
+    onFuel: () -> Unit,
     onStop: () -> Unit
 ) {
     val next = progress?.nextInstruction
@@ -695,6 +737,36 @@ fun NavigationOverlay(
                     }
                 }
             }
+
+            // Ostrzeżenie: ostry zakręt, fotoradar, odcinkowy pomiar
+            if (hazardText != null && !arrived) {
+                Spacer(Modifier.height(8.dp))
+                val (bg, icon) = when (hazardKind) {
+                    "camera" -> Color(0xFFC62828) to "📷"
+                    "section" -> Color(0xFF6A1B9A) to "📷"
+                    "traffic" -> Color(0xFFD84315) to "🚗"
+                    else -> Color(0xFFF2A900) to "⚠"
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = bg,
+                    shadowElevation = 10.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(icon, fontSize = 18.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
+                            color = if (hazardKind == "curve" || hazardKind == null) Color.Black else Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            }
         }
 
         // ---------- Lewy dół: ograniczenie i prędkość ----------
@@ -751,6 +823,7 @@ fun NavigationOverlay(
         ) {
             MapRoundButton(onClick = onMute) { Text(if (muted) "🔇" else "🔊", fontSize = 22.sp) }
             MapRoundButton(onClick = onOverview) { Text("🗺", fontSize = 22.sp) }
+            MapRoundButton(onClick = onFuel) { Text("⛽", fontSize = 22.sp) }
         }
 
         // ---------- Dół: "Wyśrodkuj" + czas, dystans, przyjazd ----------
