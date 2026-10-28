@@ -4,6 +4,8 @@ import android.graphics.Color
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
@@ -17,6 +19,12 @@ import org.maplibre.android.style.layers.SymbolLayer
 object MapStyleTweaks {
 
     fun apply(style: Style, styleName: String) {
+        // Płaski widok jak w Mapach Google: wyłączamy budynki 3D (fill-extrusion)
+        try {
+            for (layer in style.layers) {
+                if (layer is FillExtrusionLayer) layer.setProperties(PropertyFactory.visibility(Property.NONE))
+            }
+        } catch (e: Exception) { }
         if (styleName != "dark") return
         try {
             for (layer in style.layers) {

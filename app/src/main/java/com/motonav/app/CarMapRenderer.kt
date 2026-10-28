@@ -125,6 +125,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastNavigating = false
+    private var carNavColors: Boolean? = null
     /**
      * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).
      * Czyści podgląd i ustawia kamerę na widok jazdy, a potem powtarza to po krótkiej chwili,
@@ -358,6 +359,16 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             handler.postDelayed(reapplyNavView, 1200L)
         }
         lastNavigating = state.navigating
+        // Kolor trasy jak w Mapach Google: w nawigacji niebieska z białą obwódką
+        if (state.navigating != carNavColors) {
+            carNavColors = state.navigating
+            style?.getLayer("car-route-line")?.setProperties(
+                PropertyFactory.lineColor(if (state.navigating) "#2D3BD6" else MOTO_ORANGE_HEX)
+            )
+            style?.getLayer("car-route-casing")?.setProperties(
+                PropertyFactory.lineColor(if (state.navigating) "#FFFFFF" else "#7A2E00")
+            )
+        }
         updateOverlay(state)
         val st = style ?: return
         val m = map ?: return
@@ -413,20 +424,20 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val nearest = minOf(toNext, toCurve)
             val speed = state.speedKmh ?: 0
             val cruise = when {
-                speed >= 100 -> 14.8
-                speed >= 75 -> 15.3
-                speed >= 45 -> 15.9
-                else -> 16.3
+                speed >= 100 -> 15.6
+                speed >= 75 -> 16.0
+                speed >= 45 -> 16.5
+                else -> 17.0
             }
             val zoom = when {
-                nearest < 120 -> 17.4
-                nearest < 300 -> 16.9
+                nearest < 120 -> 18.0
+                nearest < 300 -> 17.6
                 else -> cruise
             } + zoomOffset
             val extraTop = if (area != null) area.height() * 0.35 else 0.0
             CameraPosition.Builder()
                 .target(LatLng(loc.lat, loc.lon))
-                .zoom(zoom).tilt(if (nearest < 300) 55.0 else 45.0).bearing(state.bearing)
+                .zoom(zoom).tilt(0.0).bearing(state.bearing)
                 .padding(left, top + extraTop, right, bottom)
                 .build()
         } else {

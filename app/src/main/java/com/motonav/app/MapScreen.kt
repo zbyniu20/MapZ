@@ -657,6 +657,17 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
+    // Kolor trasy jak w Mapach Google: w nawigacji niebieska z białą obwódką
+    LaunchedEffect(mapStyle, nav.navigating) {
+        val st = mapStyle ?: return@LaunchedEffect
+        st.getLayer("route-line")?.setProperties(
+            PropertyFactory.lineColor(if (nav.navigating) "#2D3BD6" else MOTO_ORANGE_HEX)
+        )
+        st.getLayer("route-casing")?.setProperties(
+            PropertyFactory.lineColor(if (nav.navigating) "#FFFFFF" else "#7A2E00")
+        )
+    }
+
     // Warstwa korków: włączana i wyłączana w ustawieniach
     LaunchedEffect(mapStyle, settings.tomtomKey, settings.showTraffic) {
         val st = mapStyle ?: return@LaunchedEffect
@@ -765,19 +776,19 @@ fun MapScreen(mapView: MapView) {
         val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
         val speed = nav.speedKmh ?: 0
         val cruiseZoom = when {
-            speed >= 100 -> 14.8
-            speed >= 75 -> 15.3
-            speed >= 45 -> 15.9
-            else -> 16.4
+            speed >= 100 -> 15.6
+            speed >= 75 -> 16.0
+            speed >= 45 -> 16.5
+            else -> 17.0
         }
         val nearest = minOf(toNext, toCurve)
         val zoom = when {
-            nearest < 120 -> 17.6
-            nearest < 300 -> 17.0
-            nearest < 600 -> maxOf(cruiseZoom, 16.3)
+            nearest < 120 -> 18.0
+            nearest < 300 -> 17.6
+            nearest < 600 -> maxOf(cruiseZoom, 17.0)
             else -> cruiseZoom
         }
-        val tilt = if (nearest < 300) 55.0 else 45.0
+        val tilt = 0.0 // płasko, kierunek jazdy u góry (jak w Mapach Google)
         m.animateCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
