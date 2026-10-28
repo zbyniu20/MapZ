@@ -107,12 +107,54 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     fun zoomIn() { zoomOffset = (zoomOffset + 1).coerceAtMost(4.0); lastState?.let { update(it) } }
     fun zoomOut() { zoomOffset = (zoomOffset - 1).coerceAtLeast(-6.0); lastState?.let { update(it) } }
-    fun recenter() { following = true; zoomOffset = 0.0; lastState?.let { update(it) } }
+    fun recenter() {
+        handler.removeCallbacks(autoRecenter)
+        following = true
+        zoomOffset = 0.0
+        lastState?.let { update(it) }
+    }
 
+    /** Podgląd całej trasy. Po chwili kamera sama wraca do jazdy, jak w Mapach Google. */
     fun overview() {
         following = false
+        handler.removeCallbacks(autoRecenter)
+        handler.postDelayed(autoRecenter, 12_000L)
         val r = lastState?.route ?: return
         fitBounds(r.points)
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastNavigating = false
+    /**
+     * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).
+     * Czyści podgląd i ustawia kamerę na widok jazdy, a potem powtarza to po krótkiej chwili,
+     * żeby żadna wcześniejsza animacja nie zostawiła mapy oddalonej.
+     */
+    fun onNavigationStarted() {
+        previewRoutes = emptyList()
+        drawnRoute = null
+        following = true
+        zoomOffset = 0.0
+        lastNavigating = true
+        handler.removeCallbacks(autoRecenter)
+        lastState?.let { update(it) }
+        handler.removeCallbacks(reapplyNavView)
+        handler.postDelayed(reapplyNavView, 1200L)
+    }
+
+    private val reapplyNavView = Runnable {
+        val s = lastState
+        if (s != null && s.navigating) {
+            previewRoutes = emptyList()
+            following = true
+            update(s)
+        }
+    }
+
+    private val autoRecenter = Runnable {
+        following = true
+        zoomOffset = 0.0
+        lastState?.let { update(it) }
     }
 
     fun setPreview(routes: List<RouteResult>, selected: Int) {
@@ -305,6 +347,17 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     private fun updateUnsafe(state: NavSession.State) {
         lastState = state
+        // Start nawigacji: zawsze wracamy do trybu jazdy (zamiast zostać w podglądzie albo w przeglądzie)
+        if (state.navigating && !lastNavigating) {
+            previewRoutes = emptyList()
+            following = true
+            zoomOffset = 0.0
+            drawnRoute = null
+            handler.removeCallbacks(autoRecenter)
+            handler.removeCallbacks(reapplyNavView)
+            handler.postDelayed(reapplyNavView, 1200L)
+        }
+        lastNavigating = state.navigating
         updateOverlay(state)
         val st = style ?: return
         val m = map ?: return

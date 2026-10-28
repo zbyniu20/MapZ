@@ -1,5 +1,6 @@
 package com.motonav.app
 
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -133,6 +134,22 @@ object Geo {
         val y = sin(dLon) * cos(lat2)
         val x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(dLon)
         return (Math.toDegrees(atan2(y, x)) + 360) % 360
+    }
+
+    /** Wyznacza punkt odległy o distanceM w kierunku bearingDeg. */
+    fun destinationPoint(start: GeoPoint, distanceM: Double, bearingDeg: Double): GeoPoint {
+        if (distanceM <= 0.0) return start
+        val distRad = distanceM / EARTH_RADIUS_M
+        val brngRad = Math.toRadians(bearingDeg)
+        val lat1 = Math.toRadians(start.lat)
+        val lon1 = Math.toRadians(start.lon)
+
+        val lat2 = asin(sin(lat1) * cos(distRad) + cos(lat1) * sin(distRad) * cos(brngRad))
+        val lon2 = lon1 + atan2(
+            sin(brngRad) * sin(distRad) * cos(lat1),
+            cos(distRad) - sin(lat1) * sin(lat2)
+        )
+        return GeoPoint(Math.toDegrees(lat2), Math.toDegrees(lon2))
     }
 
     /**

@@ -13,7 +13,11 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.DateTimeWithZone
+import android.text.SpannableString
+import android.text.Spanned
 import androidx.car.app.model.Distance
+import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.DurationSpan
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
@@ -133,7 +137,7 @@ private object CarIcons {
 // Ekran nawigacji w samochodzie
 // =====================================================================
 
-class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer) : Screen(carContext) {
+class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
     private val navigationManager = carContext.getCarService(NavigationManager::class.java)
     private var state = NavSession.state.value
@@ -182,7 +186,7 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val s = state
 
         // Górne przyciski
@@ -245,15 +249,16 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
             progress == null -> builder.setNavigationInfo(RoutingInfo.Builder().setLoading(true).build())
 
             else -> {
-                val next = progress.nextInstruction
+                val p = progress ?: return builder.build()
+                val next = p.nextInstruction
                 val sign = next?.sign ?: Sign.CONTINUE
                 val text = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
                 val step = Step.Builder(text)
                     .setManeuver(Maneuver.Builder(maneuverType(sign)).setIcon(arrowIcon(sign)).build())
                     .build()
-                val routing = RoutingInfo.Builder().setCurrentStep(step, carDistance(progress.distanceToNextM))
+                val routing = RoutingInfo.Builder().setCurrentStep(step, carDistance(p.distanceToNextM))
                 // "Potem…" jak w Mapach Google
-                progress.thenInstruction?.let { then ->
+                p.thenInstruction?.let { then ->
                     routing.setNextStep(
                         Step.Builder(then.text)
                             .setManeuver(Maneuver.Builder(maneuverType(then.sign)).setIcon(arrowIcon(then.sign)).build())
@@ -263,9 +268,9 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                 builder.setNavigationInfo(routing.build())
                 builder.setDestinationTravelEstimate(
                     TravelEstimate.Builder(
-                        carDistance(progress.remainingM),
-                        DateTimeWithZone.create(System.currentTimeMillis() + progress.remainingTimeMs, TimeZone.getDefault())
-                    ).setRemainingTimeSeconds(progress.remainingTimeMs / 1000).build()
+                        carDistance(p.remainingM),
+                        DateTimeWithZone.create(System.currentTimeMillis() + p.remainingTimeMs, TimeZone.getDefault())
+                    ).setRemainingTimeSeconds(p.remainingTimeMs / 1000).build()
                 )
             }
         }
@@ -297,9 +302,9 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
 // Wybór celu
 // =====================================================================
 
-class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapRenderer) : Screen(carContext) {
+class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val storage = AppStorage(carContext)
         val home = storage.loadHome()
         val work = storage.loadWork()
@@ -347,9 +352,9 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
     }
 }
 
-class CarFavoritesScreen(carContext: CarContext, private val renderer: CarMapRenderer) : Screen(carContext) {
+class CarFavoritesScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val favorites = AppStorage(carContext).loadFavorites().take(listLimit(carContext))
         val list = ItemList.Builder().setNoItemsMessage("Brak ulubionych. Dodaj je w telefonie przyciskiem „Zapisz”.")
         favorites.forEach { place ->
@@ -367,9 +372,9 @@ class CarFavoritesScreen(carContext: CarContext, private val renderer: CarMapRen
     }
 }
 
-class CarRecentRoutesScreen(carContext: CarContext) : Screen(carContext) {
+class CarRecentRoutesScreen(carContext: CarContext) : SafeScreen(carContext) {
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val routes = AppStorage(carContext).loadRecentRoutes().take(listLimit(carContext))
         val list = ItemList.Builder().setNoItemsMessage("Brak tras. Trasa zapisuje się, gdy uruchomisz nawigację.")
         routes.forEach { r ->
@@ -396,13 +401,13 @@ class CarRecentRoutesScreen(carContext: CarContext) : Screen(carContext) {
 // Wyszukiwanie adresu w samochodzie (klawiatura działa na postoju)
 // =====================================================================
 
-class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRenderer) : Screen(carContext) {
+class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
     private var results: List<Place> = emptyList()
     private var loading = false
     private var job: Job? = null
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val list = ItemList.Builder().setNoItemsMessage("Wpisz co najmniej 3 litery")
         results.take(listLimit(carContext)).forEach { place ->
             val row = Row.Builder().setTitle(place.name)
@@ -453,7 +458,7 @@ class CarRoutePreviewScreen(
     carContext: CarContext,
     private val renderer: CarMapRenderer,
     private val place: Place
-) : Screen(carContext) {
+) : SafeScreen(carContext) {
 
     private val profiles = listOf("kreta", "bardzo", "auto")
     private var routes: List<Pair<String, RouteResult>> = emptyList()
@@ -490,7 +495,7 @@ class CarRoutePreviewScreen(
         }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val err = error
         if (err != null) {
             return ListTemplate.Builder()
@@ -510,7 +515,7 @@ class CarRoutePreviewScreen(
                 list.addItem(
                     Row.Builder()
                         .setTitle(profileLabel(prof))
-                        .addText("${formatDuration(r.timeMs)} · ${formatKm(r.distanceM)}")
+                        .addText(durationDistanceText(r.timeMs, r.distanceM))
                         .build()
                 )
             }
@@ -523,10 +528,15 @@ class CarRoutePreviewScreen(
             builder.setItemList(list.build())
             builder.setNavigateAction(
                 Action.Builder().setTitle("Start").setOnClickListener {
-                    val (prof, r) = routes[selected]
-                    renderer.clearPreview()
-                    NavSession.start(r, waypoints, prof)
-                    screenManager.popToRoot()
+                    try {
+                        val (prof, r) = routes[selected]
+                        NavSession.start(r, waypoints, prof)
+                        renderer.onNavigationStarted()
+                        screenManager.popToRoot()
+                    } catch (e: Exception) {
+                        error = "Nie udało się rozpocząć nawigacji: ${e.message ?: "nieznany błąd"}"
+                        invalidate()
+                    }
                 }.build()
             )
         }
@@ -538,7 +548,7 @@ class CarRoutePreviewScreen(
 // Stacje paliw po drodze (jak w ANWB Onderweg): dodaj jednym stuknięciem
 // =====================================================================
 
-class CarFuelScreen(carContext: CarContext) : Screen(carContext) {
+class CarFuelScreen(carContext: CarContext) : SafeScreen(carContext) {
 
     private var state = NavSession.state.value
 
@@ -556,7 +566,7 @@ class CarFuelScreen(carContext: CarContext) : Screen(carContext) {
         }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun build(): Template {
         val s = state
         val builder = PlaceListNavigationTemplate.Builder()
             .setTitle("Stacje po drodze")
@@ -574,7 +584,7 @@ class CarFuelScreen(carContext: CarContext) : Screen(carContext) {
             list.addItem(
                 Row.Builder()
                     .setTitle(st.name)
-                    .addText("za ${formatDistanceShort((st.distanceFromStartM - along).coerceAtLeast(0.0))}$tag")
+                    .addText(distanceText("za ", (st.distanceFromStartM - along).coerceAtLeast(0.0), tag))
                     .setOnClickListener {
                         NavSession.addStop(st.point, "⛽ " + st.name)
                         screenManager.popToRoot()
@@ -585,4 +595,73 @@ class CarFuelScreen(carContext: CarContext) : Screen(carContext) {
         builder.setItemList(list.build())
         return builder.build()
     }
+}
+
+
+/**
+ * Bazowy ekran Android Auto. Jeśli budowanie szablonu się nie uda,
+ * pokazujemy zwykły komunikat zamiast "W aplikacji wystąpił nieoczekiwany błąd".
+ */
+abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
+
+    abstract fun build(): Template
+
+    override fun onGetTemplate(): Template = try {
+        build()
+    } catch (e: Exception) {
+        // Pełna treść błędu trafia do Logcat (filtr: MotoNavCar)
+        android.util.Log.e("MotoNavCar", "Błąd budowania ekranu ${this::class.java.simpleName}", e)
+        val detail = "${e::class.java.simpleName}: ${e.message ?: "brak opisu"}".take(180)
+        ListTemplate.Builder()
+            .setTitle("MotoNav")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(
+                ItemList.Builder()
+                    .setNoItemsMessage("Błąd ekranu: $detail")
+                    .build()
+            )
+            .build()
+    }
+}
+
+
+// =====================================================================
+// Teksty z oznaczonym czasem i dystansem.
+// Samochód wymaga, żeby wiersze podglądu trasy i stacji miały oznaczony
+// czas lub odległość (DurationSpan / DistanceSpan), inaczej pokazuje błąd.
+// =====================================================================
+
+/** "1 h 09 min · 74,4 km" z oznaczonym czasem i dystansem. */
+fun durationDistanceText(timeMs: Long, distanceM: Double): CharSequence {
+    val durText = formatDuration(timeMs)
+    val distText = formatKm(distanceM)
+    val full = SpannableString("$durText · $distText")
+    full.setSpan(
+        DurationSpan.create(timeMs / 1000),
+        0, durText.length,
+        Spanned.SPAN_INCLUSIVE_INCLUSIVE
+    )
+    val start = durText.length + 3
+    full.setSpan(
+        DistanceSpan.create(Distance.create(distanceM / 1000.0, Distance.UNIT_KILOMETERS)),
+        start, start + distText.length,
+        Spanned.SPAN_INCLUSIVE_INCLUSIVE
+    )
+    return full
+}
+
+/** "za 350 m · 1,80 €" z oznaczonym dystansem. */
+fun distanceText(prefix: String, meters: Double, suffix: String): CharSequence {
+    val distText = formatDistanceShort(meters)
+    val full = SpannableString("$prefix$distText$suffix")
+    val start = prefix.length
+    full.setSpan(
+        DistanceSpan.create(
+            if (meters < 1000) Distance.create(meters, Distance.UNIT_METERS)
+            else Distance.create(meters / 1000.0, Distance.UNIT_KILOMETERS)
+        ),
+        start, start + distText.length,
+        Spanned.SPAN_INCLUSIVE_INCLUSIVE
+    )
+    return full
 }
