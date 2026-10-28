@@ -254,6 +254,12 @@ object NavSession {
         }
         loadExtras(route)
         say("Nawigacja rozpoczęta")
+        if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) {
+            update {
+                it.copy(message = "Powiadomienia MotoNav są wyłączone. Włącz je w ustawieniach telefonu, " +
+                        "żeby widzieć nawigację na ekranie blokady.")
+            }
+        }
         NavForegroundService.start(app)
         updateGps()
         if (s.simulate) startSimulation() else stopSimulation()

@@ -1,103 +1,194 @@
 package com.motonav.app
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
- * Usługa działająca w czasie nawigacji.
- * Dzięki niej GPS, głos i prowadzenie działają przy zgaszonym ekranie telefonu
- * i gdy aplikację widać tylko w Android Auto.
+ * Usługa w tle podczas nawigacji.
+ * Pokazuje stałe powiadomienie z następnym manewrem i czasem dojazdu.
+ * Powiadomienie jest widoczne także na ekranie blokady, a przycisk „Zakończ” zatrzymuje nawigację.
+ * Stuknięcie w powiadomienie otwiera aplikację.
  */
 class NavForegroundService : Service() {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var collector: Job? = null
+    private var lastText: String? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Android wymaga wywołania startForeground() w ciągu 5 sekund od startu usługi.
-        // Dlatego zawsze wywołujemy je (nawet w razie błędu), inaczej system zamyka aplikację.
-        val notification = try {
-            buildNotification()
-        } catch (e: Exception) {
-            null
-        }
-        if (notification == null) {
-            fallbackForeground()
+        val enabled = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
+        android.util.Log.i("MotoNavNotif", "Usługa startuje, powiadomienia włączone: $enabled")
+        if (intent?.action == ACTION_STOP) {
+            NavSession.stop()
+            finish()
             return START_NOT_STICKY
         }
-        try {
-            val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
-        } catch (e: Exception) {
-            fallbackForeground()
+
+        // Android wymaga startForeground() od razu po starcie usługi
+        val st = NavSession.state.value
+        showForeground(buildNotification(st))
+
+        if (collector == null) {
+            collector = scope.launch {
+                NavSession.state.collect { state ->
+                    if (!state.navigating) {
+                        finish()
+                    } else {
+                        val n = buildNotification(state)
+                        val text = n.extras.getCharSequence("android.text")?.toString()
+                        val title = n.extras.getCharSequence("android.title")?.toString()
+                        val key = "$title|$text"
+                        if (key != lastText) {
+                            lastText = key
+                            getSystemService(NotificationManager::class.java)
+                                .notify(NOTIFICATION_ID, n)
+                        }
+                    }
+                }
+            }
         }
         return START_NOT_STICKY
     }
 
-    private fun buildNotification(): android.app.Notification {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_LOW)
-        )
-        val openApp = PendingIntent.getActivity(
-            this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle("MotoNav prowadzi do celu")
-            .setContentText("Nawigacja działa w tle")
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setContentIntent(openApp)
-            .build()
+    /** Zatrzymuje usługę i zdejmuje powiadomienie. */
+    private fun finish() {
+        collector?.cancel()
+        collector = null
+        try {
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+        } catch (e: Exception) { }
+        stopSelf()
     }
 
-    /** Awaryjnie: zwykłe powiadomienie bez typu usługi, żeby system nie zgłosił błędu. */
-    private fun fallbackForeground() {
+    override fun onDestroy() {
+        collector?.cancel()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    private fun showForeground(n: Notification) {
         try {
-            val n = NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle("MotoNav")
-                .setContentText("Nawigacja działa")
-                .setOngoing(true)
-                .build()
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, n, 0)
+            val type = if (Build.VERSION.SDK_INT >= 29 && hasLocationPermission()) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            } else 0
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
         } catch (e: Exception) {
-            // ostatnia deska ratunku: nic więcej nie da się zrobić
+            // Ostateczność: spróbuj bez typu, żeby system nie zgłosił błędu
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, n, 0)
+            } catch (e2: Exception) { }
         }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+
+    private fun ensureChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Stałe powiadomienie podczas nawigacji"
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                }
+            )
+        }
+    }
+
+    private fun buildNotification(st: NavSession.State): Notification {
+        ensureChannel()
+
+        val openApp = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, NavForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val p = st.progress
+        val title: String
+        val text: String
+        when {
+            st.arrived -> {
+                title = "Jesteś u celu"
+                text = "Dotarłeś do celu"
+            }
+            p == null -> {
+                title = "MotoNav prowadzi do celu"
+                text = "Szukam pozycji…"
+            }
+            else -> {
+                val next = p.nextInstruction
+                val dist = formatDistanceShort(p.distanceToNextM)
+                title = if (next != null) "$dist · ${next.text}" else "Za $dist · jedź dalej"
+                text = "${formatDuration(p.remainingTimeMs)} · ${formatDistanceShort(p.remainingM)} · " +
+                        "przyjazd ${arrivalClock(p.remainingTimeMs)}"
+            }
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Zakończ", stopIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
     }
 
     companion object {
         private const val CHANNEL_ID = "motonav_navigation"
         private const val NOTIFICATION_ID = 42
+        const val ACTION_STOP = "com.motonav.app.STOP_NAVIGATION"
 
         fun start(context: Context) {
-            // Bez zgody na lokalizację usługi nie uruchamiamy (system by ją zamknął z błędem)
-            val granted = ContextCompat.checkSelfPermission(context,
-                android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
-                ContextCompat.checkSelfPermission(context,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (!granted) return
             try {
                 ContextCompat.startForegroundService(context, Intent(context, NavForegroundService::class.java))
             } catch (e: Exception) {
-                // Nie udało się uruchomić usługi - nawigacja dalej działa przy włączonym ekranie
+                // Błąd zostaje w Logcat (filtr: MotoNavNotif), a nawigacja dalej działa
+                android.util.Log.e("MotoNavNotif", "Nie udało się uruchomić usługi powiadomienia", e)
             }
         }
 
         fun stop(context: Context) {
-            context.stopService(Intent(context, NavForegroundService::class.java))
+            try {
+                context.stopService(Intent(context, NavForegroundService::class.java))
+            } catch (e: Exception) { }
         }
     }
 }

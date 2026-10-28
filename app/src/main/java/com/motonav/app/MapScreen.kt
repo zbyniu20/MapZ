@@ -766,47 +766,41 @@ fun MapScreen(mapView: MapView) {
         style.getLayer(ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconRotate(nav.bearing.toFloat()))
     }
 
-    // Kamera jedzie za Tobą w czasie nawigacji, z proporcjami widoku i zoomem jak w Mapach Google (zdjęcie)
+    // Kamera jedzie za Tobą w czasie nawigacji, z inteligentnym zoomem jak w Mapach Google
     LaunchedEffect(map, nav.location, nav.navigating, following) {
         val m = map ?: return@LaunchedEffect
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating || !following) return@LaunchedEffect
-
+        // Pojazd 2 cm poniżej środka ekranu (liczone w centymetrach fizycznych, nie w proporcjach)
+        val pxPerCm = (context.resources.displayMetrics.ydpi.takeIf { it > 0f } ?: 160f) / 2.54
+        val topPadding = pxPerCm * 4.0   // przesuwa środek widocznego obszaru o 2 cm w dół
+        val bottomPadding = 0.0
         val toNext = nav.progress?.distanceToNextM ?: Double.MAX_VALUE
         val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
         val speed = nav.speedKmh ?: 0
-
         val cruiseZoom = when {
-            speed >= 90 -> 15.8
-            speed >= 50 -> 16.6
-            else -> 17.5
+            speed >= 100 -> 15.6
+            speed >= 75 -> 16.0
+            speed >= 45 -> 16.5
+            else -> 17.0
         }
         val nearest = minOf(toNext, toCurve)
         val zoom = when {
-            nearest < 100 -> 18.5
-            nearest < 250 -> 18.0
-            nearest < 500 -> 17.4
+            nearest < 120 -> 18.0
+            nearest < 300 -> 17.6
+            nearest < 600 -> maxOf(cruiseZoom, 17.0)
             else -> cruiseZoom
         }
-
-        // Offset celu kamery w kierunku jazdy: autko znajduje się w dolnej części ekranu (25%), a droga zajmuje górne 75%
-        val offsetM = when {
-            speed >= 90 -> 180.0
-            speed >= 50 -> 130.0
-            else -> 90.0
-        }
-        val targetPt = Geo.destinationPoint(loc, offsetM, nav.bearing)
-
-        m.easeCamera(
+        val tilt = 0.0 // płasko, kierunek jazdy u góry (jak w Mapach Google)
+        m.animateCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
-                    .target(LatLng(targetPt.lat, targetPt.lon))
-                    .zoom(zoom)
-                    .tilt(0.0)
-                    .bearing(nav.bearing)
+                    .target(LatLng(loc.lat, loc.lon))
+                    .zoom(zoom).tilt(tilt).bearing(nav.bearing)
+                    .padding(0.0, topPadding, 0.0, bottomPadding)
                     .build()
             ),
-            600
+            950
         )
     }
 
@@ -1217,7 +1211,7 @@ private fun addAppLayers(style: Style) {
     style.addLayer(
         SymbolLayer(ME_ARROW_LAYER, ME_SOURCE).withProperties(
             PropertyFactory.iconImage("me-puck"),
-            PropertyFactory.iconSize(0.5f),
+            PropertyFactory.iconSize(2.5f), // 5× większy znacznik pojazdu
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
             PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),

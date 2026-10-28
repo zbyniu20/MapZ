@@ -118,6 +118,23 @@ private object CarIcons {
                 c.drawLine(s / 2, s * 0.25f, s / 2, s * 0.75f, p)
             }
             "minus" -> c.drawLine(s * 0.25f, s / 2, s * 0.75f, s / 2, p)
+            "fuel" -> {
+                c.drawRect(s * 0.22f, s * 0.2f, s * 0.6f, s * 0.8f, p)
+                c.drawLine(s * 0.6f, s * 0.35f, s * 0.8f, s * 0.45f, p)
+                c.drawLine(s * 0.8f, s * 0.45f, s * 0.8f, s * 0.75f, p)
+            }
+            "mute", "unmute" -> {
+                c.drawRect(s * 0.2f, s * 0.4f, s * 0.35f, s * 0.6f, p)
+                c.drawLine(s * 0.35f, s * 0.4f, s * 0.55f, s * 0.25f, p)
+                c.drawLine(s * 0.55f, s * 0.25f, s * 0.55f, s * 0.75f, p)
+                c.drawLine(s * 0.35f, s * 0.6f, s * 0.55f, s * 0.75f, p)
+                if (kind == "mute") c.drawLine(s * 0.7f, s * 0.35f, s * 0.85f, s * 0.65f, p)
+                else c.drawLine(s * 0.7f, s * 0.3f, s * 0.7f, s * 0.7f, p)
+            }
+            "close" -> {
+                c.drawLine(s * 0.3f, s * 0.3f, s * 0.7f, s * 0.7f, p)
+                c.drawLine(s * 0.7f, s * 0.3f, s * 0.3f, s * 0.7f, p)
+            }
             "center" -> {
                 c.drawCircle(s / 2, s / 2, s * 0.26f, p)
                 p.style = Paint.Style.FILL
@@ -192,16 +209,17 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         // Górne przyciski
         val strip = ActionStrip.Builder()
         if (s.navigating) {
+            // Tylko ikony: mniejsze przyciski na ekranie
             strip.addAction(
-                Action.Builder().setTitle("⛽ Stacje")
+                Action.Builder().setIcon(CarIcons.get("fuel"))
                     .setOnClickListener { screenManager.push(CarFuelScreen(carContext)) }.build()
             )
             strip.addAction(
-                Action.Builder().setTitle(if (s.voiceOn) "Wycisz" else "Głos")
+                Action.Builder().setIcon(CarIcons.get(if (s.voiceOn) "mute" else "unmute"))
                     .setOnClickListener { NavSession.toggleVoice() }.build()
             )
             strip.addAction(
-                Action.Builder().setTitle("Zakończ")
+                Action.Builder().setIcon(CarIcons.get("close"))
                     .setOnClickListener { NavSession.stop() }.build()
             )
         } else {
@@ -217,8 +235,6 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
 
         // Przyciski mapy: przybliż, oddal, wyśrodkuj, cała trasa
         val mapStrip = ActionStrip.Builder()
-            .addAction(Action.Builder().setIcon(CarIcons.get("plus")).setOnClickListener { renderer.zoomIn() }.build())
-            .addAction(Action.Builder().setIcon(CarIcons.get("minus")).setOnClickListener { renderer.zoomOut() }.build())
             .addAction(Action.Builder().setIcon(CarIcons.get("center")).setOnClickListener { renderer.recenter() }.build())
         if (s.navigating) {
             mapStrip.addAction(Action.Builder().setIcon(CarIcons.get("route")).setOnClickListener { renderer.overview() }.build())
@@ -252,19 +268,13 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                 val p = progress ?: return builder.build()
                 val next = p.nextInstruction
                 val sign = next?.sign ?: Sign.CONTINUE
-                val text = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
+                // Krótszy tekst (bez nazwy kierunku), żeby karta manewru była mniejsza
+                val full = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
+                val text = full.substringBefore(" i jedź").substringBefore(" w kierunku")
                 val step = Step.Builder(text)
                     .setManeuver(Maneuver.Builder(maneuverType(sign)).setIcon(arrowIcon(sign)).build())
                     .build()
                 val routing = RoutingInfo.Builder().setCurrentStep(step, carDistance(p.distanceToNextM))
-                // "Potem…" jak w Mapach Google
-                p.thenInstruction?.let { then ->
-                    routing.setNextStep(
-                        Step.Builder(then.text)
-                            .setManeuver(Maneuver.Builder(maneuverType(then.sign)).setIcon(arrowIcon(then.sign)).build())
-                            .build()
-                    )
-                }
                 builder.setNavigationInfo(routing.build())
                 builder.setDestinationTravelEstimate(
                     TravelEstimate.Builder(

@@ -56,6 +56,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var speedView: TextView? = null
     private var hazardView: TextView? = null
     private var overlayBox: LinearLayout? = null
+    private var warnView: TextView? = null
 
     private var lastState: NavSession.State? = null
     private var drawnRoute: List<GeoPoint>? = null
@@ -202,7 +203,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val density = ctx.resources.displayMetrics.density
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.START
+            gravity = Gravity.END
         }
         val hazard = TextView(ctx).apply {
             textSize = 16f
@@ -214,10 +215,29 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val speed = circleText(ctx, Color.rgb(28, 29, 32), Color.WHITE, Color.TRANSPARENT, density)
         val gap = (8 * density).toInt()
         box.addView(hazard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
-        box.addView(limit, LinearLayout.LayoutParams((60 * density).toInt(), (60 * density).toInt()).apply { bottomMargin = gap })
-        box.addView(speed, LinearLayout.LayoutParams((60 * density).toInt(), (60 * density).toInt()))
+        box.addView(limit, LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply { bottomMargin = gap })
+        box.addView(speed, LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()))
         root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.START))
+            Gravity.BOTTOM or Gravity.END))
+
+        // Ostrzeżenie na górze: "Jedziesz zdecydowanie za szybko"
+        val warn = TextView(ctx).apply {
+            textSize = 14f
+            maxLines = 2
+            gravity = Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 24 * density
+                setColor(Color.rgb(211, 47, 47))
+            }
+            visibility = View.GONE
+        }
+        root.addView(warn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END))
+        warnView = warn
 
         pres.setContentView(root)
         pres.show()
@@ -253,7 +273,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private fun circleText(ctx: android.content.Context, bg: Int, fg: Int, stroke: Int, density: Float) =
         TextView(ctx).apply {
             gravity = Gravity.CENTER
-            textSize = 20f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(fg)
             background = GradientDrawable().apply {
@@ -270,9 +290,25 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val density = box.resources.displayMetrics.density
         val margin = (16 * density).toInt()
         val lp = box.layoutParams as? FrameLayout.LayoutParams ?: return
-        lp.leftMargin = (area?.left ?: 0) + margin
+        // Prędkość po prawej stronie widocznego obszaru
+        lp.leftMargin = 0
+        lp.rightMargin = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + margin
         lp.bottomMargin = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin
         box.layoutParams = lp
+
+        // Ostrzeżenie o przekroczeniu prędkości u góry, na środku widocznego obszaru
+        // Prawa strona, na wysokości ok. 40% widocznego obszaru: poza kartą manewru,
+        // przyciskami u góry, kartą czasu na dole i znacznikiem pojazdu na środku
+        warnView?.let { w ->
+            val wl = w.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            val visibleW = if (area != null) area.width() else surfaceWidth
+            val visibleH = if (area != null) area.height() else surfaceHeight
+            w.maxWidth = (visibleW * 0.24).toInt()
+            wl.rightMargin = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + margin
+            wl.leftMargin = 0
+            wl.topMargin = (area?.top ?: 0) + (visibleH * 0.40).toInt()
+            w.layoutParams = wl
+        }
     }
 
     private fun addLayers(st: Style) {
@@ -325,7 +361,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         st.addLayer(
             SymbolLayer("car-me-arrow", "car-me").withProperties(
                 PropertyFactory.iconImage("car-puck"),
-                PropertyFactory.iconSize(0.55f),
+                PropertyFactory.iconSize(1.65f), // 3× większy znacznik pojazdu
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -463,6 +499,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val tooFast = limit != null && speed != null && speed > limit + 3
             (it.background as? GradientDrawable)?.setColor(if (tooFast) Color.rgb(211, 47, 47) else Color.rgb(28, 29, 32))
         }
+        // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
+        warnView?.let {
+            val tooFarOver = limit != null && speed != null && speed > limit + 20
+            it.visibility = if (state.navigating && tooFarOver) View.VISIBLE else View.GONE
+            it.text = "⚠ Jedziesz zdecydowanie za szybko"
+        }
         hazardView?.let {
             val text = state.hazardText
             if (state.navigating && text != null) {
@@ -528,5 +570,6 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         speedView = null
         hazardView = null
         overlayBox = null
+        warnView = null
     }
 }

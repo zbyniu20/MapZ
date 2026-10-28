@@ -687,6 +687,26 @@ fun NavigationOverlay(
                 .padding(12.dp)
                 .fillMaxWidth()
         ) {
+            // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
+            val limitNow = progress?.speedLimitKmh
+            if (!arrived && limitNow != null && speedKmh != null && speedKmh > limitNow + 20) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFD32F2F),
+                    shadowElevation = 12.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "⚠ Jedziesz zdecydowanie za szybko",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Surface(
                 shape = if (then != null && !arrived)
                     RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
@@ -769,12 +789,12 @@ fun NavigationOverlay(
             }
         }
 
-        // ---------- Lewy dół: ograniczenie i prędkość ----------
+        // ---------- Prawy dół: ograniczenie i prędkość ----------
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
+                .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(start = 16.dp, bottom = 130.dp),
+                .padding(end = 16.dp, bottom = 130.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val limit = progress?.speedLimitKmh
