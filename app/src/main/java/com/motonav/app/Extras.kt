@@ -46,58 +46,6 @@ data class FuelStation(
     }
 }
 
-/** Średnie ceny paliw w Holandii (oficjalne dane CBS, aktualizowane codziennie). */
-data class FuelPrices(val date: String, val euro95: Double?, val diesel: Double?)
-
-object FuelPriceService {
-
-    private var cached: FuelPrices? = null
-    private var cachedAt = 0L
-
-    /** Funkcja blokująca. Wynik jest pamiętany przez 6 godzin. */
-    fun nationalAverage(): FuelPrices? {
-        val now = System.currentTimeMillis()
-        cached?.let { if (now - cachedAt < 6 * 3600_000L) return it }
-
-        val base = "https://opendata.cbs.nl/ODataApi/OData/80416ned/TypedDataSet"
-        val attempts = listOf(
-            "$base?\$orderby=Perioden%20desc&\$top=10&\$select=Perioden,BenzineEuro95_1,Diesel_2",
-            "$base?\$select=Perioden,BenzineEuro95_1,Diesel_2"
-        )
-        for (url in attempts) {
-            try {
-                val request = Request.Builder().url(url).header("User-Agent", "MotoNav/1.0").build()
-                extrasClient.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) return@use
-                    val rows = JSONObject(response.body?.string() ?: "{}").optJSONArray("value") ?: return@use
-                    var best: FuelPrices? = null
-                    for (i in 0 until rows.length()) {
-                        val row = rows.getJSONObject(i)
-                        val e95 = row.optDouble("BenzineEuro95_1", Double.NaN)
-                        if (e95.isNaN() || e95 <= 0) continue
-                        val period = row.optString("Perioden", "").trim()
-                        if (best == null || period > best!!.date) {
-                            val d = row.optDouble("Diesel_2", Double.NaN)
-                            best = FuelPrices(period, e95, if (d.isNaN() || d <= 0) null else d)
-                        }
-                    }
-                    if (best != null) {
-                        cached = best
-                        cachedAt = now
-                        return best
-                    }
-                }
-            } catch (e: Exception) {
-                // spróbuj następnego sposobu
-            }
-        }
-        return cached
-    }
-
-    fun format(price: Double?): String =
-        if (price == null) "—" else String.format(Locale.forLanguageTag("pl-PL"), "€%.2f", price)
-}
-
 object FuelSearch {
 
     // Kilka darmowych serwerów Overpass: gdy jeden jest przeciążony (błąd 502/504), próbujemy następnego
@@ -447,4 +395,14 @@ object TrafficService {
         }
         return result.sortedBy { it.alongM }
     }
+}
+
+
+/** Krótkie podsumowanie trasy: liczba ostrych zakrętów i udział krętych odcinków. */
+fun curveSummaryShort(r: RouteResult): String {
+    val e = NavigationEngine(r)
+    val n = e.curves.size
+    val curvyM = e.curves.sumOf { it.endAlongM - it.startAlongM }
+    val pct = if (e.totalM > 0) (curvyM / e.totalM * 100).toInt() else 0
+    return "$n zakr. · $pct% krętej"
 }

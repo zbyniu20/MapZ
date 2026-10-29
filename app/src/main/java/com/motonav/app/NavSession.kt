@@ -46,6 +46,7 @@ object NavSession {
         val planning: Boolean = false,
         val message: String? = null,
         val voiceOn: Boolean = true,
+        val voiceMode: String = "all",
         val simulate: Boolean = false,
         // Ostrzeżenia (zakręty, fotoradary) i stacje paliw na trasie
         val hazardText: String? = null,
@@ -56,10 +57,13 @@ object NavSession {
         val fuel: List<FuelStation> = emptyList(),
         val fuelLoading: Boolean = false,
         val fuelError: String? = null,
-        val fuelPrices: FuelPrices? = null,
         // Korki i utrudnienia (TomTom)
         val incidents: List<TrafficIncident> = emptyList(),
-        val trafficDelaySec: Int = 0
+        val trafficDelaySec: Int = 0,
+        val delayNote: String? = null,  // opóźnienie po przeliczeniu trasy
+        val curveLine: List<GeoPoint> = emptyList(),  // odcinek zakrętu przed nami (do podświetlenia)
+        val curveColor: String = "#FFB300",
+        val curveProfile: List<CurvePoint> = emptyList()   // pas zakrętów: 2 km przed Tobą
     )
 
     private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
@@ -90,11 +94,14 @@ object NavSession {
     private var cameraJob: Job? = null
     private var trafficJob: Job? = null
     private val announcedIncidents = mutableSetOf<String>()
+    private var curveKeyShown: Double? = null
+    private var wetRoad = false
     private val avoidedClosures = mutableListOf<GeoPoint>()
 
     private var uiVisible = false
     private var carVisible = false
     private var gpsOn = false
+    private var gpsIntervalMs = 0L
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -125,7 +132,8 @@ object NavSession {
         val s = storage.loadSettings()
         voice?.setPreferredVoice(s.voiceName)
         RouteApi.serverKey = s.serverKey
-        _state.value = _state.value.copy(voiceOn = s.voiceOn, simulate = s.simulate, profile = s.defaultProfile)
+        wetRoad = s.wetRoad
+        _state.value = _state.value.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate, profile = s.defaultProfile)
         updateGps()
     }
 
@@ -154,19 +162,28 @@ object NavSession {
     fun updateGps() {
         val manager = locationManager ?: return
         val need = uiVisible || carVisible || _state.value.navigating
-        if (need && !gpsOn && hasPermission()) {
-            try {
-                val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                    ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                if (last != null && _state.value.location == null) {
-                    update { it.copy(location = GeoPoint(last.latitude, last.longitude)) }
+        // Podczas jazdy co sekundę, poza nawigacją co 5 sekund (mniej zużycia baterii)
+        val wanted = if (_state.value.navigating) 1000L else 5000L
+        if (need && hasPermission()) {
+            if (gpsOn && gpsIntervalMs != wanted) {
+                manager.removeUpdates(listener)
+                gpsOn = false
+            }
+            if (!gpsOn) {
+                try {
+                    val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                        ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                    if (last != null && _state.value.location == null) {
+                        update { it.copy(location = GeoPoint(last.latitude, last.longitude)) }
+                    }
+                    manager.requestLocationUpdates(
+                        LocationManager.GPS_PROVIDER, wanted, 0f, listener, Looper.getMainLooper()
+                    )
+                    gpsOn = true
+                    gpsIntervalMs = wanted
+                } catch (e: Exception) {
+                    update { it.copy(message = "GPS niedostępny: ${e.message}") }
                 }
-                manager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()
-                )
-                gpsOn = true
-            } catch (e: Exception) {
-                update { it.copy(message = "GPS niedostępny: ${e.message}") }
             }
         } else if (!need && gpsOn) {
             manager.removeUpdates(listener)
@@ -184,16 +201,20 @@ object NavSession {
     fun applySettings(s: AppSettings) {
         voice?.setPreferredVoice(s.voiceName)
         RouteApi.serverKey = s.serverKey
+        wetRoad = s.wetRoad
         if (!s.showTraffic) update { it.copy(incidents = emptyList(), trafficDelaySec = 0) }
-        update { it.copy(voiceOn = s.voiceOn, simulate = s.simulate) }
+        update { it.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate) }
         if (!s.showFuel) update { it.copy(fuel = emptyList()) }
         if (!s.cameraWarnings) update { it.copy(cameras = emptyList()) }
     }
 
+    /** Wyciszenie / przywrócenie głosu (przycisk w nawigacji i w aucie). */
     fun toggleVoice() {
-        val s = storage.loadSettings().let { it.copy(voiceOn = !it.voiceOn) }
+        val current = storage.loadSettings()
+        val mode = if (current.voiceMode == "off") "all" else "off"
+        val s = current.copy(voiceMode = mode, voiceOn = mode != "off")
         storage.saveSettings(s)
-        update { it.copy(voiceOn = s.voiceOn) }
+        update { it.copy(voiceOn = s.voiceOn, voiceMode = mode) }
     }
 
     fun clearMessage() = update { it.copy(message = null) }
@@ -241,7 +262,7 @@ object NavSession {
             it.copy(
                 navigating = true, arrived = false, progress = null, route = route,
                 waypoints = waypoints, profile = profile, rerouting = false, planning = false,
-                message = null, simulate = s.simulate, voiceOn = s.voiceOn
+                message = null, simulate = s.simulate, voiceOn = s.voiceOn, voiceMode = s.voiceMode
             )
         }
         announcedCurves.clear()
@@ -303,6 +324,17 @@ object NavSession {
             if (i == 0 && w.label == MY_POSITION_LABEL && here != null) Waypoint(here, MY_POSITION_LABEL) else w
         }
         planAndStart(points, saved.profile)
+    }
+
+    /**
+     * Pozycja pojazdu przyciągnięta do trasy, gdy jedziesz po niej.
+     * Dzięki temu znacznik nie skacze na boki od szumu GPS.
+     */
+    fun snapToRoute(p: GeoPoint): GeoPoint {
+        val eng = engine ?: return p
+        if (!_state.value.navigating) return p
+        val pr = eng.update(p)
+        return if (pr.distanceToRouteM < 40.0) eng.pointAlong(eng.totalM - pr.remainingM) else p
     }
 
     fun stop() {
@@ -368,6 +400,20 @@ object NavSession {
         val pr = eng.update(p)
         next = next.copy(progress = pr)
 
+        // Pas zakrętów: profil drogi i zalecana prędkość na 2 km przed Tobą
+        next = next.copy(curveProfile = CurveProfile.build(eng, pr.alongM, pr.alongM + 2000.0, CurveProfile.muFor(wetRoad), 90.0))
+
+        // Podświetlenie zakrętu przed nami: czerwony dla bardzo ostrego, bursztynowy dla pozostałych
+        val cv = pr.nextCurve
+        val key = cv?.startAlongM
+        if (key != curveKeyShown) {
+            curveKeyShown = key
+            next = next.copy(
+                curveLine = if (cv == null) emptyList() else eng.segment(cv.startAlongM - 40.0, cv.endAlongM + 20.0),
+                curveColor = if (cv != null && cv.verySharp) "#E53935" else "#FFB300"
+            )
+        }
+
         // Zaliczanie przystanków
         val nextStop = remaining.firstOrNull()
         if (nextStop != null && remaining.size > 1 && Geo.distance(p, nextStop) < 60) {
@@ -376,7 +422,7 @@ object NavSession {
 
         if (pr.arrived) {
             _state.value = next.copy(arrived = true)
-            say("Jesteś u celu")
+            say("Jesteś u celu", important = true)
             stopSimulation()
             return
         }
@@ -420,7 +466,7 @@ object NavSession {
         val lastEnd = cams.lastOrNull { it.kind == CameraKind.SECTION_END && it.alongM <= along }
         val inSection = s.cameraWarnings && lastStart != null && (lastEnd == null || lastEnd.alongM < lastStart.alongM)
         if (_state.value.sectionActive && !inSection && lastEnd != null && announcedCameras.add(lastEnd.alongM)) {
-            say("Koniec odcinkowego pomiaru prędkości")
+            say("Koniec odcinkowego pomiaru prędkości", important = true)
         }
 
         // Fotoradary
@@ -433,13 +479,13 @@ object NavSession {
                     text = "Fotoradar$limitText"
                     kind = "camera"
                     if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Fotoradar za ${roundSpeech(dist)} metrów$limitText")
+                        say("Fotoradar za ${roundSpeech(dist)} metrów$limitText", important = true)
                     }
                 } else {
                     text = "Odcinkowy pomiar prędkości$limitText"
                     kind = "section"
                     if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Za ${roundSpeech(dist)} metrów początek odcinkowego pomiaru prędkości$limitText")
+                        say("Za ${roundSpeech(dist)} metrów początek odcinkowego pomiaru prędkości$limitText", important = true)
                     }
                 }
             }
@@ -476,7 +522,7 @@ object NavSession {
             if (d < warnAt && !justSpoke && announcedIncidents.add(key)) {
                 val where = if (d < 100) "przed Tobą" else "za ${roundSpeech(d)} metrów"
                 val delayText = if (inc.delaySec >= 120) ", opóźnienie około ${inc.delaySec / 60} minut" else ""
-                say("Uwaga, ${inc.title.lowercase()} $where$delayText")
+                say("Uwaga, ${inc.title.lowercase()} $where$delayText", important = true)
             }
         }
 
@@ -498,7 +544,7 @@ object NavSession {
         if (fresh.isEmpty()) return
         avoidedClosures.addAll(fresh.map { it.point })
         val here = _state.value.location ?: return
-        say("Na trasie jest zamknięta droga. Wyznaczam objazd.")
+        say("Na trasie jest zamknięta droga. Wyznaczam objazd.", important = true)
         reroute(here, force = true)
     }
 
@@ -550,8 +596,7 @@ object NavSession {
         fuelJob = scope.launch {
             try {
                 val stations = withContext(Dispatchers.IO) { FuelSearch.alongRoute(r) }
-                val prices = withContext(Dispatchers.IO) { FuelPriceService.nationalAverage() }
-                update { it.copy(fuel = stations, fuelPrices = prices ?: it.fuelPrices, fuelLoading = false) }
+                update { it.copy(fuel = stations, fuelLoading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -568,6 +613,7 @@ object NavSession {
         val profile = _state.value.profile
         val avoid = storage.loadSettings().avoid
         val wasSimulating = simJob?.isActive == true
+        val oldRemainingMs = _state.value.progress?.remainingTimeMs
         scope.launch {
             try {
                 val blocked = avoidedClosures.toList()
@@ -575,6 +621,14 @@ object NavSession {
                 engine = NavigationEngine(r)
                 planner = AnnouncementPlanner()
                 update { it.copy(route = r, message = null) }
+                // Ile dłużej (lub krócej) potrwa dojazd po zmianie trasy
+                if (oldRemainingMs != null) {
+                    update { it.copy(delayNote = delayNoteText(r.timeMs - oldRemainingMs)) }
+                    scope.launch {
+                        delay(12_000L)
+                        update { it.copy(delayNote = null) }
+                    }
+                }
                 announcedCurves.clear()
                 announcedCameras.clear()
                 loadExtras(r)
@@ -609,8 +663,24 @@ object NavSession {
         simJob = null
     }
 
-    private fun say(text: String) {
-        if (_state.value.voiceOn) voice?.speak(text)
+    /**
+     * Mówi komunikat zależnie od trybu głosu:
+     * wszystkie dźwięki / tylko ważne alerty (wypadek, objazd, zamknięta droga, korek, fotoradar) / cicho.
+     */
+    private fun delayNoteText(diffMs: Long): String {
+        val min = Math.round(diffMs / 60000.0)
+        return when {
+            Math.abs(diffMs) < 60_000L -> "Po przeliczeniu: czas bez zmian"
+            diffMs > 0 -> "Po przeliczeniu: +$min min"
+            else -> "Po przeliczeniu: $min min"
+        }
+    }
+
+    private fun say(text: String, important: Boolean = false) {
+        val mode = _state.value.voiceMode
+        if (mode == "off") return
+        if (mode == "important" && !important) return
+        voice?.speak(text)
     }
 
     private inline fun update(change: (State) -> State) {

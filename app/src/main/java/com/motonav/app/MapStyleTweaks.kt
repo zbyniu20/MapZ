@@ -5,36 +5,99 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
-import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 
 /**
- * Poprawki wyglądu mapy.
- * Ciemny styl jest bardzo ciemny, a drogi słabo widać — rozjaśniamy drogi i napisy,
- * a tło robimy ciemnoszare zamiast prawie czarnego. Główne drogi dostają ciepły kolor jak w Mapach Google nocą.
+ * Wygląd mapy: główne drogi wyraźne, lokalne subtelne, mniej szumu w tle,
+ * czytelniejsze nazwy ulic. Osobna paleta dzienna i nocna (nocna nie oślepia).
+ * Działa na warstwach OpenMapTiles; gdy styl ma inną budowę, zostaje bez zmian.
  */
 object MapStyleTweaks {
 
-    fun apply(style: Style, styleName: String) {
-        // Płaski widok jak w Mapach Google: wyłączamy budynki 3D (fill-extrusion)
+    private class Palette(
+        val background: String,
+        val water: String,
+        val waterway: String,
+        val landcover: String,
+        val building: String,
+        val major: String,      // motorway, trunk
+        val mid: String,        // primary, secondary
+        val minor: String,      // tertiary i niżej
+        val casing: String,
+        val label: String,
+        val halo: String,
+        val waterLabel: String
+    )
+
+    private val DAY = Palette(
+        background = "#F4F1EA",
+        water = "#BCD8EC", waterway = "#A5CBE6",
+        landcover = "#D6E8CC", building = "#E2DDD3",
+        major = "#F2B544", mid = "#FFFFFF", minor = "#EAE6DE",
+        casing = "#B9AF9F",
+        label = "#3A3A3A", halo = "#FFFFFF", waterLabel = "#2F6A96"
+    )
+
+    private val NIGHT = Palette(
+        background = "#1E232A",
+        water = "#22384C", waterway = "#2A4A63",
+        landcover = "#24332C", building = "#2B3139",
+        major = "#FFC857", mid = "#E9E4D8", minor = "#3E4752",
+        casing = "#101317",
+        label = "#E4E6EA", halo = "#1E232A", waterLabel = "#8FB8D8"
+    )
+
+    private var lastStyle: Style? = null
+    private var buildingsOn = false
+
+    /** Włącza albo wyłącza budynki 3D (tylko gdy stan się zmienia, żeby nie obciążać telefonu). */
+    fun setBuildings(style: Style, on: Boolean) {
+        if (style !== lastStyle) { lastStyle = style; buildingsOn = false }
+        if (on == buildingsOn) return
+        buildingsOn = on
         try {
             for (layer in style.layers) {
-                if (layer is FillExtrusionLayer) layer.setProperties(PropertyFactory.visibility(Property.NONE))
+                if (layer is FillExtrusionLayer) layer.setProperties(
+                    PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE)
+                )
             }
         } catch (e: Exception) { }
-        if (styleName != "dark") return
+    }
+
+    fun apply(style: Style, styleName: String) {
+        val p = if (styleName == "dark") NIGHT else DAY
+        // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
+        lastStyle = style
+        buildingsOn = false
+        try {
+            for (layer in style.layers) {
+                if (layer is FillExtrusionLayer) layer.setProperties(
+                    PropertyFactory.visibility(Property.NONE),
+                    PropertyFactory.fillExtrusionColor(p.building),
+                    PropertyFactory.fillExtrusionOpacity(0.9f),
+                    PropertyFactory.fillExtrusionHeight(Expression.get("render_height"))
+                )
+            }
+        } catch (e: Exception) { }
         try {
             for (layer in style.layers) {
                 when (layer) {
-                    is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor("#23272D"))
+                    is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor(p.background))
 
                     is FillLayer -> when (layer.sourceLayer) {
-                        "water" -> layer.setProperties(PropertyFactory.fillColor("#18324A"))
-                        "landcover", "park" -> layer.setProperties(PropertyFactory.fillColor("#26332B"))
-                        "building" -> layer.setProperties(PropertyFactory.fillColor("#30353C"))
+                        "water" -> layer.setProperties(PropertyFactory.fillColor(p.water))
+                        "landcover", "park" -> layer.setProperties(
+                            PropertyFactory.fillColor(p.landcover),
+                            PropertyFactory.fillOpacity(0.85f)
+                        )
+                        "building" -> layer.setProperties(
+                            PropertyFactory.fillColor(p.building),
+                            PropertyFactory.fillOpacity(0.6f)   // mniej szumu w tle
+                        )
                     }
 
                     is LineLayer -> {
@@ -43,24 +106,40 @@ object MapStyleTweaks {
                             !id.contains("rail") && !id.contains("ferry") && !id.contains("transit")
                         ) {
                             if (id.contains("casing")) {
-                                layer.setProperties(PropertyFactory.lineColor("#15181C"))
+                                layer.setProperties(PropertyFactory.lineColor(p.casing))
                             } else {
-                                layer.setProperties(
-                                    PropertyFactory.lineColor(roadColors()),
-                                    PropertyFactory.lineOpacity(1f)
-                                )
+                                layer.setProperties(PropertyFactory.lineColor(roadColors(p)))
                             }
                         }
                         if (layer.sourceLayer == "waterway") {
-                            layer.setProperties(PropertyFactory.lineColor("#1F4466"))
+                            layer.setProperties(PropertyFactory.lineColor(p.waterway))
                         }
                     }
 
                     is SymbolLayer -> when (layer.sourceLayer) {
-                        "transportation_name", "place", "poi", "water_name" -> layer.setProperties(
-                            PropertyFactory.textColor("#F0F0F0"),
-                            PropertyFactory.textHaloColor("#101214"),
-                            PropertyFactory.textHaloWidth(1.5f)
+                        // Nazwy ulic: wyraźniejsze, bez nachodzenia na siebie
+                        "transportation_name" -> layer.setProperties(
+                            PropertyFactory.textColor(p.label),
+                            PropertyFactory.textHaloColor(p.halo),
+                            PropertyFactory.textHaloWidth(1.6f),
+                            PropertyFactory.textAllowOverlap(false),
+                            PropertyFactory.textPadding(6f)
+                        )
+                        "place" -> layer.setProperties(
+                            PropertyFactory.textColor(p.label),
+                            PropertyFactory.textHaloColor(p.halo),
+                            PropertyFactory.textHaloWidth(1.6f)
+                        )
+                        "water_name" -> layer.setProperties(
+                            PropertyFactory.textColor(p.waterLabel),
+                            PropertyFactory.textHaloColor(p.halo),
+                            PropertyFactory.textHaloWidth(1.4f)
+                        )
+                        "poi" -> layer.setProperties(
+                            PropertyFactory.textColor(p.label),
+                            PropertyFactory.textHaloColor(p.halo),
+                            PropertyFactory.textHaloWidth(1.4f),
+                            PropertyFactory.textAllowOverlap(false)
                         )
                     }
                 }
@@ -70,21 +149,17 @@ object MapStyleTweaks {
         }
     }
 
-    private fun c(hex: String) = Expression.color(Color.parseColor(hex))
-
-    private fun roadColors(): Expression = Expression.match(
+    /** Główne drogi wyraźne, lokalne subtelne. */
+    private fun roadColors(p: Palette): Expression = Expression.match(
         Expression.get("class"),
-        c("#7C8490"),
-        Expression.stop("motorway", c("#E8AE4F")),
-        Expression.stop("trunk", c("#DDA24A")),
-        Expression.stop("primary", c("#D2A160")),
-        Expression.stop("secondary", c("#B9C0CA")),
-        Expression.stop("tertiary", c("#A6ADB8")),
-        Expression.stop("minor", c("#8E96A2")),
-        Expression.stop("service", c("#6E7580")),
-        Expression.stop("track", c("#646A72")),
-        Expression.stop("path", c("#575C63"))
+        c(p.minor),
+        Expression.stop("motorway", c(p.major)),
+        Expression.stop("trunk", c(p.major)),
+        Expression.stop("primary", c(p.mid)),
+        Expression.stop("secondary", c(p.mid))
     )
+
+    private fun c(hex: String) = Expression.color(Color.parseColor(hex))
 }
 
 

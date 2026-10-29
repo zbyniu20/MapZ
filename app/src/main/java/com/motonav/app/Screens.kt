@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -88,7 +89,7 @@ fun ScreenScaffold(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Wstecz")
+                    Icon(AppIcon.Back, contentDescription = "Wstecz")
                 }
                 Text(
                     title,
@@ -173,7 +174,7 @@ fun PlaceRow(
         }
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, contentDescription = "Dodaj jako przystanek")
+                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek")
             }
         }
     }
@@ -194,7 +195,7 @@ fun SuggestionRow(
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        RoundIcon(Icons.Filled.Place)
+        RoundIcon(AppIcon.Pin)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(place.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -211,7 +212,7 @@ fun SuggestionRow(
         TextButton(onClick = onSelect) { Text("Wybierz") }
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, contentDescription = "Dodaj jako przystanek")
+                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek")
             }
         }
     }
@@ -241,7 +242,7 @@ private fun EmptyInfo(text: String) {
 // Ekran wyszukiwania
 // =====================================================================
 
-enum class SearchPurpose { DESTINATION, ADD_STOP, HOME, WORK }
+enum class SearchPurpose { DESTINATION, ADD_STOP, HOME, WORK, SET_POINT }
 
 @Composable
 fun SearchScreen(
@@ -292,6 +293,7 @@ fun SearchScreen(
         SearchPurpose.ADD_STOP -> "Dodaj przystanek"
         SearchPurpose.HOME -> "Adres domowy"
         SearchPurpose.WORK -> "Adres pracy"
+        SearchPurpose.SET_POINT -> "Wpisz punkt trasy"
     }
 
     ScreenScaffold(title = title, onBack = onBack) {
@@ -299,13 +301,13 @@ fun SearchScreen(
             value = field,
             onValueChange = { field = it },
             placeholder = { Text("Wpisz adres, miasto lub miejsce") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            leadingIcon = { Icon(AppIcon.Search, contentDescription = null) },
             trailingIcon = {
                 if (searching) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                 } else if (query.isNotEmpty()) {
                     IconButton(onClick = { field = TextFieldValue("") }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Wyczyść")
+                        Icon(AppIcon.Close, contentDescription = "Wyczyść")
                     }
                 }
             },
@@ -346,11 +348,11 @@ fun SearchScreen(
                 if (!choosingSaved && (home != null || work != null)) {
                     item { SectionTitle("Zapisane") }
                     if (home != null) item {
-                        PlaceRow(home, Icons.Filled.Home, highlighted = true,
+                        PlaceRow(home, AppIcon.Home, highlighted = true,
                             onClick = { pick(home) }, onAdd = add?.let { a -> { a(home) } })
                     }
                     if (work != null) item {
-                        PlaceRow(work, Icons.Filled.Star, highlighted = true,
+                        PlaceRow(work, AppIcon.Star, highlighted = true,
                             onClick = { pick(work) }, onAdd = add?.let { a -> { a(work) } })
                     }
                 }
@@ -359,7 +361,7 @@ fun SearchScreen(
                     item { EmptyInfo("Tu pojawią się miejsca, których szukałeś.") }
                 } else {
                     items(recentPlaces) { p ->
-                        PlaceRow(p, Icons.Filled.DateRange,
+                        PlaceRow(p, AppIcon.History,
                             onClick = { pick(p) }, onAdd = add?.let { a -> { a(p) } })
                     }
                 }
@@ -421,7 +423,7 @@ fun RecentRoutesScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RoundIcon(Icons.Filled.Place, highlighted = r.profile == "kreta")
+                        RoundIcon(AppIcon.Pin, highlighted = r.profile == "kreta")
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(r.name, style = MaterialTheme.typography.bodyLarge,
@@ -462,7 +464,7 @@ fun RecentPlacesScreen(
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(places) { p ->
-                    PlaceRow(p, Icons.Filled.DateRange, onClick = { onPick(p) })
+                    PlaceRow(p, AppIcon.History, onClick = { onPick(p) })
                 }
             }
         }
@@ -484,16 +486,45 @@ fun SavedPlacesScreen(
     onRemoveHome: () -> Unit,
     onRemoveWork: () -> Unit,
     onRemoveFavorite: (Place) -> Unit,
+    loops: List<SavedRoute> = emptyList(),
+    onOpenLoop: (SavedRoute) -> Unit = {},
+    onRemoveLoop: (SavedRoute) -> Unit = {},
     onBack: () -> Unit
 ) {
     ScreenScaffold(title = "Zapisane", onBack = onBack) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             item { SectionTitle("Twoje miejsca") }
             item {
-                SavedSlot("Dom", home, Icons.Filled.Home, onOpen, onSetHome, onRemoveHome)
+                SavedSlot("Dom", home, AppIcon.Home, onOpen, onSetHome, onRemoveHome)
             }
             item {
-                SavedSlot("Praca", work, Icons.Filled.Star, onOpen, onSetWork, onRemoveWork)
+                SavedSlot("Praca", work, AppIcon.Star, onOpen, onSetWork, onRemoveWork)
+            }
+            item { SectionTitle("Pętle") }
+            if (loops.isEmpty()) {
+                item { EmptyInfo("Zapisane pętle pojawią się tutaj. Zaplanuj pętlę i stuknij „Zapisz pętlę”.") }
+            } else {
+                items(loops) { r ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenLoop(r) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoundIcon(AppIcon.Loop, highlighted = true)
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(r.name, style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatKm(r.distanceM)} · ${formatDuration(r.timeMs)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { onRemoveLoop(r) }) {
+                            Icon(AppIcon.Delete, contentDescription = "Usuń pętlę",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
             item { SectionTitle("Ulubione") }
             if (favorites.isEmpty()) {
@@ -502,10 +533,10 @@ fun SavedPlacesScreen(
                 items(favorites) { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.weight(1f)) {
-                            PlaceRow(p, Icons.Filled.Star, highlighted = true, onClick = { onOpen(p) })
+                            PlaceRow(p, AppIcon.Star, highlighted = true, onClick = { onOpen(p) })
                         }
                         IconButton(onClick = { onRemoveFavorite(p) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Usuń z ulubionych",
+                            Icon(AppIcon.Delete, contentDescription = "Usuń z ulubionych",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -545,7 +576,7 @@ private fun SavedSlot(
         TextButton(onClick = onSet) { Text(if (place == null) "Ustaw" else "Zmień") }
         if (place != null) {
             IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Delete, contentDescription = "Usuń",
+                Icon(AppIcon.Delete, contentDescription = "Usuń",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -631,11 +662,31 @@ fun SettingsScreen(
             )
 
             SectionTitle("Nawigacja")
-            SettingSwitch(
-                title = "Komunikaty głosowe",
-                subtitle = "Wskazówki czytane na głos przed manewrem",
-                checked = settings.voiceOn,
-                onChange = { onSettingsChange(settings.copy(voiceOn = it)) }
+            Text(
+                "Dźwięk nawigacji",
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ProfilePill("Wszystko", settings.voiceMode == "all") {
+                    onSettingsChange(settings.copy(voiceMode = "all", voiceOn = true))
+                }
+                ProfilePill("Tylko ważne", settings.voiceMode == "important") {
+                    onSettingsChange(settings.copy(voiceMode = "important", voiceOn = true))
+                }
+                ProfilePill("Cicho", settings.voiceMode == "off") {
+                    onSettingsChange(settings.copy(voiceMode = "off", voiceOn = false))
+                }
+            }
+            Text(
+                "Tylko ważne: wypadki, objazdy, zamknięte drogi, korki, fotoradary i odcinkowe pomiary. " +
+                        "Reszta wskazówek jest wtedy cicha.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
             SettingSwitch(
                 title = "Ostrzeżenia o ostrych zakrętach",
@@ -724,6 +775,20 @@ fun SettingsScreen(
                     onSelect = { onSettingsChange(settings.copy(voiceName = name)) },
                     onTest = { onTestVoice(name) })
             }
+
+            SectionTitle("Przejazd")
+            SettingSwitch(
+                title = "Tryb przejazdu",
+                subtitle = "Większa odległość do skrętu, mniej elementów na ekranie",
+                checked = settings.rideMode,
+                onChange = { onSettingsChange(settings.copy(rideMode = it)) }
+            )
+            SettingSwitch(
+                title = "Mokra nawierzchnia",
+                subtitle = "Pas zakrętów liczy ostrożniejsze prędkości",
+                checked = settings.wetRoad,
+                onChange = { onSettingsChange(settings.copy(wetRoad = it)) }
+            )
 
             SectionTitle("Testy")
             SettingSwitch(
@@ -884,7 +949,7 @@ fun OfflineMapsScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RoundIcon(Icons.Filled.Place, highlighted = area.complete)
+                        RoundIcon(AppIcon.Pin, highlighted = area.complete)
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(area.name, style = MaterialTheme.typography.bodyLarge)
@@ -896,7 +961,7 @@ fun OfflineMapsScreen(
                             )
                         }
                         IconButton(onClick = { controller.delete(area.id) }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "Usuń",
+                            Icon(AppIcon.Delete, contentDescription = "Usuń",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

@@ -165,7 +165,11 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
+                // Przycisk „X” w karcie czasu (lewy dolny róg) kończy nawigację także w aucie
                 NavSession.stop()
+                hostKnowsWeNavigate = false
+                try { navigationManager.navigationEnded() } catch (e: Exception) { }
+                invalidate()
             }
         })
 
@@ -269,7 +273,8 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                 val next = p.nextInstruction
                 val sign = next?.sign ?: Sign.CONTINUE
                 // Krótszy tekst (bez nazwy kierunku), żeby karta manewru była mniejsza
-                val full = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
+                val baseText = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
+                val full = s.delayNote?.let { "$it · $baseText" } ?: baseText
                 val text = full.substringBefore(" i jedź").substringBefore(" w kierunku")
                 val step = Step.Builder(text)
                     .setManeuver(Maneuver.Builder(maneuverType(sign)).setIcon(arrowIcon(sign)).build())
@@ -587,10 +592,9 @@ class CarFuelScreen(carContext: CarContext) : SafeScreen(carContext) {
         }
         val along = s.progress?.alongM ?: 0.0
         val ahead = s.fuel.filter { it.distanceFromStartM >= along - 100 }.take(listLimit(carContext))
-        val avg = s.fuelPrices?.euro95?.let { " · śr. ${FuelPriceService.format(it)}" } ?: ""
         val list = ItemList.Builder().setNoItemsMessage(s.fuelError ?: "Brak stacji w pobliżu trasy")
         ahead.forEach { st ->
-            val tag = if (st.budgetBrand) " · zwykle taniej" else avg
+            val tag = ""
             list.addItem(
                 Row.Builder()
                     .setTitle(st.name)

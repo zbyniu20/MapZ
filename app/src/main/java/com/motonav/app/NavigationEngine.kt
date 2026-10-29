@@ -1,6 +1,5 @@
 package com.motonav.app
 
-import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -136,22 +135,6 @@ object Geo {
         return (Math.toDegrees(atan2(y, x)) + 360) % 360
     }
 
-    /** Wyznacza punkt odległy o distanceM w kierunku bearingDeg. */
-    fun destinationPoint(start: GeoPoint, distanceM: Double, bearingDeg: Double): GeoPoint {
-        if (distanceM <= 0.0) return start
-        val distRad = distanceM / EARTH_RADIUS_M
-        val brngRad = Math.toRadians(bearingDeg)
-        val lat1 = Math.toRadians(start.lat)
-        val lon1 = Math.toRadians(start.lon)
-
-        val lat2 = asin(sin(lat1) * cos(distRad) + cos(lat1) * sin(distRad) * cos(brngRad))
-        val lon2 = lon1 + atan2(
-            sin(brngRad) * sin(distRad) * cos(lat1),
-            cos(distRad) - sin(lat1) * sin(lat2)
-        )
-        return GeoPoint(Math.toDegrees(lat2), Math.toDegrees(lon2))
-    }
-
     /**
      * Rzutuje punkt p na odcinek a-b.
      * Zwraca parę: (t = położenie na odcinku od 0 do 1, odległość od odcinka w metrach).
@@ -196,6 +179,22 @@ class NavigationEngine(val route: RouteResult) {
 
     /** Odległość od startu trasy do punktu o danym numerze. */
     fun alongOfIndex(index: Int): Double = cum[index.coerceIn(0, cum.size - 1)]
+
+    /** Limit prędkości (km/h) w miejscu o danej odległości od startu, jeśli znany. */
+    fun limitAt(distanceM: Double): Double? {
+        if (pts.size < 2) return null
+        val seg = segmentFor(distanceM.coerceIn(0.0, totalM))
+        return route.speedLimits.firstOrNull { seg >= it.fromIndex && seg < it.toIndex }?.kmh?.toDouble()
+    }
+
+    /** Punkty trasy między dwiema odległościami od startu (np. odcinek zakrętu do podświetlenia). */
+    fun segment(fromM: Double, toM: Double): List<GeoPoint> {
+        val a = fromM.coerceIn(0.0, totalM)
+        val b = toM.coerceIn(0.0, totalM)
+        if (b <= a) return emptyList()
+        val n = ((b - a) / 5.0).toInt().coerceAtLeast(2)
+        return (0..n).map { i -> pointAlong(a + (b - a) * i / n) }
+    }
 
     /**
      * Wykrywanie ostrych zakrętów: trasę próbkujemy co 5 m i liczymy,
@@ -338,12 +337,25 @@ class NavigationEngine(val route: RouteResult) {
         )
     }
 
+    /**
+     * Indeks odcinka, na którym leży odległość d (wyszukiwanie binarne po skumulowanych odległościach).
+     * Zamiast przechodzić całą trasę od początku (wolno przy długich trasach), dzielimy przedział na pół.
+     */
+    private fun segmentFor(d: Double): Int {
+        var lo = 0
+        var hi = pts.size - 2
+        while (lo < hi) {
+            val mid = (lo + hi + 1) ushr 1
+            if (cum[mid] <= d) lo = mid else hi = mid - 1
+        }
+        return lo
+    }
+
     /** Punkt leżący na trasie w podanej odległości od startu (do symulacji jazdy). */
     fun pointAlong(distanceM: Double): GeoPoint {
         if (pts.size < 2) return pts.firstOrNull() ?: GeoPoint(0.0, 0.0)
         val d = distanceM.coerceIn(0.0, totalM)
-        var i = 0
-        while (i < pts.size - 2 && cum[i + 1] < d) i++
+        val i = segmentFor(d)
         val segLen = cum[i + 1] - cum[i]
         val t = if (segLen == 0.0) 0.0 else (d - cum[i]) / segLen
         val a = pts[i]
@@ -355,8 +367,7 @@ class NavigationEngine(val route: RouteResult) {
     fun bearingAlong(distanceM: Double): Double {
         if (pts.size < 2) return 0.0
         val d = distanceM.coerceIn(0.0, totalM)
-        var i = 0
-        while (i < pts.size - 2 && cum[i + 1] < d) i++
+        val i = segmentFor(d)
         return Geo.bearing(pts[i], pts[i + 1])
     }
 }

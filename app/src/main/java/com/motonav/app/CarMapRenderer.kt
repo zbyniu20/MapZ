@@ -127,6 +127,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastNavigating = false
     private var carNavColors: Boolean? = null
+    private val follower = SmoothFollower { f -> onCarFrame(f) }
     /**
      * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).
      * Czyści podgląd i ustawia kamerę na widok jazdy, a potem powtarza to po krótkiej chwili,
@@ -184,6 +185,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         surfaceWidth = container.width
         surfaceHeight = container.height
 
+        follower.start()
         MapLibre.getInstance(carContext)
         val displayManager = carContext.getSystemService(DisplayManager::class.java)
         val display = displayManager.createVirtualDisplay(
@@ -215,8 +217,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val speed = circleText(ctx, Color.rgb(28, 29, 32), Color.WHITE, Color.TRANSPARENT, density)
         val gap = (8 * density).toInt()
         box.addView(hazard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
-        box.addView(limit, LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply { bottomMargin = gap })
-        box.addView(speed, LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()))
+        box.addView(limit, LinearLayout.LayoutParams((90 * density).toInt(), (90 * density).toInt()).apply { bottomMargin = gap })
+        box.addView(speed, LinearLayout.LayoutParams((90 * density).toInt(), (90 * density).toInt()))
         root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END))
 
@@ -273,7 +275,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private fun circleText(ctx: android.content.Context, bg: Int, fg: Int, stroke: Int, density: Float) =
         TextView(ctx).apply {
             gravity = Gravity.CENTER
-            textSize = 12f
+            textSize = 36f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(fg)
             background = GradientDrawable().apply {
@@ -357,7 +359,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             )
         )
         st.addSource(GeoJsonSource("car-me"))
-        st.addImage("car-puck", ManeuverIcons.puck(112))
+        st.addImage("car-puck", ManeuverIcons.bike(112))
         st.addLayer(
             SymbolLayer("car-me-arrow", "car-me").withProperties(
                 PropertyFactory.iconImage("car-puck"),
@@ -439,22 +441,21 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         )
 
         val loc = state.location
-        st.getSourceAs<GeoJsonSource>("car-me")?.setGeoJson(
-            if (loc == null) FeatureCollection.fromFeatures(emptyList<Feature>())
-            else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat)))
-        )
-        st.getLayer("car-me-arrow")?.setProperties(PropertyFactory.iconRotate(state.bearing.toFloat()))
+        if (loc == null) {
+            st.getSourceAs<GeoJsonSource>("car-me")?.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return
+        }
 
-        // Kamera
-        if (previewRoutes.isNotEmpty() || !following || loc == null) return
+        // Płynny ruch: pozycja, obrót i kamera dochodzą do celu w każdej klatce
         val area = visibleArea
         val left = (area?.left ?: 0).toDouble()
         val right = if (area != null && surfaceWidth > 0) (surfaceWidth - area.right).toDouble() else 0.0
         val top = (area?.top ?: 0).toDouble()
         val bottom = if (area != null && surfaceHeight > 0) (surfaceHeight - area.bottom).toDouble() else 0.0
+        val moveCamera = previewRoutes.isEmpty() && following
 
-        val camera = if (state.navigating) {
-            // Inteligentny zoom jak w telefonie
+        if (state.navigating) {
+            // Inteligentny zoom jak w telefonie + przybliżenie zależne od drogi (krajowe ×3, autostrady ×4)
             val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
             val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
             val nearest = minOf(toNext, toCurve)
@@ -465,25 +466,53 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 speed >= 45 -> 16.5
                 else -> 17.0
             }
-            val zoom = when {
+            val base = when {
                 nearest < 120 -> 18.0
                 nearest < 300 -> 17.6
                 else -> cruise
             } + zoomOffset
+            // Zoom: widoczny odcinek drogi przed pojazdem (3 km poza miastem, 5 km autostrada)
+            val aheadTarget = visibleAheadTargetM(state.progress?.speedLimitKmh, state.speedKmh, state.progress?.distanceToNextM)
+            val zoomForRoad = if (aheadTarget != null && nearest >= 300 && area != null) {
+                val centerY = area.top + area.height() * 0.35 + (area.height() * 0.65) / 2.0
+                val aheadPx = centerY - area.top
+                minOf(base, zoomToShowAhead(loc.lat, aheadPx, carContext.resources.displayMetrics.density.toDouble(), aheadTarget))
+            } else base
+            val zoom = minOf(20.5, zoomForRoad)
+            val tilt = if (state.navigating && nearest < 250) 50.0 else 0.0
             val extraTop = if (area != null) area.height() * 0.35 else 0.0
-            CameraPosition.Builder()
-                .target(LatLng(loc.lat, loc.lon))
-                .zoom(zoom).tilt(0.0).bearing(state.bearing)
-                .padding(left, top + extraTop, right, bottom)
-                .build()
+            val snap = NavSession.snapToRoute(loc)
+            follower.setTarget(
+                FollowFrame(snap.lat, snap.lon, state.bearing, zoom, tilt, left, top + extraTop, right, bottom, moveCamera)
+            )
         } else {
-            CameraPosition.Builder()
-                .target(LatLng(loc.lat, loc.lon))
-                .zoom(13.5 + zoomOffset).tilt(0.0).bearing(0.0)
-                .padding(left, top, right, bottom)
-                .build()
+            follower.setTarget(
+                FollowFrame(loc.lat, loc.lon, 0.0, 13.5 + zoomOffset, 0.0, left, top, right, bottom, moveCamera)
+            )
         }
-        m.animateCamera(CameraUpdateFactory.newCameraPosition(camera), 900)
+    }
+
+    /** Jedna klatka ruchu: przesuwa znacznik pojazdu i kamerę mapy. */
+    private fun onCarFrame(f: FollowFrame) {
+        style?.let { st ->
+            st.getSourceAs<GeoJsonSource>("car-me")?.setGeoJson(
+                FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)))
+            )
+            st.getLayer("car-me-arrow")?.setProperties(PropertyFactory.iconRotate(f.bearing.toFloat()))
+            MapStyleTweaks.setBuildings(st, f.tilt > 1.0)
+        }
+        val m = map ?: return
+        if (f.moveCamera) {
+            m.moveCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(f.lat, f.lon))
+                        .zoom(f.zoom).tilt(f.tilt).bearing(f.bearing)
+                        .padding(f.padLeft, f.padTop, f.padRight, f.padBottom)
+                        .build()
+                )
+            )
+        }
     }
 
     private fun updateOverlay(state: NavSession.State) {
@@ -553,6 +582,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         )
 
     private fun destroyMap() {
+        follower.stop()
         mapView?.let {
             it.onPause()
             it.onStop()

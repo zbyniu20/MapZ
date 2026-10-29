@@ -26,6 +26,7 @@ data class SavedRoute(
 data class AppSettings(
     val defaultProfile: String = "kreta",
     val voiceOn: Boolean = true,
+    val voiceMode: String = "all",       // all = wszystkie dźwięki, important = tylko ważne alerty, off = cicho
     val simulate: Boolean = false,
     val mapStyle: String = "auto",       // auto = jasna w dzień, ciemna w nocy
     val avoid: AvoidOptions = AvoidOptions(),
@@ -35,6 +36,8 @@ data class AppSettings(
     val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
     val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
     val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
+    val rideMode: Boolean = false,
+    val wetRoad: Boolean = false,
     val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
 )
 
@@ -106,6 +109,7 @@ class AppStorage(context: Context) {
     fun loadSettings(): AppSettings = AppSettings(
         defaultProfile = prefs.getString("set_profile", "kreta") ?: "kreta",
         voiceOn = prefs.getBoolean("set_voice", true),
+        voiceMode = prefs.getString("set_voice_mode", null) ?: (if (prefs.getBoolean("set_voice", true)) "all" else "off"),
         simulate = prefs.getBoolean("set_simulate", false),
         mapStyle = prefs.getString("set_map_style", "auto") ?: "auto",
         avoid = AvoidOptions(
@@ -119,6 +123,8 @@ class AppStorage(context: Context) {
         voiceName = prefs.getString("set_voice_name", "") ?: "",
         tomtomKey = prefs.getString("set_tomtom_key", "") ?: "",
         showTraffic = prefs.getBoolean("set_traffic", true),
+        rideMode = prefs.getBoolean("set_ride", false),
+        wetRoad = prefs.getBoolean("set_wet", false),
         serverKey = prefs.getString("set_server_key", "") ?: ""
     )
 
@@ -126,6 +132,7 @@ class AppStorage(context: Context) {
         prefs.edit()
             .putString("set_profile", s.defaultProfile)
             .putBoolean("set_voice", s.voiceOn)
+            .putString("set_voice_mode", s.voiceMode)
             .putBoolean("set_simulate", s.simulate)
             .putString("set_map_style", s.mapStyle)
             .putBoolean("avoid_highways", s.avoid.highways)
@@ -137,6 +144,8 @@ class AppStorage(context: Context) {
             .putString("set_voice_name", s.voiceName)
             .putString("set_tomtom_key", s.tomtomKey.trim())
             .putBoolean("set_traffic", s.showTraffic)
+            .putBoolean("set_ride", s.rideMode)
+            .putBoolean("set_wet", s.wetRoad)
             .putString("set_server_key", s.serverKey.trim())
             .apply()
     }
@@ -206,9 +215,26 @@ class AppStorage(context: Context) {
         )
     }
 
+    // ---------- Zapisane pętle ----------
+
+    fun loadLoops(): List<SavedRoute> = readArray(KEY_LOOPS) { routeFromJson(it) }
+
+    fun addLoop(route: SavedRoute): List<SavedRoute> {
+        val list = (listOf(route) + loadLoops()).take(MAX_ITEMS)
+        writeArray(KEY_LOOPS, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun removeLoop(savedAt: Long): List<SavedRoute> {
+        val list = loadLoops().filterNot { it.savedAt == savedAt }
+        writeArray(KEY_LOOPS, list.map { routeToJson(it) })
+        return list
+    }
+
     companion object {
         private const val KEY_HOME = "home"
         private const val KEY_WORK = "work"
+        private const val KEY_LOOPS = "loops"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_PLACES = "recent_places"
         private const val KEY_ROUTES = "recent_routes"

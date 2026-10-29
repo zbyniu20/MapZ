@@ -2,6 +2,7 @@ package com.motonav.app
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.Path
 import kotlin.math.atan2
@@ -117,6 +118,29 @@ object ManeuverIcons {
     }
 
     /** Znacznik "moja pozycja" jako strzałka kierunku (jak w Mapach Google). */
+    /** Motocykl widziany z góry, skierowany w górę (obraca się w kierunku jazdy). */
+    fun bike(sizePx: Int): Bitmap = cache.getOrPut("bike-$sizePx") {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        fun rect(l: Float, t: Float, r: Float, b: Float, rad: Float, color: Int, style: Paint.Style = Paint.Style.FILL, width: Float = 0f) {
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color = color; this.style = style; strokeWidth = width
+            }
+            c.drawRoundRect(RectF(l * s, t * s, r * s, b * s), rad * s, rad * s, p)
+        }
+        val white = android.graphics.Color.WHITE
+        val blue = android.graphics.Color.rgb(30, 111, 232)
+        val dark = android.graphics.Color.rgb(28, 29, 32)
+        // obwódka dla czytelności na każdym tle
+        rect(0.36f, 0.08f, 0.64f, 0.92f, 0.14f, white, Paint.Style.STROKE, s * 0.06f)
+        rect(0.40f, 0.08f, 0.60f, 0.25f, 0.06f, dark)          // przednie koło
+        rect(0.40f, 0.75f, 0.60f, 0.92f, 0.06f, dark)          // tylne koło
+        rect(0.43f, 0.28f, 0.57f, 0.72f, 0.10f, blue)          // zbiornik i sylwetka
+        rect(0.30f, 0.36f, 0.70f, 0.42f, 0.03f, dark)          // kierownica
+        bmp
+    }
+
     fun puck(sizePx: Int): Bitmap = cache.getOrPut("puck-$sizePx") {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

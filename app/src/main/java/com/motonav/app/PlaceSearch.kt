@@ -23,7 +23,7 @@ object PlaceSearch {
     fun search(query: String, near: GeoPoint?): List<Place> {
         val url = PHOTON_URL.toHttpUrl().newBuilder().apply {
             addQueryParameter("q", query)
-            addQueryParameter("limit", "8")
+            addQueryParameter("limit", "15")
             if (near != null) {
                 // wyniki bliżej Ciebie są wyżej na liście
                 addQueryParameter("lat", near.lat.toString())

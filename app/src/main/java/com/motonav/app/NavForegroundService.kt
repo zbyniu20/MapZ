@@ -108,11 +108,16 @@ class NavForegroundService : Service() {
 
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(OLD_CHANNEL_ID)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_LOW).apply {
+                // DEFAULT: powiadomienie w zwykłej liście, a nie w sekcji "Ciche".
+                // Dźwięk i wibracja wyłączone, bo to stały komunikat nawigacji.
+                NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Stałe powiadomienie podczas nawigacji"
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setSound(null, null)
+                    enableVibration(false)
                     setShowBadge(false)
                 }
             )
@@ -172,7 +177,9 @@ class NavForegroundService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "motonav_navigation"
+        // Nowy identyfikator kanału: Android nie zmienia ważności istniejącego kanału
+        private const val CHANNEL_ID = "motonav_nav_v2"
+        private const val OLD_CHANNEL_ID = "motonav_navigation"
         private const val NOTIFICATION_ID = 42
         const val ACTION_STOP = "com.motonav.app.STOP_NAVIGATION"
 
