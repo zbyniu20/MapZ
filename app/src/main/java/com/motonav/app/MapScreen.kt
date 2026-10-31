@@ -167,6 +167,7 @@ fun MapScreen(mapView: MapView) {
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
+    var drawMode by remember { mutableStateOf(false) }                      // własna trasa: stuknięcia dodają punkty
     var pendingFuel by remember { mutableStateOf<Pair<String, GeoPoint>?>(null) }  // stacja wybrana na mapie w nawigacji
     val loops = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadLoops()) } }
     var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
@@ -402,6 +403,24 @@ fun MapScreen(mapView: MapView) {
     }
 
     // --- Eksport trasy do pliku GPX ---
+    // --- Zapis nagranego przejazdu jako plik GPX ---
+    val recordExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/gpx+xml")
+    ) { uri ->
+        val track = NavSession.state.value.finishedRecording
+        if (uri != null && track != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(Gpx.exportTrack("Przejazd MapZ", track).toByteArray(Charsets.UTF_8))
+                }
+                errorText = "Przejazd zapisany jako GPX"
+            } catch (e: Exception) {
+                errorText = "Nie udało się zapisać pliku GPX"
+            }
+        }
+        NavSession.clearFinishedRecording()
+    }
+
     val gpxExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/gpx+xml")
     ) { uri ->
@@ -468,7 +487,7 @@ fun MapScreen(mapView: MapView) {
 
     fun exportGpx() {
         val safe = (waypoints.lastOrNull()?.label ?: "trasa").replace(Regex("[^A-Za-z0-9ąćęłńóśźżĄĆĘŁŃÓŚŹŻ_ -]"), "")
-        gpxExportLauncher.launch("MotoNav-$safe.gpx")
+        gpxExportLauncher.launch("MapZ-$safe.gpx")
     }
 
     fun importGpx() {
@@ -599,6 +618,12 @@ fun MapScreen(mapView: MapView) {
                         return@addOnMapClickListener true
                     }
                     return@addOnMapClickListener false
+                }
+                // Własna trasa: każde stuknięcie dodaje kolejny punkt
+                if (drawMode) {
+                    val n = waypoints.size
+                    waypoints.add(Waypoint(GeoPoint(point.latitude, point.longitude), if (n == 0) "Start" else "Punkt ${n + 1}"))
+                    return@addOnMapClickListener true
                 }
                 // Tryb przesuwania punktu: nowe miejsce to miejsce stuknięcia
                 movingIndex?.let { idx ->
@@ -965,6 +990,24 @@ fun MapScreen(mapView: MapView) {
     val landPlan = cfgPlan.orientation == Configuration.ORIENTATION_LANDSCAPE
     val panelW = (cfgPlan.screenWidthDp * 0.42f).dp
 
+    // Po zakończeniu nagrywania: zapis jako GPX albo odrzucenie
+    nav.finishedRecording?.let { track ->
+        val distM = track.zipWithNext { a, b -> Geo.distance(a.first, b.first) }.sum()
+        val minutes = (track.last().second - track.first().second) / 60000
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Przejazd nagrany") },
+            text = { Text("${formatDistanceShort(distM)} · $minutes min. Zapisać jako plik GPX w pamięci telefonu?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val stamp = java.time.LocalDateTime.now().toString().take(16).replace(':', '-').replace('T', '_')
+                    recordExportLauncher.launch("MapZ-przejazd-$stamp.gpx")
+                }) { Text("Zapisz GPX") }
+            },
+            dismissButton = { TextButton(onClick = { NavSession.clearFinishedRecording() }) { Text("Odrzuć") } }
+        )
+    }
+
     // Potwierdzenie dodania stacji wybranej na mapie w czasie nawigacji
     pendingFuel?.let { (name, pt) ->
         AlertDialog(
@@ -987,7 +1030,7 @@ fun MapScreen(mapView: MapView) {
         drawerContent = {
             ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surface) {
                 Column(modifier = Modifier.padding(24.dp)) {
-                    Text("MotoNav", style = MaterialTheme.typography.headlineMedium,
+                    Text("MapZ", style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                     Text("Kręte trasy motocyklowe", style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1047,7 +1090,10 @@ fun MapScreen(mapView: MapView) {
                                 onFuel = { findFuel() },
                                 onStop = { stopNavigation() },
                                 curveProfile = nav.curveProfile,
-                                night = effectiveStyle == "dark"
+                                night = effectiveStyle == "dark",
+                                recording = nav.recording,
+                                recordedM = nav.recordedM,
+                                onRecord = { NavSession.toggleRecording() }
                             )
                         }
                     }
@@ -1062,7 +1108,15 @@ fun MapScreen(mapView: MapView) {
                                 .align(if (landPlan) Alignment.TopStart else Alignment.TopCenter)
                                 .then(if (landPlan) Modifier.width(panelW) else Modifier)
                             ) {
-                                if (waypoints.isEmpty()) {
+                                if (drawMode) {
+                                    DrawRouteBar(
+                                        count = waypoints.size,
+                                        onUndo = { if (waypoints.isNotEmpty()) waypoints.removeAt(waypoints.lastIndex) },
+                                        onClear = { waypoints.clear() },
+                                        onDone = { drawMode = false },
+                                        onCancel = { waypoints.clear(); drawMode = false }
+                                    )
+                                } else if (waypoints.isEmpty()) {
                                     BrowseTop(
                                         hasHome = home != null,
                                         hasWork = work != null,
@@ -1073,7 +1127,12 @@ fun MapScreen(mapView: MapView) {
                                         onSaved = { screen = Screen.SAVED },
                                         onRecent = { screen = Screen.RECENT_ROUTES },
                                         onRoundTrip = { showRoundTrip = true },
-                                        onImportGpx = { importGpx() }
+                                        onImportGpx = { importGpx() },
+                                        onDrawRoute = {
+                                            selectedPlace = null
+                                            waypoints.clear()
+                                            drawMode = true
+                                        }
                                     )
                                 } else {
                                     DirectionsTop(
@@ -1112,6 +1171,9 @@ fun MapScreen(mapView: MapView) {
                                     modifier = Modifier.padding(end = 8.dp, bottom = 12.dp),
                                     horizontalAlignment = Alignment.End
                                 ) {
+                                    RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
+                                        MaterialTheme.colorScheme.surface)
+                                    Spacer(Modifier.height(12.dp))
                                     MapRoundButton(onClick = { centerOnMe() }) {
                                         Icon(AppIcon.Locate, contentDescription = "Moja pozycja",
                                             tint = MaterialTheme.colorScheme.primary)
@@ -1432,7 +1494,7 @@ private fun addAppLayers(style: Style) {
     style.addLayer(
         LineLayer("man-casing", MAN_LINE_SOURCE).withProperties(
             PropertyFactory.lineColor("#14205A"),
-            PropertyFactory.lineWidth(routeWidth(12f)),
+            PropertyFactory.lineWidth(routeWidth(15f)),
             PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
         )
@@ -1440,7 +1502,7 @@ private fun addAppLayers(style: Style) {
     style.addLayer(
         LineLayer("man-line", MAN_LINE_SOURCE).withProperties(
             PropertyFactory.lineColor("#FFFFFF"),
-            PropertyFactory.lineWidth(routeWidth(8f)),
+            PropertyFactory.lineWidth(routeWidth(10.5f)),
             PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
         )
@@ -1453,7 +1515,7 @@ private fun addAppLayers(style: Style) {
             PropertyFactory.iconSize(
                 Expression.interpolate(
                     Expression.linear(), Expression.zoom(),
-                    Expression.stop(13, 0.35f), Expression.stop(16, 0.75f), Expression.stop(18, 1.3f)
+                    Expression.stop(13, 0.45f), Expression.stop(16, 0.95f), Expression.stop(18, 1.6f)
                 )
             ),
             PropertyFactory.iconRotate(Expression.get("bearing")),

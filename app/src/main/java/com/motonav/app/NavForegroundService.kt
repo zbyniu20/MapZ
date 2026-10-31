@@ -39,7 +39,8 @@ class NavForegroundService : Service() {
         val enabled = androidx.core.app.NotificationManagerCompat.from(this).areNotificationsEnabled()
         android.util.Log.i("MotoNavNotif", "Usługa startuje, powiadomienia włączone: $enabled")
         if (intent?.action == ACTION_STOP) {
-            NavSession.stop()
+            if (NavSession.state.value.navigating) NavSession.stop()
+            if (NavSession.state.value.recording) NavSession.stopRecording()
             finish()
             return START_NOT_STICKY
         }
@@ -51,7 +52,7 @@ class NavForegroundService : Service() {
         if (collector == null) {
             collector = scope.launch {
                 NavSession.state.collect { state ->
-                    if (!state.navigating) {
+                    if (!state.navigating && !state.recording) {
                         finish()
                     } else {
                         val n = buildNotification(state)
@@ -143,12 +144,17 @@ class NavForegroundService : Service() {
         val title: String
         val text: String
         when {
+            !st.navigating && st.recording -> {
+                val min = (System.currentTimeMillis() - st.recordStartMs) / 60000
+                title = "MapZ nagrywa przejazd"
+                text = "${formatDistanceShort(st.recordedM)} · $min min"
+            }
             st.arrived -> {
                 title = "Jesteś u celu"
                 text = "Dotarłeś do celu"
             }
             p == null -> {
-                title = "MotoNav prowadzi do celu"
+                title = "MapZ prowadzi do celu"
                 text = "Szukam pozycji…"
             }
             else -> {

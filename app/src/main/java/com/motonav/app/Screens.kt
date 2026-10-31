@@ -1,5 +1,7 @@
 package com.motonav.app
 
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -767,13 +769,38 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
-            VoiceRow("Automatycznie (najlepszy)", settings.voiceName.isBlank(),
-                onSelect = { onSettingsChange(settings.copy(voiceName = "")) },
-                onTest = { onTestVoice("") })
-            voiceOptions.forEach { (name, label) ->
-                VoiceRow(label, settings.voiceName == name,
-                    onSelect = { onSettingsChange(settings.copy(voiceName = name)) },
-                    onTest = { onTestVoice(name) })
+            // Wybór głosu z rozwijanej listy
+            var voiceMenu by remember { mutableStateOf(false) }
+            val allVoices = listOf("" to "Automatycznie (najlepszy)") + voiceOptions
+            val currentVoice = allVoices.firstOrNull { it.first == settings.voiceName }?.second
+                ?: "Automatycznie (najlepszy)"
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    OutlinedButton(
+                        onClick = { voiceMenu = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(currentVoice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("▾")
+                    }
+                    DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                        allVoices.forEach { (name, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    onSettingsChange(settings.copy(voiceName = name))
+                                    voiceMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { onTestVoice(settings.voiceName) }) { Text("Testuj") }
             }
 
             SectionTitle("Przejazd")
@@ -806,7 +833,7 @@ fun SettingsScreen(
 
             SectionTitle("O aplikacji")
             Text(
-                "MotoNav · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon · Trasy: GraphHopper",
+                "MapZ · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon · Trasy: GraphHopper",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)

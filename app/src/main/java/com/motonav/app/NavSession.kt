@@ -66,7 +66,12 @@ object NavSession {
         val curveProfile: List<CurvePoint> = emptyList(),   // pas zakrętów: 2 km przed Tobą
         val turnArrows: List<Pair<GeoPoint, Double>> = emptyList(),  // skręty przed Tobą (punkt, kierunek)
         val maneuverLine: List<GeoPoint> = emptyList(),              // strzałka manewru na drodze (jak w Mapach Google)
-        val maneuverHead: Pair<GeoPoint, Double>? = null             // grot tej strzałki (punkt, kierunek)
+        val maneuverHead: Pair<GeoPoint, Double>? = null,            // grot tej strzałki (punkt, kierunek)
+        // Nagrywanie przejazdu
+        val recording: Boolean = false,
+        val recordedM: Double = 0.0,
+        val recordStartMs: Long = 0L,
+        val finishedRecording: List<Pair<GeoPoint, Long>>? = null    // gotowe nagranie czekające na zapis
     )
 
     private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
@@ -105,6 +110,7 @@ object NavSession {
     private var carVisible = false
     private var gpsOn = false
     private var gpsIntervalMs = 0L
+    private val recorded = mutableListOf<Pair<GeoPoint, Long>>()
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -164,9 +170,9 @@ object NavSession {
     @SuppressLint("MissingPermission")
     fun updateGps() {
         val manager = locationManager ?: return
-        val need = uiVisible || carVisible || _state.value.navigating
-        // Podczas jazdy co sekundę, poza nawigacją co 5 sekund (mniej zużycia baterii)
-        val wanted = if (_state.value.navigating) 1000L else 5000L
+        val need = uiVisible || carVisible || _state.value.navigating || _state.value.recording
+        // Podczas jazdy i nagrywania co sekundę, poza tym co 5 sekund (mniej zużycia baterii)
+        val wanted = if (_state.value.navigating || _state.value.recording) 1000L else 5000L
         if (need && hasPermission()) {
             if (gpsOn && gpsIntervalMs != wanted) {
                 manager.removeUpdates(listener)
@@ -280,7 +286,7 @@ object NavSession {
         say("Nawigacja rozpoczęta")
         if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) {
             update {
-                it.copy(message = "Powiadomienia MotoNav są wyłączone. Włącz je w ustawieniach telefonu, " +
+                it.copy(message = "Powiadomienia MapZ są wyłączone. Włącz je w ustawieniach telefonu, " +
                         "żeby widzieć nawigację na ekranie blokady.")
             }
         }
@@ -328,6 +334,34 @@ object NavSession {
         }
         planAndStart(points, saved.profile)
     }
+
+    // =================================================================
+    // Nagrywanie przejazdu
+    // =================================================================
+
+    /** Przycisk nagrywania: start albo stop (po stopie nagranie czeka na zapis jako GPX). */
+    fun toggleRecording() {
+        if (_state.value.recording) stopRecording() else startRecording()
+    }
+
+    fun startRecording() {
+        recorded.clear()
+        update { it.copy(recording = true, recordedM = 0.0, recordStartMs = System.currentTimeMillis(), finishedRecording = null) }
+        _state.value.location?.let { recorded.add(it to System.currentTimeMillis()) }
+        updateGps()
+        NavForegroundService.start(app)
+    }
+
+    fun stopRecording() {
+        val track = recorded.toList()
+        recorded.clear()
+        update { it.copy(recording = false, finishedRecording = if (track.size >= 2) track else null) }
+        updateGps()
+        if (!_state.value.navigating) NavForegroundService.stop(app)
+    }
+
+    /** Po zapisie albo odrzuceniu nagrania. */
+    fun clearFinishedRecording() = update { it.copy(finishedRecording = null) }
 
     /**
      * Pozycja pojazdu przyciągnięta do trasy, gdy jedziesz po niej.
@@ -394,6 +428,16 @@ object NavSession {
     private fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
         val st = _state.value
         var next = st.copy(location = p, bearing = bearing ?: st.bearing, speedKmh = speed)
+
+        // Nagrywanie przejazdu: punkt co najmniej co 5 m
+        if (st.recording) {
+            val last = recorded.lastOrNull()?.first
+            if (last == null || Geo.distance(last, p) >= 5.0) {
+                val add = if (last == null) 0.0 else Geo.distance(last, p)
+                recorded.add(p to System.currentTimeMillis())
+                next = next.copy(recordedM = st.recordedM + add)
+            }
+        }
         val eng = engine
         if (!st.navigating || st.arrived || eng == null) {
             _state.value = next
@@ -462,7 +506,7 @@ object NavSession {
         val limit = pr.speedLimitKmh
         overLimitCount = if (limit != null && speed != null && speed > limit + 5) overLimitCount + 1 else 0
         val nowMs = System.currentTimeMillis()
-        if (overLimitCount >= 3 && nowMs - lastSpeedWarnMs > 20_000 && _state.value.voiceOn) {
+        if (overLimitCount >= 3 && nowMs - lastSpeedWarnMs > 60_000 && _state.value.voiceOn) {
             lastSpeedWarnMs = nowMs
             try {
                 ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
@@ -492,7 +536,7 @@ object NavSession {
         val lastEnd = cams.lastOrNull { it.kind == CameraKind.SECTION_END && it.alongM <= along }
         val inSection = s.cameraWarnings && lastStart != null && (lastEnd == null || lastEnd.alongM < lastStart.alongM)
         if (_state.value.sectionActive && !inSection && lastEnd != null && announcedCameras.add(lastEnd.alongM)) {
-            say("Koniec odcinkowego pomiaru prędkości", important = true)
+            say("Koniec pomiaru", important = true)
         }
 
         // Fotoradary
@@ -505,13 +549,13 @@ object NavSession {
                     text = "Fotoradar$limitText"
                     kind = "camera"
                     if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Fotoradar za ${roundSpeech(dist)} metrów$limitText", important = true)
+                        say("Fotoradar" + (cam.maxSpeed?.let { ", $it" } ?: ""), important = true)
                     }
                 } else {
                     text = "Odcinkowy pomiar prędkości$limitText"
                     kind = "section"
                     if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Za ${roundSpeech(dist)} metrów początek odcinkowego pomiaru prędkości$limitText", important = true)
+                        say("Odcinkowy pomiar prędkości", important = true)
                     }
                 }
             }
@@ -527,9 +571,10 @@ object NavSession {
                 kind = "curve"
                 dist = d
             }
-            if (d < warnAt && announcedCurves.add(curve.startAlongM) && !justSpoke) {
-                val phrase = curve.describe()
-                say(if (d < 60) "Uwaga, $phrase" else "Uwaga, $phrase za ${roundSpeech(d)} metrów")
+            // Bez komunikatu, gdy tuż obok jest manewr (jego zapowiedź wystarczy)
+            val maneuverNear = pr.nextInstruction != null && Math.abs(pr.distanceToNextM - d) < 150.0
+            if (d < warnAt && announcedCurves.add(curve.startAlongM) && !justSpoke && !maneuverNear) {
+                say(curve.describe().replaceFirstChar { it.uppercase() })
             }
         }
 
@@ -546,9 +591,7 @@ object NavSession {
             }
             val key = "${inc.category}-${inc.alongM.toInt()}"
             if (d < warnAt && !justSpoke && announcedIncidents.add(key)) {
-                val where = if (d < 100) "przed Tobą" else "za ${roundSpeech(d)} metrów"
-                val delayText = if (inc.delaySec >= 120) ", opóźnienie około ${inc.delaySec / 60} minut" else ""
-                say("Uwaga, ${inc.title.lowercase()} $where$delayText", important = true)
+                say(inc.title + if (d >= 300) " za ${roundSpeech(d)} metrów" else "", important = true)
             }
         }
 
@@ -570,7 +613,7 @@ object NavSession {
         if (fresh.isEmpty()) return
         avoidedClosures.addAll(fresh.map { it.point })
         val here = _state.value.location ?: return
-        say("Na trasie jest zamknięta droga. Wyznaczam objazd.", important = true)
+        say("Droga zamknięta, objazd", important = true)
         reroute(here, force = true)
     }
 

@@ -1,5 +1,10 @@
 package com.motonav.app
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,8 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -94,7 +101,10 @@ fun GmNavigationOverlay(
     delayNote: String?,
     rideMode: Boolean,
     curveProfile: List<CurvePoint>,
-    night: Boolean
+    night: Boolean,
+    recording: Boolean = false,
+    recordedM: Double = 0.0,
+    onRecord: () -> Unit = {}
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
     val next = progress?.nextInstruction
@@ -176,9 +186,11 @@ fun GmNavigationOverlay(
                 .align(if (land) Alignment.TopEnd else Alignment.CenterEnd)
                 .then(if (land) Modifier.statusBarsPadding() else Modifier)
                 .padding(end = 12.dp, top = if (land) 8.dp else 0.dp),
-            verticalArrangement = Arrangement.spacedBy(if (land) 10.dp else 14.dp)
+            verticalArrangement = Arrangement.spacedBy(if (land) 10.dp else 14.dp),
+            horizontalAlignment = Alignment.End
         ) {
             val s = if (land) 48 else 56
+            RecordButton(recording, recordedM, onRecord, c.button)
             GmRoundButton(c, s, onRecenter) {
                 Icon(AppIcon.Locate, contentDescription = "Wyśrodkuj",
                     tint = if (following) c.buttonIcon else Color(0xFF1A73E8), modifier = Modifier.size(26.dp))
@@ -421,5 +433,42 @@ private fun GmOutlinedCircle(c: GmPalette, size: Int, onClick: () -> Unit, conte
     Surface(onClick = onClick, shape = CircleShape, color = c.sheet, border = BorderStroke(1.5.dp, c.outline),
         modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) { content() }
+    }
+}
+
+
+/**
+ * Przycisk nagrywania przejazdu.
+ * Przed nagrywaniem: okrągły przycisk z czerwoną kropką.
+ * Podczas nagrywania: czerwona pigułka z białym kwadratem „stop”, pulsującą kropką i przejechanym dystansem.
+ */
+@Composable
+fun RecordButton(recording: Boolean, distanceM: Double, onClick: () -> Unit, buttonColor: Color = Color.White) {
+    if (!recording) {
+        Surface(onClick = onClick, shape = CircleShape, color = buttonColor, shadowElevation = 6.dp,
+            modifier = Modifier.size(52.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(Color(0xFFD93025)))
+            }
+        }
+    } else {
+        val pulse = rememberInfiniteTransition(label = "rec")
+        val a by pulse.animateFloat(
+            initialValue = 1f, targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "recAlpha"
+        )
+        Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 8.dp) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(10.dp).alpha(a).clip(CircleShape).background(Color.White))
+                Spacer(Modifier.width(8.dp))
+                Text("REC ${formatDistanceShort(distanceM)}", color = Color.White,
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.size(14.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
+            }
+        }
     }
 }

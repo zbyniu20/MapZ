@@ -381,15 +381,17 @@ class AnnouncementPlanner {
     // dla każdego manewru: najwyższy etap, który już został powiedziany
     private val announced = mutableMapOf<Int, Int>()
 
-    /** Zwraca zdanie do wypowiedzenia albo null, jeśli teraz nic nie mówimy. */
+    /**
+     * Dwie krótkie zapowiedzi na manewr: z wyprzedzeniem (do 600 m) i tuż przed nim (60 m).
+     * Bez nazw ulic, żeby komunikaty były krótkie, np. „Za 300 metrów skręć w lewo”.
+     */
     fun check(progress: NavProgress): String? {
         val ins = progress.nextInstruction ?: return null
         val d = progress.distanceToNextM
 
         val stage = when {
-            d <= 40 -> 3      // teraz
-            d <= 250 -> 2     // za chwilę
-            d <= 1000 -> 1    // z wyprzedzeniem
+            d <= 60 -> 2      // teraz
+            d <= 600 -> 1     // z wyprzedzeniem
             else -> 0
         }
         if (stage == 0) return null
@@ -399,26 +401,22 @@ class AnnouncementPlanner {
         announced[ins.startIndex] = stage
 
         val action = when (ins.sign) {
-            Sign.FINISH -> "cel podróży"
+            Sign.FINISH -> "cel"
             Sign.VIA_REACHED -> "punkt pośredni"
-            else -> ins.text.replaceFirstChar { it.lowercase() }
+            else -> (splitInstruction(ins.text).first ?: ins.text).replaceFirstChar { it.lowercase() }
         }
 
-        return if (stage == 3) {
-            if (ins.sign == Sign.FINISH) "Dojeżdżasz do celu" else ins.text
+        return if (stage == 2) {
+            if (ins.sign == Sign.FINISH) "Cel przed Tobą" else action.replaceFirstChar { it.uppercase() }
         } else {
-            "Za ${spokenDistance(d)}, $action"
+            "Za ${spokenDistance(d)} $action"
         }
     }
 
     private fun spokenDistance(meters: Double): String {
-        return if (meters >= 950) {
-            "1 kilometr"
-        } else {
-            val step = if (meters > 250) 100 else 50
-            val rounded = max(step, ((meters / step).roundToInt() * step))
-            "$rounded metrów"
-        }
+        val step = if (meters > 250) 100 else 50
+        val rounded = max(step, ((meters / step).roundToInt() * step))
+        return "$rounded metrów"
     }
 }
 

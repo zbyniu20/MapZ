@@ -627,7 +627,7 @@ abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
         android.util.Log.e("MotoNavCar", "Błąd budowania ekranu ${this::class.java.simpleName}", e)
         val detail = "${e::class.java.simpleName}: ${e.message ?: "brak opisu"}".take(180)
         ListTemplate.Builder()
-            .setTitle("MotoNav")
+            .setTitle("MapZ")
             .setHeaderAction(Action.BACK)
             .setSingleList(
                 ItemList.Builder()

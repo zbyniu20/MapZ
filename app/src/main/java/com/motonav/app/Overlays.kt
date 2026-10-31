@@ -181,7 +181,8 @@ fun BrowseTop(
     onSaved: () -> Unit,
     onRecent: () -> Unit,
     onRoundTrip: () -> Unit,
-    onImportGpx: () -> Unit
+    onImportGpx: () -> Unit,
+    onDrawRoute: () -> Unit = {}
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
@@ -210,6 +211,7 @@ fun BrowseTop(
             ChipButton(if (hasWork) "Praca" else "Ustaw pracę", AppIcon.Work, onClick = onWork)
             ChipButton("Zapisane", AppIcon.Star, onClick = onSaved)
             ChipButton("Pętla", AppIcon.Loop, onClick = onRoundTrip)
+            ChipButton("Własna trasa", AppIcon.Route, onClick = onDrawRoute)
             ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
             ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx)
         }
@@ -675,7 +677,10 @@ fun NavigationOverlay(
     delayNote: String? = null,
     rideMode: Boolean = false,
     curveProfile: List<CurvePoint> = emptyList(),
-    night: Boolean = false
+    night: Boolean = false,
+    recording: Boolean = false,
+    recordedM: Double = 0.0,
+    onRecord: () -> Unit = {}
 ) {
     GmNavigationOverlay(
         progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
@@ -683,7 +688,8 @@ fun NavigationOverlay(
         hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
         onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
         onStop = onStop, delayNote = delayNote, rideMode = rideMode,
-        curveProfile = curveProfile, night = night
+        curveProfile = curveProfile, night = night,
+        recording = recording, recordedM = recordedM, onRecord = onRecord
     )
 }
 
@@ -716,6 +722,40 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                     Icon(AppIcon.ChevronRight, contentDescription = "Przewiń dalej",
                         tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
                 }
+            }
+        }
+    }
+}
+
+
+/** Pasek trybu „Własna trasa”: stuknięcia w mapę dodają kolejne punkty. */
+@Composable
+fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: () -> Unit, onCancel: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 8.dp,
+        modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().enterMotion()
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onCancel) { Icon(AppIcon.Back, contentDescription = "Anuluj") }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Własna trasa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (count == 0) "Stuknij mapę, żeby dodać punkt startu"
+                        else "Punkty: $count · stuknij mapę, żeby dodać kolejny",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onUndo, enabled = count > 0, shape = RoundedCornerShape(50)) { Text("Cofnij") }
+                OutlinedButton(onClick = onClear, enabled = count > 0, shape = RoundedCornerShape(50)) { Text("Wyczyść") }
+                Spacer(Modifier.weight(1f))
+                Button(onClick = onDone, enabled = count >= 2, shape = RoundedCornerShape(50)) { Text("Gotowe") }
             }
         }
     }

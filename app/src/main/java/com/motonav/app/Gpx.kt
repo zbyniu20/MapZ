@@ -13,7 +13,7 @@ object Gpx {
     fun export(name: String, waypoints: List<Waypoint>, route: RouteResult?): String {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-        sb.append("<gpx version=\"1.1\" creator=\"MotoNav\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        sb.append("<gpx version=\"1.1\" creator=\"MapZ\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
         sb.append("  <metadata><name>").append(esc(name)).append("</name></metadata>\n")
 
         sb.append("  <rte>\n    <name>").append(esc(name)).append("</name>\n")
@@ -38,6 +38,20 @@ object Gpx {
      * Wczytuje GPX i zamienia go na punkty trasy.
      * Kolejność: punkty trasy (rtept) → punkty (wpt) → ślad (trkpt, próbkowany).
      */
+    /** Nagrany przejazd jako ślad GPX (punkty z czasem). */
+    fun exportTrack(name: String, points: List<Pair<GeoPoint, Long>>): String {
+        val sb = StringBuilder()
+        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+        sb.append("<gpx version=\"1.1\" creator=\"MapZ\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        sb.append("<trk><name>").append(esc(name)).append("</name><trkseg>\n")
+        for ((p, t) in points) {
+            sb.append("<trkpt lat=\"").append(p.lat).append("\" lon=\"").append(p.lon).append("\">")
+            sb.append("<time>").append(java.time.Instant.ofEpochMilli(t).toString()).append("</time></trkpt>\n")
+        }
+        sb.append("</trkseg></trk>\n</gpx>\n")
+        return sb.toString()
+    }
+
     fun import(text: String): List<Waypoint> {
         val rte = readPoints(text, "rtept")
         val wpt = readPoints(text, "wpt")
@@ -66,7 +80,7 @@ object Gpx {
     /** Prosty GPX z samym śladem (dla serwera), najwyżej [max] punktów. */
     fun trackOnly(text: String, max: Int = 1500): String {
         val trk = sample(readPoints(text, "trkpt"), max)
-        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"MotoNav\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n")
+        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"MapZ\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n")
         trk.forEach { (p, _) -> sb.append("<trkpt lat=\"").append(p.lat).append("\" lon=\"").append(p.lon).append("\"/>\n") }
         sb.append("</trkseg></trk></gpx>")
         return sb.toString()
