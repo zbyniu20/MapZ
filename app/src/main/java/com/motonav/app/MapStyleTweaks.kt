@@ -34,21 +34,21 @@ object MapStyleTweaks {
     )
 
     private val DAY = Palette(
-        background = "#F4F1EA",
-        water = "#BCD8EC", waterway = "#A5CBE6",
-        landcover = "#D6E8CC", building = "#E2DDD3",
-        major = "#F2B544", mid = "#FFFFFF", minor = "#EAE6DE",
-        casing = "#B9AF9F",
-        label = "#3A3A3A", halo = "#FFFFFF", waterLabel = "#2F6A96"
+        background = "#F2F3F5",
+        water = "#9CD5F5", waterway = "#8ACAF0",
+        landcover = "#CDEBC8", building = "#E4E6EA",
+        major = "#9AA5BA", mid = "#AEB8C9", minor = "#C2C9D6",
+        casing = "#8C97AB",
+        label = "#3C4043", halo = "#FFFFFF", waterLabel = "#1967D2"
     )
 
     private val NIGHT = Palette(
-        background = "#1E232A",
-        water = "#22384C", waterway = "#2A4A63",
-        landcover = "#24332C", building = "#2B3139",
-        major = "#FFC857", mid = "#E9E4D8", minor = "#3E4752",
-        casing = "#101317",
-        label = "#E4E6EA", halo = "#1E232A", waterLabel = "#8FB8D8"
+        background = "#1C2F4D",
+        water = "#0A2558", waterway = "#0E2D66",
+        landcover = "#0F4A5C", building = "#2A4068",
+        major = "#8E9BD6", mid = "#7884C0", minor = "#6370AA",
+        casing = "#2F3E6B",
+        label = "#E8EAED", halo = "#1C2F4D", waterLabel = "#8AB4F8"
     )
 
     private var lastStyle: Style? = null

@@ -63,7 +63,10 @@ object NavSession {
         val delayNote: String? = null,  // opóźnienie po przeliczeniu trasy
         val curveLine: List<GeoPoint> = emptyList(),  // odcinek zakrętu przed nami (do podświetlenia)
         val curveColor: String = "#FFB300",
-        val curveProfile: List<CurvePoint> = emptyList()   // pas zakrętów: 2 km przed Tobą
+        val curveProfile: List<CurvePoint> = emptyList(),   // pas zakrętów: 2 km przed Tobą
+        val turnArrows: List<Pair<GeoPoint, Double>> = emptyList(),  // skręty przed Tobą (punkt, kierunek)
+        val maneuverLine: List<GeoPoint> = emptyList(),              // strzałka manewru na drodze (jak w Mapach Google)
+        val maneuverHead: Pair<GeoPoint, Double>? = null             // grot tej strzałki (punkt, kierunek)
     )
 
     private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
@@ -399,6 +402,29 @@ object NavSession {
 
         val pr = eng.update(p)
         next = next.copy(progress = pr)
+
+        // Strzałka manewru na drodze: odcinek trasy 30 m przed skrętem do 22 m za nim, z grotem na końcu
+        val nextMan = pr.nextInstruction
+        if (nextMan != null && nextMan.sign != Sign.CONTINUE && nextMan.sign != Sign.FINISH && pr.distanceToNextM < 400.0) {
+            val at = pr.alongM + pr.distanceToNextM
+            val line = eng.segment(at - 30.0, at + 22.0)
+            next = next.copy(
+                maneuverLine = line,
+                maneuverHead = line.lastOrNull()?.let { it to eng.bearingAlong(at + 20.0) }
+            )
+        } else {
+            next = next.copy(maneuverLine = emptyList(), maneuverHead = null)
+        }
+
+        // Strzałki kierunku na najbliższych skrzyżowaniach i zjazdach (do 3 km przed Tobą)
+        st.route?.let { route ->
+            val arrows = route.instructions
+                .filter { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+                .map { it to eng.alongOfIndex(it.startIndex) }
+                .filter { (_, a) -> a > pr.alongM + 5 && a < pr.alongM + 3000 }
+                .take(6)
+            next = next.copy(turnArrows = arrows.map { (_, a) -> eng.pointAlong(a) to eng.bearingAlong(a + 4.0) })
+        }
 
         // Pas zakrętów: profil drogi i zalecana prędkość na 2 km przed Tobą
         next = next.copy(curveProfile = CurveProfile.build(eng, pr.alongM, pr.alongM + 2000.0, CurveProfile.muFor(wetRoad), 90.0))

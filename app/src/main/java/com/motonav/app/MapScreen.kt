@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -42,6 +43,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -104,6 +106,10 @@ private const val WAYPOINT_SOURCE = "wp-src"
 private const val PIN_SOURCE = "pin-src"
 private const val ME_SOURCE = "me-src"
 private const val CURVE_SOURCE = "curve-src"
+private const val TURN_SOURCE = "turn-src"
+private const val MAN_LINE_SOURCE = "man-line-src"
+private const val MAN_HEAD_SOURCE = "man-head-src"
+private const val NEXT_STREET_SOURCE = "next-street-src"
 private const val ME_ARROW_LAYER = "me-arrow"
 private const val FUEL_SOURCE = "fuel-src"
 private const val INCIDENT_SOURCE = "incident-src"
@@ -161,6 +167,7 @@ fun MapScreen(mapView: MapView) {
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
+    var pendingFuel by remember { mutableStateOf<Pair<String, GeoPoint>?>(null) }  // stacja wybrana na mapie w nawigacji
     val loops = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadLoops()) } }
     var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
     var planIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
@@ -581,7 +588,18 @@ fun MapScreen(mapView: MapView) {
             }
 
             m.addOnMapClickListener { point ->
-                if (NavSession.state.value.navigating) return@addOnMapClickListener false
+                if (NavSession.state.value.navigating) {
+                    // Stuknięcie w stację paliw na trasie: propozycja dodania jej jako przystanku
+                    val sp = m.projection.toScreenLocation(point)
+                    val rr = with(density) { 28.dp.toPx() }
+                    val hit = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), "fuel-circle").firstOrNull()
+                    val g = hit?.geometry() as? Point
+                    if (hit != null && g != null) {
+                        pendingFuel = (hit.getStringProperty("name") ?: "Stacja paliw") to GeoPoint(g.latitude(), g.longitude())
+                        return@addOnMapClickListener true
+                    }
+                    return@addOnMapClickListener false
+                }
                 // Tryb przesuwania punktu: nowe miejsce to miejsce stuknięcia
                 movingIndex?.let { idx ->
                     if (idx in waypoints.indices) {
@@ -627,6 +645,9 @@ fun MapScreen(mapView: MapView) {
     val effectiveStyle = if (settings.mapStyle == "auto") {
         if (hourNow in 7..19) "liberty" else "dark"
     } else settings.mapStyle
+
+    // Tryb jasny / ciemny całej aplikacji idzie za stylem mapy (jak w Mapach Google)
+    LaunchedEffect(effectiveStyle) { ThemeState.dark = effectiveStyle == "dark" }
 
     LaunchedEffect(map, effectiveStyle) {
         val m = map ?: return@LaunchedEffect
@@ -685,6 +706,26 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
+    // Strzałka manewru na drodze: aktualizacja z nawigacji
+    LaunchedEffect(mapStyle, nav.maneuverLine, nav.maneuverHead, nav.navigating) {
+        val st = mapStyle ?: return@LaunchedEffect
+        val line = if (nav.navigating) nav.maneuverLine else emptyList()
+        val head = if (nav.navigating) nav.maneuverHead else null
+        st.getSourceAs<GeoJsonSource>(MAN_LINE_SOURCE)?.setGeoJson(
+            if (line.size < 2) FeatureCollection.fromFeatures(emptyList<Feature>())
+            else FeatureCollection.fromFeature(
+                Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.lon, it.lat) }))
+            )
+        )
+        st.getSourceAs<GeoJsonSource>(MAN_HEAD_SOURCE)?.setGeoJson(
+            if (head == null) FeatureCollection.fromFeatures(emptyList<Feature>())
+            else FeatureCollection.fromFeature(
+                Feature.fromGeometry(Point.fromLngLat(head.first.lon, head.first.lat))
+                    .also { f -> f.addNumberProperty("bearing", head.second) }
+            )
+        )
+    }
+
     // Podświetlenie zakrętu: odcinek trasy przed zakrętem, w kolorze jego ostrości
     LaunchedEffect(mapStyle, nav.curveLine, nav.navigating) {
         val st = mapStyle ?: return@LaunchedEffect
@@ -720,19 +761,39 @@ fun MapScreen(mapView: MapView) {
     // Znacznik pozycji: w nawigacji duży, poza nawigacją delikatnie mniejszy
     LaunchedEffect(mapStyle, nav.navigating) {
         mapStyle?.getLayer(ME_ARROW_LAYER)?.setProperties(
-            PropertyFactory.iconSize(if (nav.navigating) 2.5f else 1.6f)
+            PropertyFactory.iconSize(if (nav.navigating) 1.05f else 0.8f)
         )
     }
 
     // Kolor trasy jak w Mapach Google: w nawigacji niebieska z białą obwódką
-    LaunchedEffect(mapStyle, nav.navigating) {
+    LaunchedEffect(mapStyle, effectiveStyle) {
         val st = mapStyle ?: return@LaunchedEffect
+        val dark = effectiveStyle == "dark"
         st.getLayer("route-line")?.setProperties(
-            PropertyFactory.lineColor(if (nav.navigating) "#2D3BD6" else MOTO_ORANGE_HEX)
+            PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6"),
+            PropertyFactory.lineWidth(routeWidth(10f))
         )
         st.getLayer("route-casing")?.setProperties(
-            PropertyFactory.lineColor(if (nav.navigating) "#FFFFFF" else "#7A2E00")
+            PropertyFactory.lineColor(if (dark) "#0B5C70" else "#1B0F9E"),
+            PropertyFactory.lineWidth(routeWidth(14f))
         )
+    }
+
+    // Dymek z nazwą następnej ulicy przy miejscu skrętu (jak w Mapach Google)
+    val nextInstr = nav.progress?.nextInstruction
+    val nextStreet = nextInstr?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+        ?.let { splitInstruction(it.text) }?.let { (lead, street) -> if (lead != null) street else null }
+    val nextPoint = nav.turnArrows.firstOrNull()?.first
+    LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle) {
+        val st = mapStyle ?: return@LaunchedEffect
+        val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
+        if (!nav.navigating || nextStreet == null || nextPoint == null) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return@LaunchedEffect
+        }
+        st.addImage("next-street-img",
+            ManeuverIcons.streetLabel(nextStreet, effectiveStyle == "dark", context.resources.displayMetrics.density))
+        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)))
     }
 
     // Warstwa korków: włączana i wyłączana w ustawieniach
@@ -788,7 +849,7 @@ fun MapScreen(mapView: MapView) {
     val altRoutes = if (nav.navigating) emptyMap() else routes.filterKeys { it != profile }
     val fuelOnMap = if (!settings.showFuel) emptyList() else if (nav.navigating) nav.fuel else planFuel
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
-    val shownWaypoints = if (nav.navigating) nav.waypoints else waypoints.toList()
+    val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
     LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap) {
         val style = mapStyle ?: return@LaunchedEffect
         style.getSourceAs<GeoJsonSource>(WAYPOINT_SOURCE)?.setGeoJson(
@@ -806,7 +867,9 @@ fun MapScreen(mapView: MapView) {
             })
         )
         style.getSourceAs<GeoJsonSource>(FUEL_SOURCE)?.setGeoJson(
-            FeatureCollection.fromFeatures(fuelOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
+            FeatureCollection.fromFeatures(fuelOnMap.map { st ->
+                Feature.fromGeometry(Point.fromLngLat(st.point.lon, st.point.lat)).also { f -> f.addStringProperty("name", st.name) }
+            })
         )
         val incidentsOnMap = if (!settings.showTraffic) emptyList() else if (nav.navigating) nav.incidents else planIncidents
         style.getSourceAs<GeoJsonSource>(INCIDENT_SOURCE)?.setGeoJson(
@@ -881,16 +944,11 @@ fun MapScreen(mapView: MapView) {
             nearest < 600 -> maxOf(cruiseZoom, 17.0)
             else -> cruiseZoom
         }
-        // Zoom tak, żeby przed pojazdem było widać zadany odcinek drogi (3 km poza miastem, 5 km autostrada).
-        // Przy zakręcie i w mieście zostaje zoom bazowy.
-        val aheadTarget = visibleAheadTargetM(nav.progress?.speedLimitKmh, nav.speedKmh, nav.progress?.distanceToNextM)
-        val zoomForRoad = if (aheadTarget != null && nearest >= 300) {
-            val markerY = (topPadding + mapView.height) / 2.0
-            val aheadPx = markerY - with(density) { 220.dp.toPx() }   // pas pod kartą manewru jest zajęty
-            minOf(baseZoom, zoomToShowAhead(loc.lat, aheadPx, density.density.toDouble(), aheadTarget))
-        } else baseZoom
+        // Zoom jak w Mapach Google: zależny od prędkości i zbliżania się do manewru
+        val zoomForRoad = googleStyleZoom(nav.speedKmh, nav.progress?.speedLimitKmh,
+            nav.progress?.distanceToNextM ?: 1e9, nav.progress?.distanceToCurveM ?: 1e9)
         val zoom = minOf(20.5, zoomForRoad)
-        val tilt = if (nav.navigating && nearest < 250) 50.0 else 0.0
+        val tilt = if (nav.navigating) 45.0 else 0.0   // widok 3D w nawigacji, jak w Mapach Google
         follower.setTarget(
             NavSession.snapToRoute(loc).let { snap ->
                 FollowFrame(snap.lat, snap.lon, nav.bearing, zoom, tilt, 0.0, topPadding, 0.0, 0.0, moveCamera = following)
@@ -906,6 +964,22 @@ fun MapScreen(mapView: MapView) {
     val cfgPlan = LocalConfiguration.current
     val landPlan = cfgPlan.orientation == Configuration.ORIENTATION_LANDSCAPE
     val panelW = (cfgPlan.screenWidthDp * 0.42f).dp
+
+    // Potwierdzenie dodania stacji wybranej na mapie w czasie nawigacji
+    pendingFuel?.let { (name, pt) ->
+        AlertDialog(
+            onDismissRequest = { pendingFuel = null },
+            title = { Text("Dodać przystanek?") },
+            text = { Text(name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    NavSession.addStop(pt, "⛽ $name")
+                    pendingFuel = null
+                }) { Text("Dodaj") }
+            },
+            dismissButton = { TextButton(onClick = { pendingFuel = null }) { Text("Anuluj") } }
+        )
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -972,7 +1046,8 @@ fun MapScreen(mapView: MapView) {
                                 onRecenter = { following = true },
                                 onFuel = { findFuel() },
                                 onStop = { stopNavigation() },
-                                curveProfile = nav.curveProfile
+                                curveProfile = nav.curveProfile,
+                                night = effectiveStyle == "dark"
                             )
                         }
                     }
@@ -1352,6 +1427,52 @@ private fun addAppLayers(style: Style) {
             PropertyFactory.circleStrokeWidth(2.5f)
         )
     )
+    // Strzałka manewru na drodze (jak w Mapach Google): biały pas z ciemną obwódką i grotem
+    style.addSource(GeoJsonSource(MAN_LINE_SOURCE))
+    style.addLayer(
+        LineLayer("man-casing", MAN_LINE_SOURCE).withProperties(
+            PropertyFactory.lineColor("#14205A"),
+            PropertyFactory.lineWidth(routeWidth(12f)),
+            PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
+    )
+    style.addLayer(
+        LineLayer("man-line", MAN_LINE_SOURCE).withProperties(
+            PropertyFactory.lineColor("#FFFFFF"),
+            PropertyFactory.lineWidth(routeWidth(8f)),
+            PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
+    )
+    style.addImage("man-head", ManeuverIcons.arrowHead(64))
+    style.addSource(GeoJsonSource(MAN_HEAD_SOURCE))
+    style.addLayer(
+        SymbolLayer("man-head", MAN_HEAD_SOURCE).withProperties(
+            PropertyFactory.iconImage("man-head"),
+            PropertyFactory.iconSize(
+                Expression.interpolate(
+                    Expression.linear(), Expression.zoom(),
+                    Expression.stop(13, 0.35f), Expression.stop(16, 0.75f), Expression.stop(18, 1.3f)
+                )
+            ),
+            PropertyFactory.iconRotate(Expression.get("bearing")),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true)
+        )
+    )
+    // Dymek z nazwą następnej ulicy
+    style.addSource(GeoJsonSource(NEXT_STREET_SOURCE))
+    style.addLayer(
+        SymbolLayer("next-street", NEXT_STREET_SOURCE).withProperties(
+            PropertyFactory.iconImage("next-street-img"),
+            PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true)
+        )
+    )
     // Podświetlenie zakrętu przed nami (nad trasą)
     style.addSource(GeoJsonSource(CURVE_SOURCE))
     style.addLayer(
@@ -1373,11 +1494,11 @@ private fun addAppLayers(style: Style) {
         )
     )
     // Strzałka pokazująca kierunek jazdy (obraca się razem z Tobą)
-    style.addImage("me-puck", ManeuverIcons.bike(96))
+    style.addImage("me-puck", ManeuverIcons.navChevron(96))
     style.addLayer(
         SymbolLayer(ME_ARROW_LAYER, ME_SOURCE).withProperties(
             PropertyFactory.iconImage("me-puck"),
-            PropertyFactory.iconSize(2.5f), // 5× większy znacznik pojazdu
+            PropertyFactory.iconSize(1.05f),
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
             PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -1445,3 +1566,33 @@ fun zoomToShowAhead(latDeg: Double, aheadPx: Double, density: Double, distanceM:
     val ratio = 78271.52 * Math.cos(Math.toRadians(latDeg)) * aheadPx.coerceAtLeast(1.0) / (distanceM * density)
     return Math.log(ratio) / Math.log(2.0)
 }
+
+/**
+ * Zoom nawigacji zbliżony do Map Google: zależy od prędkości (w mieście bliżej, na szybkich drogach dalej),
+ * na autostradzie dodatkowo oddalony, a przed skrętem lub zjazdem płynnie się zbliża (od 600 m do 150 m).
+ */
+fun googleStyleZoom(speedKmh: Int?, limitKmh: Int?, distToNextM: Double, distToCurveM: Double): Double {
+    val v = (speedKmh ?: 0).toDouble()
+    val cruise = when {
+        v < 10 -> 17.2
+        v < 30 -> 17.0
+        v < 50 -> 16.6
+        v < 70 -> 16.1
+        v < 90 -> 15.6
+        v < 110 -> 15.0
+        else -> 14.5
+    }
+    val roadAdj = if ((limitKmh ?: 0) >= 100) -0.5 else 0.0
+    val base = cruise + roadAdj
+    val nearest = minOf(distToNextM, distToCurveM)
+    val t = ((600.0 - nearest) / 450.0).coerceIn(0.0, 1.0)   // 0 przy 600 m, 1 przy 150 m
+    return base + t * (18.0 - base)
+}
+
+/** Szerokość linii trasy rosnąca z przybliżeniem (jak w Mapach Google). */
+fun routeWidth(base: Float): Expression = Expression.interpolate(
+    Expression.exponential(1.5f), Expression.zoom(),
+    Expression.stop(10, base * 0.4f),
+    Expression.stop(16, base),
+    Expression.stop(19, base * 1.8f)
+)

@@ -105,6 +105,25 @@ object AppIcon {
         outline(listOf(6f to 7f, 7f to 21f, 17f to 21f, 18f to 7f), closed = true)
     } }
 
+    val Volume: ImageVector by lazy { icon("Volume") {
+        fill(listOf(4f to 9f, 8f to 9f, 13f to 5f, 13f to 19f, 8f to 15f, 4f to 15f))
+        outline(arc(13f, 12f, 4f, -45f, 45f, 10))
+        outline(arc(13f, 12f, 7.5f, -50f, 50f, 14))
+    } }
+
+    val VolumeOff: ImageVector by lazy { icon("VolumeOff") {
+        fill(listOf(4f to 9f, 8f to 9f, 13f to 5f, 13f to 19f, 8f to 15f, 4f to 15f))
+        outline(listOf(16f to 9f, 22f to 15f))
+        outline(listOf(22f to 9f, 16f to 15f))
+    } }
+
+    val Fuel: ImageVector by lazy { icon("Fuel") {
+        outline(listOf(5f to 21f, 5f to 5f, 6f to 3f, 13f to 3f, 14f to 5f, 14f to 21f))
+        outline(listOf(3f to 21f, 16f to 21f))
+        outline(listOf(7f to 7f, 12f to 7f, 12f to 11f, 7f to 11f), closed = true)
+        outline(listOf(14f to 9f, 17f to 9f, 18f to 10f, 18f to 17f, 19.5f to 18.5f, 21f to 17f, 21f to 8f, 18f to 5f))
+    } }
+
     val ChevronRight: ImageVector by lazy { icon("ChevronRight") {
         outline(listOf(9f to 5f, 16f to 12f, 9f to 19f))
     } }

@@ -359,11 +359,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             )
         )
         st.addSource(GeoJsonSource("car-me"))
-        st.addImage("car-puck", ManeuverIcons.bike(112))
+        st.addImage("car-puck", ManeuverIcons.navChevron(112))
         st.addLayer(
             SymbolLayer("car-me-arrow", "car-me").withProperties(
                 PropertyFactory.iconImage("car-puck"),
-                PropertyFactory.iconSize(1.65f), // 3× większy znacznik pojazdu
+                PropertyFactory.iconSize(1.0f),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -400,11 +400,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Kolor trasy jak w Mapach Google: w nawigacji niebieska z białą obwódką
         if (state.navigating != carNavColors) {
             carNavColors = state.navigating
+            val dark = java.time.LocalTime.now().hour !in 7..19
             style?.getLayer("car-route-line")?.setProperties(
-                PropertyFactory.lineColor(if (state.navigating) "#2D3BD6" else MOTO_ORANGE_HEX)
+                PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6")
             )
             style?.getLayer("car-route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (state.navigating) "#FFFFFF" else "#7A2E00")
+                PropertyFactory.lineColor(if (dark) "#0B5C70" else "#1B0F9E")
             )
         }
         updateOverlay(state)
@@ -471,15 +472,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 nearest < 300 -> 17.6
                 else -> cruise
             } + zoomOffset
-            // Zoom: widoczny odcinek drogi przed pojazdem (3 km poza miastem, 5 km autostrada)
-            val aheadTarget = visibleAheadTargetM(state.progress?.speedLimitKmh, state.speedKmh, state.progress?.distanceToNextM)
-            val zoomForRoad = if (aheadTarget != null && nearest >= 300 && area != null) {
-                val centerY = area.top + area.height() * 0.35 + (area.height() * 0.65) / 2.0
-                val aheadPx = centerY - area.top
-                minOf(base, zoomToShowAhead(loc.lat, aheadPx, carContext.resources.displayMetrics.density.toDouble(), aheadTarget))
-            } else base
+            // Zoom jak w Mapach Google: zależny od prędkości i zbliżania się do manewru
+            val zoomForRoad = googleStyleZoom(state.speedKmh, state.progress?.speedLimitKmh,
+                state.progress?.distanceToNextM ?: 1e9, state.progress?.distanceToCurveM ?: 1e9)
             val zoom = minOf(20.5, zoomForRoad)
-            val tilt = if (state.navigating && nearest < 250) 50.0 else 0.0
+            val tilt = if (state.navigating) 45.0 else 0.0
             val extraTop = if (area != null) area.height() * 0.35 else 0.0
             val snap = NavSession.snapToRoute(loc)
             follower.setTarget(

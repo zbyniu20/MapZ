@@ -112,14 +112,15 @@ fun ChipButton(
         shape = RoundedCornerShape(50),
         color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 4.dp
+        shadowElevation = 3.dp
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(6.dp))
             }
             Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
@@ -131,7 +132,7 @@ fun ChipButton(
 @Composable
 fun BottomPanel(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 20.dp, bottomEnd = 20.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 16.dp,
         modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true)
@@ -198,12 +199,15 @@ fun BrowseTop(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f)
                 )
+                Icon(AppIcon.Search, contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(end = 18.dp).size(22.dp))
             }
         }
         Spacer(Modifier.height(10.dp))
         HScrollRow(spacing = 8.dp) {
             ChipButton(if (hasHome) "Dom" else "Ustaw dom", AppIcon.Home, onClick = onHome)
-            ChipButton(if (hasWork) "Praca" else "Ustaw pracę", AppIcon.Star, onClick = onWork)
+            ChipButton(if (hasWork) "Praca" else "Ustaw pracę", AppIcon.Work, onClick = onWork)
             ChipButton("Zapisane", AppIcon.Star, onClick = onSaved)
             ChipButton("Pętla", AppIcon.Loop, onClick = onRoundTrip)
             ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
@@ -670,301 +674,18 @@ fun NavigationOverlay(
     onStop: () -> Unit,
     delayNote: String? = null,
     rideMode: Boolean = false,
-    curveProfile: List<CurvePoint> = emptyList()
+    curveProfile: List<CurvePoint> = emptyList(),
+    night: Boolean = false
 ) {
-    val next = progress?.nextInstruction
-    val then = progress?.thenInstruction
-    BoxWithConstraints(modifier = Modifier.fillMaxSize().enterMotion()) {
-        val land = maxWidth > maxHeight   // telefon poziomo: karty węższe, jak w Mapach Google
-
-        // ---------- Góra: manewr ----------
-        Column(
-            modifier = Modifier
-                .align(if (land) Alignment.TopStart else Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(12.dp)
-                .width(if (land) maxWidth * 0.48f else maxWidth)
-        ) {
-            // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
-            val limitNow = progress?.speedLimitKmh
-            if (!arrived && limitNow != null && speedKmh != null && speedKmh > limitNow + 20) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color(0xFFD32F2F),
-                    shadowElevation = 12.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        "⚠ Jedziesz zdecydowanie za szybko",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            Surface(
-                shape = if (then != null && !arrived)
-                    RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 0.dp, bottomEnd = 0.dp)
-                else RoundedCornerShape(24.dp),
-                color = Color(0xFF0F5C3A), // zielony pasek manewru, jak w Mapach Google
-                shadowElevation = 12.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(if (land) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val iconSign = when {
-                        arrived -> Sign.FINISH
-                        next != null -> next.sign
-                        else -> Sign.CONTINUE
-                    }
-                    ManeuverIcon(iconSign, if (land) 40 else 52)
-                    Spacer(Modifier.width(16.dp))
-                    Column {
-                        when {
-                            arrived -> Text("Jesteś u celu", fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold, color = Color.White)
-                            progress == null -> Text("Szukam pozycji…", fontSize = 20.sp, color = Color.White)
-                            else -> {
-                                Text(formatDistanceShort(progress.distanceToNextM), fontSize = if (land) 22.sp else if (rideMode) 44.sp else 28.sp,
-                                    fontWeight = FontWeight.Bold, color = Color.White)
-                                Text(next?.text ?: "Jedź dalej", fontSize = if (land) 14.sp else 17.sp, color = Color(0xFFE3F2EA),
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        if (rerouting) {
-                            Text("Wyznaczam nową trasę…", fontSize = 14.sp, color = Color(0xFFFFD27A))
-                        }
-                    }
-                }
-            }
-            if (then != null && !arrived) {
-                Surface(
-                    shape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp),
-                    color = Color(0xFF0A4029),
-                    shadowElevation = 12.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Potem", color = Color(0xFFE3F2EA), fontSize = 16.sp)
-                        Spacer(Modifier.width(8.dp))
-                        ManeuverIcon(then.sign, 26)
-                    }
-                }
-            }
-
-            // Ostrzeżenie: ostry zakręt, fotoradar, odcinkowy pomiar
-            if (hazardText != null && !arrived) {
-                Spacer(Modifier.height(8.dp))
-                val (bg, icon) = when (hazardKind) {
-                    "camera" -> Color(0xFFC62828) to "📷"
-                    "section" -> Color(0xFF6A1B9A) to "📷"
-                    "traffic" -> Color(0xFFD84315) to "🚗"
-                    else -> Color(0xFFF2A900) to "⚠"
-                }
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = bg,
-                    shadowElevation = 10.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(icon, fontSize = 18.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
-                            color = if (hazardKind == "curve" || hazardKind == null) Color.Black else Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // ---------- Pas zakrętów (nad dolnym panelem, bez kolizji z prędkością po prawej) ----------
-        CurveStrip(
-            profile = curveProfile,
-            speedKmh = speedKmh,
-            nextCurve = progress?.nextCurve,
-            distanceM = progress?.distanceToCurveM ?: 0.0,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 12.dp)
-                .width(if (land) maxWidth * 0.3f else maxWidth * 0.45f)
-        )
-
-        // ---------- Prawy dół: ograniczenie i prędkość ----------
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = if (land) 12.dp else 16.dp, bottom = if (land) 12.dp else 130.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val limit = progress?.speedLimitKmh
-            if (limit != null) {
-                Surface(
-                    shape = CircleShape,
-                    color = Color.White,
-                    border = BorderStroke(6.dp, Color(0xFFD32F2F)),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("$limit", color = Color.Black, fontSize = 28.sp, fontWeight = FontWeight.Black)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            if (speedKmh != null) {
-                val tooFast = limit != null && speedKmh > limit + 3
-                Surface(
-                    shape = CircleShape,
-                    color = if (tooFast) Color(0xFFD32F2F) else MaterialTheme.colorScheme.surface,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text("$speedKmh", fontSize = 30.sp, fontWeight = FontWeight.Black,
-                            color = if (tooFast) Color.White else MaterialTheme.colorScheme.onSurface)
-                        Text("km/h", fontSize = 10.sp,
-                            color = if (tooFast) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-        }
-
-        // ---------- Prawa strona: wycisz i podgląd trasy ----------
-        // ---------- Prawa strona: przyciski (w poziomie w rzędzie u góry, w pionie w środku) ----------
-        Box(
-            modifier = Modifier
-                .align(if (land) Alignment.TopEnd else Alignment.CenterEnd)
-                .then(if (land) Modifier.statusBarsPadding().padding(top = 8.dp) else Modifier)
-                .padding(end = 12.dp)
-        ) {
-            NavRightButtons(
-                horizontal = land, following = following, muted = muted,
-                onRecenter = onRecenter, onMute = onMute, onOverview = onOverview, onFuel = onFuel
-            )
-        }
-
-        // ---------- Dół: "Wyśrodkuj" + czas, dystans, przyjazd ----------
-        Column(
-            modifier = Modifier
-                .align(if (land) Alignment.BottomStart else Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(12.dp)
-                .width(if (land) maxWidth * 0.48f else maxWidth),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!following) {
-                Surface(
-                    onClick = onRecenter,
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 8.dp
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(AppIcon.Locate, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Wyśrodkuj", fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-            }
-
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 12.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    MapRoundButton(onClick = onStop, size = 40, color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację")
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (progress != null && !arrived) {
-                            Text(formatDuration(progress.remainingTimeMs),
-                                fontSize = 34.sp, lineHeight = 38.sp,
-                                fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                "${formatDistanceShort(progress.remainingM)} · ${arrivalClock(progress.remainingTimeMs)}",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        } else if (arrived) {
-                            Text("Dotarłeś do celu", style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold)
-                        }
-                        if (delayNote != null) {
-                            Text(delayNote, style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFFFB066), fontWeight = FontWeight.SemiBold)
-                        }
-                        if (simulate) {
-                            Text("Tryb testowy", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary)
-                        }
-                        if (errorText != null) {
-                            Text(errorText, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    Spacer(Modifier.width(48.dp)) // równowaga dla przycisku po lewej
-                }
-            }
-        }
-    }
+    GmNavigationOverlay(
+        progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
+        errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
+        hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
+        onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
+        onStop = onStop, delayNote = delayNote, rideMode = rideMode,
+        curveProfile = curveProfile, night = night
+    )
 }
-
-
-/** Cztery przyciski po prawej: wyśrodkuj, wycisz, podgląd trasy, stacje. Poziomo w rzędzie, pionowo w kolumnie. */
-@Composable
-private fun NavRightButtons(
-    horizontal: Boolean,
-    following: Boolean,
-    muted: Boolean,
-    onRecenter: () -> Unit,
-    onMute: () -> Unit,
-    onOverview: () -> Unit,
-    onFuel: () -> Unit
-) {
-    val size = if (horizontal) 44 else 52
-    val recenterColor = if (following) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer
-    val content: @Composable () -> Unit = {
-        MapRoundButton(onClick = onRecenter, size = size, color = recenterColor) {
-            Icon(AppIcon.Locate, contentDescription = "Wyśrodkuj na mojej pozycji",
-                tint = MaterialTheme.colorScheme.primary)
-        }
-        MapRoundButton(onClick = onMute, size = size) { Text(if (muted) "🔇" else "🔊", fontSize = 20.sp) }
-        MapRoundButton(onClick = onOverview, size = size) { Text("🗺", fontSize = 20.sp) }
-        MapRoundButton(onClick = onFuel, size = size) { Text("⛽", fontSize = 20.sp) }
-    }
-    if (horizontal) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
-    }
-}
-
 
 /**
  * Poziomo przewijany rząd przycisków. Gdy ukryta jest reszta, po prawej pojawia się strzałka:

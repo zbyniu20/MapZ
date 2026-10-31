@@ -118,6 +118,90 @@ object ManeuverIcons {
     }
 
     /** Znacznik "moja pozycja" jako strzałka kierunku (jak w Mapach Google). */
+    /** Grot strzałki manewru na drodze: biały trójkąt z ciemną obwódką, skierowany w górę. */
+    fun arrowHead(sizePx: Int): Bitmap = cache.getOrPut("head-$sizePx") {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val path = Path().apply {
+            moveTo(0.5f * s, 0.08f * s)
+            lineTo(0.92f * s, 0.80f * s)
+            lineTo(0.08f * s, 0.80f * s)
+            close()
+        }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(20, 32, 90)
+            style = Paint.Style.STROKE; strokeWidth = s * 0.10f; strokeJoin = Paint.Join.ROUND
+        })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.FILL
+        })
+        bmp
+    }
+
+    /** Niebieska strzałka pozycji w stylu Map Google (biała obwódka, lekki cień). */
+    fun navChevron(sizePx: Int): Bitmap = cache.getOrPut("chev-$sizePx") {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val path = Path().apply {
+            moveTo(0.5f * s, 0.10f * s)
+            lineTo(0.84f * s, 0.86f * s)
+            lineTo(0.5f * s, 0.68f * s)
+            lineTo(0.16f * s, 0.86f * s)
+            close()
+        }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(70, 0, 0, 0)
+            style = Paint.Style.STROKE; strokeWidth = s * 0.13f; strokeJoin = Paint.Join.ROUND
+        })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            style = Paint.Style.STROKE; strokeWidth = s * 0.08f; strokeJoin = Paint.Join.ROUND
+        })
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(26, 115, 232)
+            style = Paint.Style.FILL
+        })
+        bmp
+    }
+
+    /** Dymek z nazwą następnej ulicy (ogonek w lewym dolnym rogu wskazuje miejsce skrętu). */
+    fun streetLabel(text: String, night: Boolean, density: Float): Bitmap {
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (night) android.graphics.Color.rgb(16, 32, 48) else android.graphics.Color.WHITE
+            textSize = 17f * density
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val padH = 12f * density
+        val padV = 7f * density
+        val tail = 10f * density
+        val r = 10f * density
+        val fm = textPaint.fontMetrics
+        val w = (textPaint.measureText(text) + 2 * padH).toInt() + 4
+        val h = ((fm.descent - fm.ascent) + 2 * padV + tail).toInt() + 4
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (night) android.graphics.Color.rgb(128, 222, 255) else android.graphics.Color.rgb(52, 40, 232)
+        }
+        val rect = RectF(2f, 2f, w - 2f, h - tail - 2f)
+        val tailPath = Path().apply {
+            moveTo(8f * density, rect.bottom - 1f)
+            lineTo(3f, h - 2f)
+            lineTo(22f * density, rect.bottom - 1f)
+            close()
+        }
+        c.drawRoundRect(rect, r, r, bg)
+        c.drawPath(tailPath, bg)
+        c.drawRoundRect(rect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2f * density
+        })
+        c.drawText(text, 2f + padH, 2f + padV - fm.ascent, textPaint)
+        return bmp
+    }
+
     /** Motocykl widziany z góry, skierowany w górę (obraca się w kierunku jazdy). */
     fun bike(sizePx: Int): Bitmap = cache.getOrPut("bike-$sizePx") {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
