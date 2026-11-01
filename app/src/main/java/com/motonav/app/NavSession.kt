@@ -77,6 +77,7 @@ object NavSession {
     private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
     private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przeliczeniami
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
+    private const val POSITION_LEAD_S = 1.2       // kompensacja opóźnienia GPS i animacji znacznika
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -172,7 +173,11 @@ object NavSession {
         val manager = locationManager ?: return
         val need = uiVisible || carVisible || _state.value.navigating || _state.value.recording
         // Podczas jazdy i nagrywania co sekundę, poza tym co 5 sekund (mniej zużycia baterii)
-        val wanted = if (_state.value.navigating || _state.value.recording) 1000L else 5000L
+        val wanted = when {
+            _state.value.navigating -> 500L      // podczas nawigacji każdy odczyt GPS (najczęściej co 0,5–1 s)
+            _state.value.recording -> 1000L
+            else -> 5000L
+        }
         if (need && hasPermission()) {
             if (gpsOn && gpsIntervalMs != wanted) {
                 manager.removeUpdates(listener)
@@ -371,7 +376,13 @@ object NavSession {
         val eng = engine ?: return p
         if (!_state.value.navigating) return p
         val pr = eng.update(p)
-        return if (pr.distanceToRouteM < 40.0) eng.pointAlong(eng.totalM - pr.remainingM) else p
+        if (pr.distanceToRouteM >= 40.0) return p
+        // Odczyt GPS jest zawsze trochę spóźniony (opóźnienie odbiornika + płynne dojście znacznika ok. 1 s).
+        // Przy prędkości przesuwamy znacznik do przodu wzdłuż trasy o drogę przejechaną w tym czasie,
+        // żeby na skrzyżowaniu był tam, gdzie naprawdę jesteś.
+        val speedMs = (_state.value.speedKmh ?: 0) / 3.6
+        val lead = if (speedMs > 4.0) speedMs * POSITION_LEAD_S else 0.0
+        return eng.pointAlong(eng.totalM - pr.remainingM + lead)
     }
 
     fun stop() {
@@ -498,7 +509,7 @@ object NavSession {
         }
         _state.value = next
 
-        val maneuverText = planner.check(pr)
+        val maneuverText = planner.check(pr, (speed ?: 0) / 3.6)
         if (maneuverText != null) say(maneuverText)
         checkHazards(pr, speed, maneuverText != null)
 

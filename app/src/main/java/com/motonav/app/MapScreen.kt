@@ -1636,19 +1636,19 @@ fun zoomToShowAhead(latDeg: Double, aheadPx: Double, density: Double, distanceM:
 fun googleStyleZoom(speedKmh: Int?, limitKmh: Int?, distToNextM: Double, distToCurveM: Double): Double {
     val v = (speedKmh ?: 0).toDouble()
     val cruise = when {
-        v < 10 -> 17.2
-        v < 30 -> 17.0
-        v < 50 -> 16.6
-        v < 70 -> 16.1
-        v < 90 -> 15.6
-        v < 110 -> 15.0
-        else -> 14.5
+        v < 10 -> 16.8
+        v < 30 -> 16.5
+        v < 50 -> 16.1
+        v < 70 -> 15.6
+        v < 90 -> 15.1
+        v < 110 -> 14.5
+        else -> 14.0
     }
     val roadAdj = if ((limitKmh ?: 0) >= 100) -0.5 else 0.0
     val base = cruise + roadAdj
     val nearest = minOf(distToNextM, distToCurveM)
     val t = ((600.0 - nearest) / 450.0).coerceIn(0.0, 1.0)   // 0 przy 600 m, 1 przy 150 m
-    return base + t * (18.0 - base)
+    return base + t * (17.4 - base)
 }
 
 /** Szerokość linii trasy rosnąca z przybliżeniem (jak w Mapach Google). */

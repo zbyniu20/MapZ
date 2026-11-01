@@ -385,13 +385,16 @@ class AnnouncementPlanner {
      * Dwie krótkie zapowiedzi na manewr: z wyprzedzeniem (do 600 m) i tuż przed nim (60 m).
      * Bez nazw ulic, żeby komunikaty były krótkie, np. „Za 300 metrów skręć w lewo”.
      */
-    fun check(progress: NavProgress): String? {
+    fun check(progress: NavProgress, speedMs: Double = 0.0): String? {
         val ins = progress.nextInstruction ?: return null
         val d = progress.distanceToNextM
 
+        // Im szybciej jedziesz, tym wcześniej mówimy: ok. 4,5 s przed manewrem i ok. 30 s wcześniej
+        val nearAt = maxOf(80.0, speedMs * 4.5)
+        val earlyAt = minOf(1500.0, maxOf(800.0, speedMs * 30.0))
         val stage = when {
-            d <= 60 -> 2      // teraz
-            d <= 600 -> 1     // z wyprzedzeniem
+            d <= nearAt -> 2      // teraz
+            d <= earlyAt -> 1     // z wyprzedzeniem
             else -> 0
         }
         if (stage == 0) return null
@@ -414,6 +417,8 @@ class AnnouncementPlanner {
     }
 
     private fun spokenDistance(meters: Double): String {
+        if (meters >= 1250) return "półtora kilometra"
+        if (meters >= 950) return "1 kilometr"
         val step = if (meters > 250) 100 else 50
         val rounded = max(step, ((meters / step).roundToInt() * step))
         return "$rounded metrów"

@@ -73,7 +73,7 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
         }
         from = c
         t0 = now
-        intervalMs = (now - lastTargetMs).coerceIn(600L, 2000L)
+        intervalMs = (now - lastTargetMs).coerceIn(400L, 2000L)
         lastTargetMs = now
         kick()
     }
