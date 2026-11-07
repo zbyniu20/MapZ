@@ -128,6 +128,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var lastNavigating = false
     private var carNavColors: Boolean? = null
     private val follower = SmoothFollower { f -> onCarFrame(f) }
+        .also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
     /**
      * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).
      * Czyści podgląd i ustawia kamerę na widok jazdy, a potem powtarza to po krótkiej chwili,
@@ -480,7 +481,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val extraTop = if (area != null) area.height() * 0.35 else 0.0
             val snap = NavSession.snapToRoute(loc)
             follower.setTarget(
-                FollowFrame(snap.lat, snap.lon, state.bearing, zoom, tilt, left, top + extraTop, right, bottom, moveCamera)
+                FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left, top + extraTop, right, bottom,
+                    moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen())
             )
         } else {
             follower.setTarget(

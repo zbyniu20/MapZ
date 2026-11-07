@@ -43,12 +43,12 @@ object MapStyleTweaks {
     )
 
     private val NIGHT = Palette(
-        background = "#1C2F4D",
-        water = "#0A2558", waterway = "#0E2D66",
-        landcover = "#0F4A5C", building = "#2A4068",
-        major = "#8E9BD6", mid = "#7884C0", minor = "#6370AA",
-        casing = "#2F3E6B",
-        label = "#E8EAED", halo = "#1C2F4D", waterLabel = "#8AB4F8"
+        background = "#243A5C",
+        water = "#123067", waterway = "#173874",
+        landcover = "#16566A", building = "#33497A",
+        major = "#9DA9E0", mid = "#8793CC", minor = "#717EB8",
+        casing = "#344573",
+        label = "#F1F3F6", halo = "#243A5C", waterLabel = "#9EC3FA"
     )
 
     private var lastStyle: Style? = null

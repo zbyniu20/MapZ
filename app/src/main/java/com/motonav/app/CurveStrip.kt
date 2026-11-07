@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,67 +22,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Wskazanie zakrętu ok. 500 m przed nim: duża, kontrastowa karta.
- * - żółta ramka i strzałka kierunku,
- * - opis zakrętu i odległość,
- * - znak zalecanej prędkości w stylu tabliczki drogowej (czerwona obwódka).
- * Gdy jedziesz powyżej zalecanej prędkości, znak zmienia się na czerwony.
+ * Seria ostrych zakrętów przed Tobą: zakręty oddalone od siebie o mniej niż 300 m
+ * są traktowane jako jedna seria (jedno ostrzeżenie zamiast osobnego dla każdego zakrętu).
  */
-@Composable
-fun CurveStrip(
-    profile: List<CurvePoint>,
-    speedKmh: Int?,
-    nextCurve: Curve?,
-    distanceM: Double,
-    modifier: Modifier = Modifier
+data class CurveSeries(
+    val distanceM: Double,        // do początku pierwszego zakrętu (ujemna = już w zakręcie)
+    val count: Int,               // ile zakrętów w serii
+    val lengthM: Double,          // długość całego odcinka z zakrętami
+    val firstLeft: Boolean,       // kierunek pierwszego zakrętu
+    val verySharp: Boolean,       // czy w serii jest bardzo ostry zakręt
+    val recKmh: Int,              // zalecana prędkość (dla najostrzejszego zakrętu w serii)
+    val startKey: Double,         // identyfikator serii (początek pierwszego zakrętu)
+    val curveKeys: List<Double>,  // identyfikatory wszystkich zakrętów w serii
+    val description: String       // opis pojedynczego zakrętu
 ) {
-    if (nextCurve == null || distanceM > 500.0 || profile.size < 2) return
+    fun title(): String =
+        if (count == 1) description.replaceFirstChar { it.uppercase() } else "Seria zakrętów ($count)"
 
-    // Zalecana prędkość na odcinku zakrętu: najniższa wartość w tym miejscu
-    val rec = profile
-        .filter { it.alongM >= nextCurve.startAlongM - 20.0 && it.alongM <= nextCurve.endAlongM }
-        .minOfOrNull { it.recKmh }
-        ?: profile.first().recKmh
-    val recInt = rec.toInt()
-    val over = speedKmh != null && speedKmh > recInt + 3
+    fun spoken(): String = when {
+        count == 1 -> description.replaceFirstChar { it.uppercase() }
+        verySharp -> "Seria zakrętów, w tym bardzo ostre"
+        else -> "Seria zakrętów"
+    }
+}
 
-    val left = nextCurve.direction < 0
-    val arrow = if (left) "\u21B0" else "\u21B1"
-    val side = if (left) "w lewo" else "w prawo"
-    val title = if (nextCurve.verySharp) "Bardzo ostry zakręt $side" else "Ostry zakręt $side"
-    val dist = ((distanceM / 50.0).toInt() * 50).coerceAtLeast(50)
+/** Karta pod kartą manewru: ostrzeżenie o zakręcie albo serii zakrętów i odległość do nich. */
+@Composable
+fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifier) {
     val yellow = Color(0xFFFFD600)
-    val signBg = if (over) Color(0xFFD32F2F) else Color.White
-    val signFg = if (over) Color.White else Color.Black
+    val arrow = if (series.firstLeft) "\u21B0" else "\u21B1"
+    val where = if (series.distanceM <= 20.0) "teraz"
+    else "za ${((series.distanceM / 50.0).toInt() * 50).coerceAtLeast(50)} m"
+    val sub = if (series.count > 1) "$where · odcinek ${formatDistanceShort(series.lengthM)}" else where
 
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black)
+            .background(Color(0xF2000000))
             .border(3.dp, yellow, RoundedCornerShape(20.dp))
-            .padding(12.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(arrow, fontSize = 52.sp, fontWeight = FontWeight.Bold, color = yellow)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text("za $dist m", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = yellow)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(arrow, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = yellow)
+            if (series.count > 1) {
+                Text("×${series.count}", fontSize = 14.sp, fontWeight = FontWeight.Black, color = yellow)
+            }
         }
         Spacer(Modifier.width(12.dp))
-        // Znak zalecanej prędkości w stylu tabliczki drogowej
-        Column(
-            modifier = Modifier
-                .size(84.dp)
-                .clip(CircleShape)
-                .background(signBg)
-                .border(6.dp, Color(0xFFD32F2F), CircleShape),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text("ZALEC.", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = signFg)
-            Text("$recInt", fontSize = 30.sp, fontWeight = FontWeight.Black, color = signFg)
-            Text("km/h", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = signFg)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(series.title(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(sub, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = yellow)
         }
     }
 }

@@ -40,12 +40,11 @@ object RouteApi {
         blocked: List<GeoPoint> = emptyList()   // zamknięte drogi do ominięcia (z TomToma)
     ): RouteResult {
         require(waypoints.size >= 2) { "Potrzebne są co najmniej 2 punkty" }
-        val body = baseBody(waypoints, profile, avoid, blocked)
         return try {
-            send(body)
+            sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex) }
         } catch (e: Exception) {
             // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
-            if (blocked.isNotEmpty()) send(baseBody(waypoints, profile, avoid)) else throw e
+            if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex) } else throw e
         }
     }
 
@@ -57,12 +56,14 @@ object RouteApi {
     fun roundTrip(start: GeoPoint, distanceM: Int, seed: Long, profile: String, avoid: AvoidOptions): RouteResult {
         var lastError: Exception? = null
         for (attempt in 0 until 8) {
-            val body = baseBody(listOf(start), profile, avoid)
-                .put("algorithm", "round_trip")
-                .put("round_trip.distance", distanceM)
-                .put("round_trip.seed", seed + attempt * 7919)
+            val build = { ex: Boolean ->
+                baseBody(listOf(start), profile, avoid, emptyList(), ex)
+                    .put("algorithm", "round_trip")
+                    .put("round_trip.distance", distanceM)
+                    .put("round_trip.seed", seed + attempt * 7919)
+            }
             try {
-                return send(body)
+                return sendWithFallback(build)
             } catch (e: Exception) {
                 lastError = e
                 // Niektóre ustawienia serwera wymagają wyłączenia przyspieszenia LM dla pętli
@@ -70,7 +71,7 @@ object RouteApi {
                     e.message?.contains("not supported", ignoreCase = true) == true
                 ) {
                     try {
-                        return send(body.put("lm.disable", true))
+                        return sendWithFallback { ex -> build(ex).put("lm.disable", true) }
                     } catch (e2: Exception) {
                         lastError = e2
                     }
@@ -91,7 +92,8 @@ object RouteApi {
         waypoints: List<GeoPoint>,
         profile: String,
         avoid: AvoidOptions,
-        blocked: List<GeoPoint> = emptyList()
+        blocked: List<GeoPoint> = emptyList(),
+        extras: Boolean = true
     ): JSONObject {
         val points = JSONArray()
         waypoints.forEach { points.put(JSONArray().put(it.lon).put(it.lat)) }
@@ -105,11 +107,31 @@ object RouteApi {
             .put("details", JSONArray().put("max_speed"))
 
         val priority = JSONArray()
-        // "Bardzo kręta": jeszcze mocniej omijamy proste odcinki, drogi główne i zabudowę
+        // "Kręta": mocniej niż na serwerze omijamy proste odcinki i drogi szybkiego ruchu
+        if (profile == "kreta") {
+            priority.put(rule("curvature >= 0.95", "0.65"))
+            priority.put(rule("road_class == MOTORWAY || road_class == TRUNK", "0.35"))
+        }
+        // "Bardzo kręta": proste odcinki, drogi główne i zabudowa są silnie omijane
         if (profile == "bardzo") {
-            priority.put(rule("curvature >= 0.95", "0.5"))
-            priority.put(rule("road_class == PRIMARY || road_class == SECONDARY", "0.6"))
-            priority.put(rule("road_class == RESIDENTIAL || urban_density == RESIDENTIAL", "0.6"))
+            priority.put(rule("curvature >= 0.95", "0.3"))
+            priority.put(rule("curvature >= 0.85 && curvature < 0.95", "0.55"))
+            priority.put(rule("road_class == MOTORWAY || road_class == TRUNK", "0.12"))
+            priority.put(rule("road_class == PRIMARY || road_class == SECONDARY", "0.45"))
+            priority.put(rule("road_class == RESIDENTIAL || urban_density == RESIDENTIAL", "0.45"))
+            priority.put(rule("road_class == LIVING_STREET || urban_density == CITY", "0.3"))
+        }
+        // Wszystkie profile: bez ścieżek rowerowych i pieszych, bez parkingów, dojazdów do stacji
+        // i dróg prywatnych (tylko gdy cel leży właśnie tam)
+        if (extras) {
+            priority.put(rule(
+                "road_class == CYCLEWAY || road_class == PATH || road_class == FOOTWAY || " +
+                        "road_class == PEDESTRIAN || road_class == BRIDLEWAY || road_class == STEPS", "0"))
+            priority.put(rule("road_class == SERVICE", "0.05"))
+            // Bez zawracania w punktach pośrednich (trasa przejeżdża przez punkt, a nie wjeżdża i wraca)
+            if (waypoints.size > 2) body.put("pass_through", true)
+            priority.put(rule("road_class == TRACK", "0.02"))
+            priority.put(rule("road_access == PRIVATE || road_access == DESTINATION || road_access == DELIVERY", "0.1"))
         }
         // Unikanie: bardzo mocno zniechęcamy do danych dróg (ale nie blokujemy całkiem,
         // żeby trasa dała się wyznaczyć, jeśli nie ma innego wyjścia)
@@ -162,6 +184,26 @@ object RouteApi {
             .post(gpx.toRequestBody("application/gpx+xml".toMediaType()))
             .build()
         return execute(request)
+    }
+
+    /** Czy serwer zna wszystkie użyte cechy dróg (jeśli nie, wysyłamy zapytanie bez dodatkowych reguł). */
+    @Volatile
+    private var extrasSupported = true
+
+    private fun sendWithFallback(build: (Boolean) -> JSONObject): RouteResult {
+        if (extrasSupported) {
+            try {
+                return send(build(true))
+            } catch (e: IllegalStateException) {
+                val m = (e.message ?: "").lowercase()
+                // Tylko błąd w regułach (np. serwer nie zna „road_access”), a nie np. brak drogi w pobliżu punktu
+                val modelError = listOf("road_access", "compile", "custom_model", "not available",
+                    "encoded value", "pass_through").any { it in m }
+                if (!modelError) throw e
+                extrasSupported = false
+            }
+        }
+        return send(build(false))
     }
 
     private fun send(body: JSONObject): RouteResult {

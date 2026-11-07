@@ -21,9 +21,9 @@ android {
 
     buildTypes {
         release {
+            // Optymalizacja wyłączona: psuła Android Auto i część bibliotek w wersji release
             optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                enable = false
             }
         }
     }

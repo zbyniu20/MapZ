@@ -48,58 +48,54 @@ data class FuelStation(
 
 object FuelSearch {
 
-    // Kilka darmowych serwerów Overpass: gdy jeden jest przeciążony (błąd 502/504), próbujemy następnego
-    private val OVERPASS_URLS = listOf(
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter"
-    )
+    /**
+     * Funkcja blokująca: wywołuj tylko w tle. Stacje do ok. 700 m od trasy, na odcinku
+     * od [fromM] przez [aheadM] metrów (w nawigacji: tylko droga przed Tobą, więc zapytanie jest lżejsze).
+     * Wszystkie serwery są pytane naraz, liczy się pierwsza odpowiedź.
+     */
+    fun alongRoute(route: RouteResult, fromM: Double = 0.0, aheadM: Double = 120_000.0): List<FuelStation> {
+        if (route.points.size < 2) return emptyList()
+        val engine = NavigationEngine(route)
+        val start = fromM.coerceIn(0.0, engine.totalM)
+        val end = (start + aheadM).coerceAtMost(engine.totalM)
+        val length = (end - start).coerceAtLeast(1.0)
+        val count = (length / 2000.0).toInt().coerceIn(1, 59)
+        val samples = (0..count).map { k -> engine.pointAlong(start + length * k / count) }
+        val coords = samples.joinToString(",") { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
+        val query = "[out:json][timeout:8];nw[\"amenity\"=\"fuel\"](around:700,$coords);out center tags 80;"
 
-    /** Funkcja blokująca: wywołuj tylko w tle. Szuka stacji do ok. 700 m od trasy. */
-    fun alongRoute(route: RouteResult): List<FuelStation> {
-        // Mniej punktów = lżejsze zapytanie, które serwery chętniej obsługują
-        val samples = samplePointsAlong(route, stepM = 3000.0, max = 60)
-        val coords = samples.joinToString(",") {
-            String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon)
+        val json = overpassFast(query)
+        val elements = json.optJSONArray("elements") ?: return emptyList()
+        val list = mutableListOf<FuelStation>()
+        for (i in 0 until elements.length()) {
+            val e = elements.getJSONObject(i)
+            val tags = e.optJSONObject("tags")
+            val name = listOf(tags?.optString("brand", ""), tags?.optString("name", ""))
+                .firstOrNull { !it.isNullOrBlank() } ?: "Stacja paliw"
+            val p = if (e.has("lat")) GeoPoint(e.getDouble("lat"), e.getDouble("lon"))
+            else e.optJSONObject("center")?.let { GeoPoint(it.getDouble("lat"), it.getDouble("lon")) } ?: continue
+            list.add(FuelStation(name, p, alongOf(route, engine, p)))
         }
-        val query = "[out:json][timeout:25];node[\"amenity\"=\"fuel\"](around:700,$coords);out body 80;"
-
-        var lastError: Exception? = null
-        for (url in OVERPASS_URLS) {
-            try {
-                return queryServer(url, query, route)
-            } catch (e: Exception) {
-                lastError = e
-            }
+        // Ta sama stacja może przyjść jako punkt i jako obszar: bez powtórzeń
+        val unique = mutableListOf<FuelStation>()
+        for (st in list.sortedBy { it.distanceFromStartM }) {
+            if (unique.none { Geo.distance(it.point, st.point) < 60.0 }) unique.add(st)
         }
-        throw lastError ?: IllegalStateException("Wyszukiwarka stacji niedostępna")
+        return unique
     }
 
-    private fun queryServer(url: String, query: String, route: RouteResult): List<FuelStation> {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "MotoNav/1.0 (prywatna aplikacja)")
-            .post(FormBody.Builder().add("data", query).build())
-            .build()
-
-        val engine = NavigationEngine(route)
-        extrasClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("Wyszukiwarka stacji chwilowo przeciążona (kod ${response.code}). Spróbuj za chwilę.")
-            val json = JSONObject(response.body?.string() ?: "{}")
-            val elements = json.optJSONArray("elements") ?: return emptyList()
-            val list = mutableListOf<FuelStation>()
-            for (i in 0 until elements.length()) {
-                val e = elements.getJSONObject(i)
-                val tags = e.optJSONObject("tags")
-                val name = listOf(tags?.optString("brand", ""), tags?.optString("name", ""))
-                    .firstOrNull { !it.isNullOrBlank() } ?: "Stacja paliw"
-                val p = GeoPoint(e.getDouble("lat"), e.getDouble("lon"))
-                // Odległość od startu: liczymy, gdzie na trasie leży stacja
-                val along = engine.totalM - engine.update(p).remainingM
-                list.add(FuelStation(name, p, along))
-            }
-            return list.sortedBy { it.distanceFromStartM }
+    /** Gdzie na trasie leży punkt: najbliższy wierzchołek trasy (szybko i niezależnie od kolejności stacji). */
+    private fun alongOf(route: RouteResult, engine: NavigationEngine, p: GeoPoint): Double {
+        val kx = Math.cos(Math.toRadians(p.lat))
+        var best = 0
+        var bestD = Double.MAX_VALUE
+        route.points.forEachIndexed { i, q ->
+            val dx = (q.lon - p.lon) * kx
+            val dy = q.lat - p.lat
+            val d = dx * dx + dy * dy
+            if (d < bestD) { bestD = d; best = i }
         }
+        return engine.alongOfIndex(best)
     }
 }
 

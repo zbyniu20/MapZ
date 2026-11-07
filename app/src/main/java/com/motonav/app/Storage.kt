@@ -19,7 +19,9 @@ data class SavedRoute(
     val profile: String,
     val distanceM: Double,
     val timeMs: Long,
-    val savedAt: Long
+    val savedAt: Long,
+    val folder: String = "",                    // folder w „Moich trasach”
+    val shape: List<GeoPoint> = emptyList()     // uproszczony kształt (miniatura)
 )
 
 /** Ustawienia aplikacji. */
@@ -198,6 +200,8 @@ class AppStorage(context: Context) {
             .put("name", r.name).put("profile", r.profile)
             .put("distance", r.distanceM).put("time", r.timeMs)
             .put("savedAt", r.savedAt).put("waypoints", wps)
+            .put("folder", r.folder)
+            .put("shape", JSONArray().apply { r.shape.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
     }
 
     private fun routeFromJson(o: JSONObject): SavedRoute {
@@ -211,8 +215,28 @@ class AppStorage(context: Context) {
             profile = o.optString("profile", "kreta"),
             distanceM = o.optDouble("distance", 0.0),
             timeMs = o.optLong("time", 0L),
-            savedAt = o.optLong("savedAt", 0L)
+            savedAt = o.optLong("savedAt", 0L),
+            folder = o.optString("folder", ""),
+            shape = o.optJSONArray("shape")?.let { arr ->
+                (0 until arr.length()).map { i -> arr.getJSONArray(i).let { GeoPoint(it.getDouble(0), it.getDouble(1)) } }
+            } ?: emptyList()
         )
+    }
+
+    // ---------- Moje trasy (biblioteka) ----------
+
+    fun loadLibrary(): List<SavedRoute> = readArray(KEY_LIBRARY) { routeFromJson(it) }
+
+    fun saveToLibrary(route: SavedRoute): List<SavedRoute> {
+        val list = listOf(route) + loadLibrary()
+        writeArray(KEY_LIBRARY, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun removeFromLibrary(savedAt: Long): List<SavedRoute> {
+        val list = loadLibrary().filterNot { it.savedAt == savedAt }
+        writeArray(KEY_LIBRARY, list.map { routeToJson(it) })
+        return list
     }
 
     // ---------- Zapisane pętle ----------
@@ -235,6 +259,7 @@ class AppStorage(context: Context) {
         private const val KEY_HOME = "home"
         private const val KEY_WORK = "work"
         private const val KEY_LOOPS = "loops"
+        private const val KEY_LIBRARY = "library"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_PLACES = "recent_places"
         private const val KEY_ROUTES = "recent_routes"

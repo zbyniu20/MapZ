@@ -64,11 +64,11 @@ object GmColors {
         speedBg = Color.White, speedText = Color(0xFF202124)
     )
     val Dark = GmPalette(
-        sheet = Color(0xFF050505), sheetText = Color(0xFFE8EAED), sheetSub = Color(0xFFDADCE0),
+        sheet = Color(0xFF1F2124), sheetText = Color(0xFFEDEFF2), sheetSub = Color(0xFFDADCE0),
         eta = Color(0xFF81C995),
-        button = Color(0xFF0B0B0B), buttonIcon = Color(0xFFE8EAED), outline = Color(0xFF5F6368),
+        button = Color(0xFF26282C), buttonIcon = Color(0xFFEDEFF2), outline = Color(0xFF6E7378),
         card = Color(0xFF0A5755), cardTab = Color(0xFF053F3E), cardSub = Color(0xFFBFDCDA),
-        speedBg = Color(0xFF0B0B0B), speedText = Color.White
+        speedBg = Color(0xFF26282C), speedText = Color.White
     )
 }
 
@@ -104,7 +104,13 @@ fun GmNavigationOverlay(
     night: Boolean,
     recording: Boolean = false,
     recordedM: Double = 0.0,
-    onRecord: () -> Unit = {}
+    onRecord: () -> Unit = {},
+    curveSeries: CurveSeries? = null,
+    altitudeM: Double? = null,
+    lanes: List<Lane>? = null,
+    altSavingMin: Int? = null,
+    onAcceptAlt: () -> Unit = {},
+    onDismissAlt: () -> Unit = {}
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
     val next = progress?.nextInstruction
@@ -125,6 +131,12 @@ fun GmNavigationOverlay(
         ) {
             GmManeuverCard(next, then, progress, arrived, rerouting, land, rideMode, c)
 
+            // Pasy ruchu przed manewrem
+            if (lanes != null && !arrived) {
+                Spacer(Modifier.height(8.dp))
+                LaneRow(lanes, c.card)
+            }
+
             if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
                 Spacer(Modifier.height(8.dp))
                 Surface(shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 6.dp) {
@@ -136,7 +148,7 @@ fun GmNavigationOverlay(
                 }
             }
 
-            if (hazardText != null && !arrived) {
+            if (hazardText != null && !arrived && hazardKind != "curve") {
                 Spacer(Modifier.height(8.dp))
                 val accent = when (hazardKind) {
                     "camera" -> Color(0xFFD93025)
@@ -166,19 +178,13 @@ fun GmNavigationOverlay(
                     }
                 }
             }
-        }
 
-        // ---------- Karta zakrętu (po lewej, na środku wysokości) ----------
-        CurveStrip(
-            profile = curveProfile,
-            speedKmh = speedKmh,
-            nextCurve = progress?.nextCurve,
-            distanceM = progress?.distanceToCurveM ?: 0.0,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 10.dp)
-                .width(if (land) maxWidth * 0.3f else maxWidth * 0.62f)
-        )
+            // Zakręt albo seria zakrętów: w miejscu dawnego małego powiadomienia, pod kartą manewru
+            if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0) {
+                Spacer(Modifier.height(8.dp))
+                CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
+            }
+        }
 
         // ---------- Prawa strona: okrągłe przyciski ----------
         Column(
@@ -191,10 +197,6 @@ fun GmNavigationOverlay(
         ) {
             val s = if (land) 48 else 56
             RecordButton(recording, recordedM, onRecord, c.button)
-            GmRoundButton(c, s, onRecenter) {
-                Icon(AppIcon.Locate, contentDescription = "Wyśrodkuj",
-                    tint = if (following) c.buttonIcon else Color(0xFF1A73E8), modifier = Modifier.size(26.dp))
-            }
             GmRoundButton(c, s, onMute) {
                 Icon(if (muted) AppIcon.VolumeOff else AppIcon.Volume, contentDescription = "Głos",
                     tint = c.buttonIcon, modifier = Modifier.size(26.dp))
@@ -207,6 +209,9 @@ fun GmNavigationOverlay(
 
         // ---------- Prędkość i ograniczenie ----------
         val speedContent: @Composable () -> Unit = {
+            if (altitudeM != null) {
+                AltitudeChip(altitudeM, c.speedBg, c.speedText, c.outline)
+            }
             if (limit != null) {
                 Surface(
                     shape = CircleShape, color = Color.White,
@@ -261,6 +266,11 @@ fun GmNavigationOverlay(
                 ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // Szybsza trasa (korek na obecnej)
+            if (altSavingMin != null && !arrived) {
+                AltRouteCard(altSavingMin, c.sheet, c.sheetText, onAcceptAlt, onDismissAlt)
+                Spacer(Modifier.height(10.dp))
+            }
             if (!following) {
                 Surface(onClick = onRecenter, shape = RoundedCornerShape(50), color = c.button, shadowElevation = 6.dp) {
                     Row(
@@ -470,5 +480,18 @@ fun RecordButton(recording: Boolean, distanceM: Double, onClick: () -> Unit, but
                 Box(Modifier.size(14.dp).clip(RoundedCornerShape(2.dp)).background(Color.White))
             }
         }
+    }
+}
+
+
+/** Wskaźnik wysokości nad poziomem morza (np. „▲ 12 m”). */
+@Composable
+fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color) {
+    Surface(shape = RoundedCornerShape(50), color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
+        Text(
+            "▲ ${Math.round(altitudeM)} m",
+            color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
     }
 }

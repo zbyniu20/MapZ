@@ -182,7 +182,11 @@ fun BrowseTop(
     onRecent: () -> Unit,
     onRoundTrip: () -> Unit,
     onImportGpx: () -> Unit,
-    onDrawRoute: () -> Unit = {}
+    onDrawRoute: () -> Unit = {},
+    activeCategory: PoiCategory? = null,
+    onCategory: (PoiCategory) -> Unit = {},
+    recent: List<Place> = emptyList(),
+    onRecentPlace: (Place) -> Unit = {}
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
@@ -214,6 +218,12 @@ fun BrowseTop(
             ChipButton("Własna trasa", AppIcon.Route, onClick = onDrawRoute)
             ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
             ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx)
+        }
+        Spacer(Modifier.height(8.dp))
+        CategoryChips(activeCategory, onCategory)
+        if (activeCategory == null && recent.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            RecentTiles(recent, onRecentPlace)
         }
     }
 }
@@ -313,7 +323,12 @@ fun DirectionsTop(
                     Icon(AppIcon.Back, contentDescription = "Wróć")
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    waypoints.take(5).forEachIndexed { i, w ->
+                    // Przy wielu punktach (np. pętla) pokazujemy tylko start i metę, resztę po stuknięciu
+                    var expanded by remember { mutableStateOf(false) }
+                    val collapsedList = waypoints.size > 3 && !expanded
+                    val shown = if (collapsedList) listOf(0, waypoints.lastIndex) else (0 until minOf(waypoints.size, 5)).toList()
+                    shown.forEachIndexed { pos, i ->
+                        val w = waypoints[i]
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val isLast = i == waypoints.lastIndex
                             Surface(
@@ -344,8 +359,22 @@ fun DirectionsTop(
                                 }
                             }
                         }
+                        if (collapsedList && pos == 0) {
+                            Text(
+                                "+${waypoints.size - 2} punkty pośrednie · pokaż",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 22.dp, top = 2.dp, bottom = 2.dp)
+                                    .clickable { expanded = true }
+                            )
+                        }
                     }
-                    if (waypoints.size > 5) {
+                    if (!collapsedList && waypoints.size > 3) {
+                        Text("Zwiń punkty", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 22.dp, top = 2.dp).clickable { expanded = false })
+                    }
+                    if (!collapsedList && waypoints.size > 5) {
                         Text("… i jeszcze ${waypoints.size - 5}", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(start = 22.dp))
@@ -397,10 +426,43 @@ fun DirectionsSheet(
     comparison: String? = null,
     loopActive: Boolean = false,
     onNewLoop: () -> Unit = {},
-    onSaveLoop: () -> Unit = {}
+    onSaveLoop: () -> Unit = {},
+    collapsed: Boolean = false,
+    onToggleCollapse: () -> Unit = {},
+    extra: @Composable () -> Unit = {}
 ) {
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     BottomPanel {
+        if (route != null) {
+            Text(
+                if (collapsed) "▴ Pokaż szczegóły" else "▾ Zwiń panel",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clickable { onToggleCollapse() }.padding(bottom = 6.dp)
+            )
+        }
+        if (collapsed && route != null) {
+            // Zwinięty panel: tylko czas, dystans i Start, żeby było widać trasę na mapie
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(formatDuration(route.timeMs), style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
+                    Text(formatKm(route.distanceM), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (loopActive) {
+                    OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50)) { Text("Inna") }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Button(onClick = onStart, shape = RoundedCornerShape(50)) {
+                    Icon(AppIcon.Play, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Start")
+                }
+            }
+            return@BottomPanel
+        }
         when {
             loading && route == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
@@ -492,9 +554,10 @@ fun DirectionsSheet(
 
         if (comparison != null && route != null) {
             Spacer(Modifier.height(8.dp))
-            Text("Porównanie: $comparison", style = MaterialTheme.typography.bodySmall,
+            Text("Krętość wariantów: $comparison", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (route != null) extra()
         if (loopActive) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -680,7 +743,13 @@ fun NavigationOverlay(
     night: Boolean = false,
     recording: Boolean = false,
     recordedM: Double = 0.0,
-    onRecord: () -> Unit = {}
+    onRecord: () -> Unit = {},
+    curveSeries: CurveSeries? = null,
+    altitudeM: Double? = null,
+    lanes: List<Lane>? = null,
+    altSavingMin: Int? = null,
+    onAcceptAlt: () -> Unit = {},
+    onDismissAlt: () -> Unit = {}
 ) {
     GmNavigationOverlay(
         progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
@@ -689,7 +758,9 @@ fun NavigationOverlay(
         onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
         onStop = onStop, delayNote = delayNote, rideMode = rideMode,
         curveProfile = curveProfile, night = night,
-        recording = recording, recordedM = recordedM, onRecord = onRecord
+        recording = recording, recordedM = recordedM, onRecord = onRecord,
+        curveSeries = curveSeries, altitudeM = altitudeM,
+        lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
     )
 }
 

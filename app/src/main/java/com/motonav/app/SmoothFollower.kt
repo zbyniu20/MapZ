@@ -17,7 +17,9 @@ data class FollowFrame(
     val padTop: Double,
     val padRight: Double,
     val padBottom: Double,
-    val moveCamera: Boolean
+    val moveCamera: Boolean,
+    val along: Double? = null,      // pozycja na trasie (metry od startu), gdy jedziesz po trasie
+    val routeGen: Int = 0           // numer trasy (zmienia się po przeliczeniu)
 )
 
 /**
@@ -27,6 +29,9 @@ data class FollowFrame(
  * Efekt: stałe tempo ruchu i płynny zoom, bez przystanków i przeskoków.
  */
 class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
+
+    /** Punkt i kierunek drogi w danym miejscu trasy: ruch po łukach drogi zamiast na skróty. */
+    var routeProjector: ((Double) -> Pair<GeoPoint, Double>?)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private var target: FollowFrame? = null
@@ -42,7 +47,7 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
         override fun run() {
             if (!running) return
             step()
-            if (running) handler.postDelayed(this, 33L)   // ok. 30 klatek/s
+            if (running) handler.postDelayed(this, 16L)   // ok. 60 klatek/s: płynny ruch
         }
     }
 
@@ -98,6 +103,30 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
     private fun lerp(a: FollowFrame, b: FollowFrame, f: Double): FollowFrame {
         val dBearing = ((b.bearing - a.bearing + 540.0) % 360.0) - 180.0
         fun mix(x: Double, y: Double) = x + (y - x) * f
+        // Jazda po trasie: przesuwamy się wzdłuż drogi (także po łuku zakrętu), ze stałą prędkością
+        val aAl = a.along
+        val bAl = b.along
+        val proj = routeProjector
+        if (aAl != null && bAl != null && proj != null && a.routeGen == b.routeGen && abs(bAl - aAl) < 400.0) {
+            val al = mix(aAl, bAl)
+            val pb = proj(al)
+            if (pb != null) {
+                return FollowFrame(
+                    lat = pb.first.lat,
+                    lon = pb.first.lon,
+                    bearing = pb.second,
+                    zoom = mix(a.zoom, b.zoom),
+                    tilt = mix(a.tilt, b.tilt),
+                    padLeft = mix(a.padLeft, b.padLeft),
+                    padTop = mix(a.padTop, b.padTop),
+                    padRight = mix(a.padRight, b.padRight),
+                    padBottom = mix(a.padBottom, b.padBottom),
+                    moveCamera = b.moveCamera,
+                    along = al,
+                    routeGen = b.routeGen
+                )
+            }
+        }
         return FollowFrame(
             lat = mix(a.lat, b.lat),
             lon = mix(a.lon, b.lon),
