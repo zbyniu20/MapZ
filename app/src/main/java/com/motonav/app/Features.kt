@@ -25,7 +25,7 @@ import kotlin.math.sqrt
 // Wspólne: zapytania do OpenStreetMap (Overpass) z zapasowymi serwerami
 // =====================================================================
 
-private val featureClient = OkHttpClient.Builder()
+private val featureClient = Net.base.newBuilder()
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(30, TimeUnit.SECONDS)
     .build()
@@ -58,7 +58,7 @@ private fun overpass(query: String): JSONObject {
 }
 
 /** Krótki limit czasu: lepiej szybko przejść do wyniku niż czekać na przeciążony serwer. */
-private val fastClient = OkHttpClient.Builder()
+private val fastClient = Net.base.newBuilder()
     .connectTimeout(5, TimeUnit.SECONDS)
     .readTimeout(9, TimeUnit.SECONDS)
     .callTimeout(10, TimeUnit.SECONDS)

@@ -1,5 +1,6 @@
 package com.motonav.app
 
+import org.maplibre.android.offline.OfflineManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +20,16 @@ class MainActivity : ComponentActivity() {
 
         // MapLibre musi zostać zainicjowany przed utworzeniem MapView
         MapLibre.getInstance(this)
+        // Większa pamięć kafelków mapy (300 MB): znane okolice ładują się od razu, także bez internetu
+        try {
+            OfflineManager.getInstance(this).setMaximumAmbientCacheSize(
+                300L * 1024 * 1024,
+                object : OfflineManager.FileSourceCallback {
+                    override fun onSuccess() {}
+                    override fun onError(message: String) {}
+                }
+            )
+        } catch (e: Exception) { }
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
 

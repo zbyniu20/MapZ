@@ -22,7 +22,7 @@ object RouteApi {
 
     // Adres serwera jest w osobnym pliku ServerConfig.kt
 
-    private val client = OkHttpClient.Builder()
+    private val client = Net.base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
@@ -218,10 +218,33 @@ object RouteApi {
     @Volatile
     var serverKey: String = ""
 
+    /**
+     * Zapytanie z ponowieniem przy chwilowym braku sieci (np. tunel, słaby zasięg):
+     * do 3 prób z rosnącą przerwą. Nie ponawiamy, gdy serwer odpowiedział błędem.
+     */
+    private fun callWithRetry(request: Request): okhttp3.Response {
+        var last: java.io.IOException? = null
+        repeat(3) { attempt ->
+            try {
+                return client.newCall(request).execute()
+            } catch (e: java.net.UnknownHostException) {
+                last = e
+            } catch (e: java.net.ConnectException) {
+                last = e
+            } catch (e: java.net.NoRouteToHostException) {
+                last = e
+            } catch (e: java.net.SocketException) {
+                last = e
+            }
+            if (attempt < 2) Thread.sleep(800L * (attempt + 1))
+        }
+        throw last ?: java.io.IOException("Brak połączenia z serwerem tras")
+    }
+
     private fun execute(original: Request): RouteResult {
         val request = if (serverKey.isBlank()) original
         else original.newBuilder().header("X-MotoNav-Key", serverKey).build()
-        client.newCall(request).execute().use { response ->
+        callWithRetry(request).use { response ->
             if (response.code == 403) error("Serwer odrzucił połączenie: sprawdź „Hasło serwera” w ustawieniach")
             val text = response.body?.string() ?: error("Pusta odpowiedź serwera")
             val json = try {

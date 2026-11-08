@@ -14,7 +14,7 @@ object PlaceSearch {
 
     private const val PHOTON_URL = "https://photon.komoot.io/api/"
 
-    private val client = OkHttpClient.Builder()
+    private val client = Net.base.newBuilder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()

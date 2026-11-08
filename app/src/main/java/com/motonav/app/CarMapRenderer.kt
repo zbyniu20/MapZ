@@ -127,7 +127,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastNavigating = false
     private var carNavColors: Boolean? = null
-    private val follower = SmoothFollower { f -> onCarFrame(f) }
+    private val carGate = FrameGate()
+    private val follower = SmoothFollower { f -> if (carGate.changed(f)) onCarFrame(f) }
         .also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
     /**
      * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).

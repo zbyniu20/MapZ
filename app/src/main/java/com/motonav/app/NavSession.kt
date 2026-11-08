@@ -119,6 +119,16 @@ object NavSession {
     private var lastFixForBearing: GeoPoint? = null
     private var lastSnapBearing: Double? = null
     private var lastSnapAlong: Double? = null
+
+    // Ustawienia trzymane w pamięci: odczyt GPS nie czyta ich z dysku (2 razy na sekundę)
+    @Volatile
+    private var settingsCache: AppSettings? = null
+    private fun settings(): AppSettings = settingsCache ?: storage.loadSettings().also { settingsCache = it }
+
+    // Ostatnie przyciągnięcie do trasy: ekran telefonu i auta biorą gotowy wynik zamiast liczyć go ponownie
+    private var snapIn: GeoPoint? = null
+    private var snapOut: GeoPoint? = null
+    private var snapGen = -1
     private var routeGen = 0
 
     /** Miejsce znacznika na trasie (metry od startu) albo null poza trasą. */
@@ -267,7 +277,7 @@ object NavSession {
         storage = AppStorage(app)
         voice = VoiceGuide(app)
         locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val s = storage.loadSettings()
+        val s = storage.loadSettings().also { settingsCache = it }
         voice?.setPreferredVoice(s.voiceName)
         RouteApi.serverKey = s.serverKey
         wetRoad = s.wetRoad
@@ -344,6 +354,7 @@ object NavSession {
 
     /** Zmiana ustawień w telefonie (głos, tryb testowy). */
     fun applySettings(s: AppSettings) {
+        settingsCache = s
         voice?.setPreferredVoice(s.voiceName)
         RouteApi.serverKey = s.serverKey
         wetRoad = s.wetRoad
@@ -359,6 +370,7 @@ object NavSession {
         val mode = if (current.voiceMode == "off") "all" else "off"
         val s = current.copy(voiceMode = mode, voiceOn = mode != "off")
         storage.saveSettings(s)
+        settingsCache = s
         update { it.copy(voiceOn = s.voiceOn, voiceMode = mode) }
     }
 
@@ -370,7 +382,7 @@ object NavSession {
 
     /** Start nawigacji gotową trasą (z telefonu albo z podglądu tras w samochodzie). */
     fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String) {
-        val s = storage.loadSettings()
+        val s = storage.loadSettings().also { settingsCache = it }
         val loc = _state.value.location
         if (!s.simulate && loc == null) {
             update { it.copy(message = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy.") }
@@ -440,7 +452,7 @@ object NavSession {
         update { it.copy(planning = true, message = null) }
         scope.launch {
             try {
-                val avoid = storage.loadSettings().avoid
+                val avoid = settings().avoid
                 val r = withContext(Dispatchers.IO) { RouteApi.route(waypoints.map { it.point }, profile, avoid) }
                 update { it.copy(planning = false) }
                 start(r, waypoints, profile)
@@ -455,14 +467,14 @@ object NavSession {
     /** Jedź do miejsca z aktualnej pozycji. */
     fun navigateTo(place: Place, profile: String? = null) {
         val here = _state.value.location
-        if (here == null && !storage.loadSettings().simulate) {
+        if (here == null && !settings().simulate) {
             update { it.copy(message = "Brak sygnału GPS") }
             return
         }
         val start = here ?: place.point
         planAndStart(
             listOf(Waypoint(start, MY_POSITION_LABEL), Waypoint(place.point, place.name)),
-            profile ?: storage.loadSettings().defaultProfile
+            profile ?: settings().defaultProfile
         )
     }
 
@@ -529,7 +541,16 @@ object NavSession {
     fun snapToRoute(p: GeoPoint): GeoPoint {
         val eng = engine ?: return p
         if (!_state.value.navigating) return p
-        val pr = eng.update(p)
+        val cached = snapOut
+        if (cached != null && p == snapIn && snapGen == routeGen) return cached
+        val out = snapWith(eng, p, eng.update(p))
+        snapIn = p
+        snapOut = out
+        snapGen = routeGen
+        return out
+    }
+
+    private fun snapWith(eng: NavigationEngine, p: GeoPoint, pr: NavProgress): GeoPoint {
         if (pr.distanceToRouteM >= 40.0) {
             lastSnapBearing = null
             lastSnapAlong = null
@@ -622,6 +643,10 @@ object NavSession {
 
         val pr = eng.update(p)
         next = next.copy(progress = pr)
+        // Pozycja na trasie liczona raz i zapamiętana dla ekranu telefonu i auta
+        snapOut = snapWith(eng, p, pr)
+        snapIn = p
+        snapGen = routeGen
 
         // Strzałka manewru na drodze: odcinek trasy 30 m przed skrętem do 22 m za nim, z grotem na końcu
         val nextMan = pr.nextInstruction
@@ -711,11 +736,9 @@ object NavSession {
             stopSimulation()
             return
         }
-        _state.value = next
-
         val maneuverText = planner.check(pr, (speed ?: 0) / 3.6)
         if (maneuverText != null) say(maneuverText)
-        checkHazards(pr, speed, maneuverText != null)
+        _state.value = checkHazards(next, pr, speed, maneuverText != null)
 
         // Ostrzeżenie o przekroczeniu prędkości: krótki sygnał (najwyżej co 20 s)
         val limit = pr.speedLimitKmh
@@ -737,8 +760,8 @@ object NavSession {
     }
 
     /** Fotoradary, odcinkowe pomiary i ostre zakręty: komunikat i pasek ostrzeżenia. */
-    private fun checkHazards(pr: NavProgress, speed: Int?, justSpoke: Boolean) {
-        val s = storage.loadSettings()
+    private fun checkHazards(cur: State, pr: NavProgress, speed: Int?, justSpoke: Boolean): State {
+        val s = settings()
         val along = pr.alongM
         val speedMs = (speed ?: 50) / 3.6
         var text: String? = null
@@ -746,11 +769,11 @@ object NavSession {
         var dist = 0.0
 
         // Odcinkowy pomiar: czy jesteśmy między początkiem a końcem
-        val cams = _state.value.cameras
+        val cams = cur.cameras
         val lastStart = cams.lastOrNull { it.kind == CameraKind.SECTION_START && it.alongM <= along }
         val lastEnd = cams.lastOrNull { it.kind == CameraKind.SECTION_END && it.alongM <= along }
         val inSection = s.cameraWarnings && lastStart != null && (lastEnd == null || lastEnd.alongM < lastStart.alongM)
-        if (_state.value.sectionActive && !inSection && lastEnd != null && announcedCameras.add(lastEnd.alongM)) {
+        if (cur.sectionActive && !inSection && lastEnd != null && announcedCameras.add(lastEnd.alongM)) {
             say("Koniec pomiaru", important = true)
         }
 
@@ -777,7 +800,7 @@ object NavSession {
         }
 
         // Ostre zakręty: jedno ostrzeżenie na cały zakręt albo całą serię zakrętów
-        val series = _state.value.curveSeries
+        val series = cur.curveSeries
         if (s.curveWarnings && series != null) {
             val d = series.distanceM.coerceAtLeast(0.0)
             val warnAt = maxOf(120.0, speedMs * 9)  // ok. 9 sekund przed zakrętem
@@ -795,7 +818,7 @@ object NavSession {
         }
 
         // Korki, wypadki, roboty drogowe (TomTom)
-        val inc = _state.value.incidents.firstOrNull { it.alongM > along - 20 && it.alongM - along < 3000 }
+        val inc = cur.incidents.firstOrNull { it.alongM > along - 20 && it.alongM - along < 3000 }
         if (inc != null) {
             val d = inc.alongM - along
             val warnAt = if (inc.jam) 2000.0 else 800.0
@@ -816,7 +839,7 @@ object NavSession {
             kind = "section"
             dist = 0.0
         }
-        update { it.copy(hazardText = text, hazardKind = kind, hazardDistanceM = dist, sectionActive = inSection) }
+        return cur.copy(hazardText = text, hazardKind = kind, hazardDistanceM = dist, sectionActive = inSection)
     }
 
     private fun roundSpeech(m: Double): Int = maxOf(50, ((m / 50).toInt()) * 50)
@@ -874,7 +897,7 @@ object NavSession {
         if (points.size < 2) return
         val currentSec = pr.remainingTimeMs / 1000 + jams.sumOf { it.delaySec }
         val profile = st.profile
-        val avoid = storage.loadSettings().avoid
+        val avoid = settings().avoid
         scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, jams.map { it.point }) }
@@ -928,7 +951,7 @@ object NavSession {
 
     /** Stacje paliw i fotoradary wzdłuż trasy (w tle, nie blokuje nawigacji). */
     private fun loadExtras(route: RouteResult) {
-        val s = storage.loadSettings()
+        val s = settings()
         if (s.showFuel) loadFuel(route)
         trafficJob?.cancel()
         if (s.showTraffic && s.tomtomKey.isNotBlank()) {
@@ -991,7 +1014,7 @@ object NavSession {
         update { it.copy(rerouting = true) }
         val points = listOf(from) + remaining.toList()
         val profile = _state.value.profile
-        val avoid = storage.loadSettings().avoid
+        val avoid = settings().avoid
         val wasSimulating = simJob?.isActive == true
         val oldRemainingMs = _state.value.progress?.remainingTimeMs
         scope.launch {

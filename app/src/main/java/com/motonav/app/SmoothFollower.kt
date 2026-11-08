@@ -39,6 +39,7 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
     private var current: FollowFrame? = null
     private var t0 = 0L
     private var intervalMs = 1000L
+    private var frameMs = 16L
     private var lastTargetMs = 0L
     private var wanted = false
     private var running = false
@@ -47,7 +48,7 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
         override fun run() {
             if (!running) return
             step()
-            if (running) handler.postDelayed(this, 16L)   // ok. 60 klatek/s: płynny ruch
+            if (running) handler.postDelayed(this, frameMs)   // 60 kl./s w ruchu, 30 kl./s przy powolnych zmianach
         }
     }
 
@@ -79,6 +80,10 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
         from = c
         t0 = now
         intervalMs = (now - lastTargetMs).coerceIn(400L, 2000L)
+        // Pełne 60 klatek tylko wtedy, gdy obraz naprawdę się zmienia (jazda, obrót, zoom)
+        val moveM = Geo.distance(GeoPoint(c.lat, c.lon), GeoPoint(frame.lat, frame.lon))
+        val turn = abs(((frame.bearing - c.bearing + 540.0) % 360.0) - 180.0)
+        frameMs = if (moveM > 3.0 || turn > 2.0 || abs(frame.zoom - c.zoom) > 0.05 || abs(frame.tilt - c.tilt) > 1.0) 16L else 33L
         lastTargetMs = now
         kick()
     }
@@ -152,5 +157,24 @@ fun roadZoomBonus(limitKmh: Int?, speedKmh: Int?): Double {
         ref >= 100 -> -log2(4.0)  // autostrada: oddalenie ×4
         ref >= 70 -> -log2(3.0)   // droga krajowa: oddalenie ×3
         else -> 0.0               // miasto
+    }
+}
+
+
+/** Pomija klatki, w których nic się widocznie nie zmienia (mniej pracy dla mapy, ta sama płynność). */
+class FrameGate {
+    private var last: FollowFrame? = null
+
+    fun changed(f: FollowFrame): Boolean {
+        val l = last
+        val moved = l == null ||
+                abs(f.lat - l.lat) > 2e-7 || abs(f.lon - l.lon) > 2e-7 ||
+                abs(((f.bearing - l.bearing + 540.0) % 360.0) - 180.0) > 0.1 ||
+                abs(f.zoom - l.zoom) > 0.003 || abs(f.tilt - l.tilt) > 0.1 ||
+                abs(f.padTop - l.padTop) > 0.5 || abs(f.padBottom - l.padBottom) > 0.5 ||
+                abs(f.padLeft - l.padLeft) > 0.5 || abs(f.padRight - l.padRight) > 0.5 ||
+                f.moveCamera != l.moveCamera
+        if (moved) last = f
+        return moved
     }
 }

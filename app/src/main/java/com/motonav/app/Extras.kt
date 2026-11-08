@@ -12,7 +12,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private val extrasClient = OkHttpClient.Builder()
+private val extrasClient = Net.base.newBuilder()
     .connectTimeout(15, TimeUnit.SECONDS)
     .readTimeout(40, TimeUnit.SECONDS)
     .build()
