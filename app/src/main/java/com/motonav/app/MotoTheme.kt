@@ -4,8 +4,8 @@ import android.app.Activity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -13,82 +13,119 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
-/** Kolor akcentu (niebieski jak w Mapach Google). Nazwa zostaje dla zgodności ze starszym kodem. */
-val MotoOrange = Color(0xFF1A73E8)
-const val MOTO_ORANGE_HEX = "#3B2DE6"   // początkowy kolor linii trasy (zaraz nadpisywany wg trybu dzień/noc)
+// =====================================================================
+// MapZ Cockpit: wygląd w stylu deski rozdzielczej motocykla
+// grafit + jeden akcent (bursztyn), cyfry w wąskiej czcionce jak na zegarach
+// =====================================================================
 
-/** Tryb jasny / ciemny całej aplikacji. Ustawiany przez ekran mapy razem ze stylem mapy (dzień / noc). */
+/** Kolor akcentu (limonka #C6FF3D). Nazwa zostaje dla zgodności ze starszym kodem. */
+val MotoOrange = Color(0xFFC6FF3D)
+const val MOTO_ORANGE_HEX = "#C6FF3D"
+
+/** Paleta Cockpit używana w całej aplikacji. */
+object Cockpit {
+    val Accent = Color(0xFFC6FF3D)
+    val AccentSoft = Color(0xFFDBFF85)
+    val OnAccent = Color(0xFF141A06)
+    val Ground = Color(0xFF0E1115)       // tło
+    val Panel = Color(0xFF15181D)        // karty i panele
+    val PanelHigh = Color(0xFF1E2228)    // pola, wyróżnione elementy
+    val Line = Color(0xFF2C3138)         // obwódki
+    val Text = Color(0xFFF2F3F5)
+    val TextDim = Color(0xFFA9AFB8)
+    val Danger = Color(0xFFFF4D3D)
+    val Cool = Color(0xFF4DA3FF)         // proste odcinki trasy
+}
+
+/** Cyfry jak na zegarach motocykla (Barlow Condensed). */
+val NumberFont = FontFamily(
+    Font(R.font.barlow_condensed_medium, FontWeight.Medium),
+    Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_condensed_bold, FontWeight.Bold)
+)
+
+/** Tekst (Inter). */
+val TextFont = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold)
+)
+
+/** Tryb mapy (dzień / noc). Panele aplikacji są zawsze grafitowe; tryb zmienia mapę i ikony paska stanu. */
 object ThemeState {
     var dark by mutableStateOf(false)
 }
 
-/** Kolory jak w Mapach Google: tryb jasny. */
-private val GoogleLight = lightColorScheme(
-    primary = Color(0xFF1A73E8),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFD2E3FC),
-    onPrimaryContainer = Color(0xFF174EA6),
-    secondary = Color(0xFF188038),
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6F4EA),
-    onSecondaryContainer = Color(0xFF0D652D),
-    background = Color.White,
-    onBackground = Color(0xFF202124),
-    surface = Color.White,
-    onSurface = Color(0xFF202124),
-    surfaceVariant = Color(0xFFF1F3F4),
-    onSurfaceVariant = Color(0xFF5F6368),
-    outline = Color(0xFFDADCE0),
-    error = Color(0xFFD93025),
+private val CockpitColors = darkColorScheme(
+    primary = Cockpit.Accent,
+    onPrimary = Cockpit.OnAccent,
+    primaryContainer = Color(0xFF2A3410),
+    onPrimaryContainer = Color(0xFFE8FFB3),
+    secondary = Cockpit.AccentSoft,
+    onSecondary = Cockpit.OnAccent,
+    secondaryContainer = Color(0xFF252D12),
+    onSecondaryContainer = Color(0xFFEFFFCC),
+    background = Cockpit.Ground,
+    onBackground = Cockpit.Text,
+    surface = Cockpit.Panel,
+    onSurface = Cockpit.Text,
+    surfaceVariant = Cockpit.PanelHigh,
+    onSurfaceVariant = Cockpit.TextDim,
+    outline = Cockpit.Line,
+    error = Cockpit.Danger,
     onError = Color.White
 )
 
-/** Kolory jak w Mapach Google: tryb ciemny. */
-private val GoogleDark = darkColorScheme(
-    primary = Color(0xFF8AB4F8),
-    onPrimary = Color(0xFF062E6F),
-    primaryContainer = Color(0xFF1E3A5F),
-    onPrimaryContainer = Color(0xFFD2E3FC),
-    secondary = Color(0xFF81C995),
-    onSecondary = Color(0xFF0D3A1C),
-    secondaryContainer = Color(0xFF1E3B28),
-    onSecondaryContainer = Color(0xFFCEEAD6),
-    background = Color(0xFF2B2D31),
-    onBackground = Color(0xFFEDEFF2),
-    surface = Color(0xFF2B2D31),
-    onSurface = Color(0xFFEDEFF2),
-    surfaceVariant = Color(0xFF3A3C41),
-    onSurfaceVariant = Color(0xFFC8CCD1),
-    outline = Color(0xFF6E7378),
-    error = Color(0xFFF28B82),
-    onError = Color(0xFF202124)
-)
-
-private val GoogleShapes = Shapes(
+private val CockpitShapes = Shapes(
     small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(28.dp)
 )
 
-/** Motyw aplikacji w stylu Map Google: jasny w dzień, ciemny w nocy (razem z mapą). */
+private val CockpitTypography = Typography().run {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = NumberFont, fontWeight = FontWeight.Bold),
+        displayMedium = displayMedium.copy(fontFamily = NumberFont, fontWeight = FontWeight.Bold),
+        displaySmall = displaySmall.copy(fontFamily = NumberFont, fontWeight = FontWeight.Bold),
+        headlineLarge = headlineLarge.copy(fontFamily = NumberFont, fontWeight = FontWeight.SemiBold),
+        headlineMedium = headlineMedium.copy(fontFamily = NumberFont, fontWeight = FontWeight.SemiBold),
+        headlineSmall = headlineSmall.copy(fontFamily = NumberFont, fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(fontFamily = TextFont, fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(fontFamily = TextFont, fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontFamily = TextFont),
+        bodyLarge = bodyLarge.copy(fontFamily = TextFont),
+        bodyMedium = bodyMedium.copy(fontFamily = TextFont),
+        bodySmall = bodySmall.copy(fontFamily = TextFont),
+        labelLarge = labelLarge.copy(fontFamily = TextFont, fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontFamily = TextFont),
+        labelSmall = labelSmall.copy(fontFamily = TextFont)
+    )
+}
+
+/** Motyw aplikacji MapZ Cockpit. */
 @Composable
 fun MotoTheme(content: @Composable () -> Unit) {
-    val dark = ThemeState.dark
+    val mapDark = ThemeState.dark
     val view = LocalView.current
     SideEffect {
-        // Ikony paska stanu: ciemne na jasnej mapie, jasne na ciemnej
+        // Ikony paska stanu: ciemne na jasnej mapie (dzień), jasne na ciemnej (noc)
         val window = (view.context as? Activity)?.window
         if (window != null) {
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !dark
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !dark
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !mapDark
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
         }
     }
     MaterialTheme(
-        colorScheme = if (dark) GoogleDark else GoogleLight,
-        shapes = GoogleShapes,
+        colorScheme = CockpitColors,
+        shapes = CockpitShapes,
+        typography = CockpitTypography,
         content = content
     )
 }

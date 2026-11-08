@@ -59,12 +59,13 @@ object FuelSearch {
         val start = fromM.coerceIn(0.0, engine.totalM)
         val end = (start + aheadM).coerceAtMost(engine.totalM)
         val length = (end - start).coerceAtLeast(1.0)
-        val count = (length / 2000.0).toInt().coerceIn(1, 59)
+        // Punkt co 3 km (najwyżej 34) i promień 650 m: lżejsze zapytanie, a stacje przy trasie nadal są znajdowane
+        val count = (length / 3000.0).toInt().coerceIn(1, 34)
         val samples = (0..count).map { k -> engine.pointAlong(start + length * k / count) }
         val coords = samples.joinToString(",") { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
-        val query = "[out:json][timeout:8];nw[\"amenity\"=\"fuel\"](around:700,$coords);out center tags 80;"
+        val query = "[out:json][timeout:20];nw[\"amenity\"=\"fuel\"](around:650,$coords);out center 80;"
 
-        val json = overpassFast(query)
+        val json = overpassFast(query, timeoutS = 20)
         val elements = json.optJSONArray("elements") ?: return emptyList()
         val list = mutableListOf<FuelStation>()
         for (i in 0 until elements.length()) {

@@ -404,10 +404,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             carNavColors = state.navigating
             val dark = java.time.LocalTime.now().hour !in 7..19
             style?.getLayer("car-route-line")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6")
+                PropertyFactory.lineColor(curvyColor())
             )
             style?.getLayer("car-route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#0B5C70" else "#1B0F9E")
+                PropertyFactory.lineColor(if (dark) "#05070A" else "#1C1F24")
             )
         }
         updateOverlay(state)
@@ -415,12 +415,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val m = map ?: return
 
         // Trasa: w podglądzie wybrana trasa + alternatywy, w czasie jazdy trasa nawigacji
-        val main = if (previewRoutes.isNotEmpty()) previewRoutes.getOrNull(previewSelected)?.points
-        else state.route?.points
-        val mainPoints = main ?: emptyList()
+        val mainRoute = if (previewRoutes.isNotEmpty()) previewRoutes.getOrNull(previewSelected) else state.route
+        val mainPoints = mainRoute?.points ?: emptyList()
         if (mainPoints !== drawnRoute) {
             drawnRoute = mainPoints
-            st.getSourceAs<GeoJsonSource>("car-route")?.setGeoJson(line(mainPoints))
+            st.getSourceAs<GeoJsonSource>("car-route")?.setGeoJson(curvySegments(mainRoute))
             val alts = previewRoutes.filterIndexed { i, _ -> i != previewSelected }
             st.getSourceAs<GeoJsonSource>("car-alt")?.setGeoJson(
                 FeatureCollection.fromFeatures(alts.filter { it.points.size >= 2 }.map {

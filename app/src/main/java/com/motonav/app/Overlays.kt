@@ -1,5 +1,7 @@
 package com.motonav.app
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -394,17 +396,51 @@ fun DirectionsTop(
                 modifier = Modifier.padding(top = 6.dp))
         }
         Spacer(Modifier.height(10.dp))
-        HScrollRow(spacing = 8.dp) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("kreta", "bardzo", "auto").forEach { prof ->
-                ChipButton(
-                    profileLabel(prof) + (times[prof]?.let { " · " + formatDuration(it) } ?: ""),
-                    selected = profile == prof, onClick = { onProfile(prof) }
-                )
+                val sel = profile == prof
+                Surface(
+                    onClick = { onProfile(prof) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (sel) Cockpit.Accent else Color.Transparent,
+                    border = if (sel) null else BorderStroke(1.dp, Cockpit.Line),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            profileLabel(prof).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp, maxLines = 1,
+                            color = if (sel) Cockpit.OnAccent else Cockpit.TextDim
+                        )
+                        Text(
+                            times[prof]?.let { formatDuration(it) } ?: "—",
+                            fontFamily = NumberFont, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                            color = if (sel) Cockpit.OnAccent else Cockpit.Text
+                        )
+                    }
+                }
             }
-            ChipButton(
-                if (avoidCount > 0) "Opcje ($avoidCount)" else "Opcje",
-                AppIcon.Settings, onClick = onOptions
-            )
+            Surface(
+                onClick = onOptions,
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.dp, Cockpit.Line),
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(AppIcon.Settings, contentDescription = "Opcje trasy", tint = Cockpit.Text, modifier = Modifier.size(22.dp))
+                    if (avoidCount > 0) {
+                        Box(
+                            modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp)
+                                .clip(CircleShape).background(Cockpit.Accent),
+                            contentAlignment = Alignment.Center
+                        ) { Text("$avoidCount", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Cockpit.OnAccent) }
+                    }
+                }
+            }
         }
     }
 }
@@ -429,7 +465,8 @@ fun DirectionsSheet(
     onSaveLoop: () -> Unit = {},
     collapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {},
-    extra: @Composable () -> Unit = {}
+    extra: @Composable () -> Unit = {},
+    onSaveRoute: (() -> Unit)? = null
 ) {
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     BottomPanel {
@@ -474,14 +511,9 @@ fun DirectionsSheet(
                 color = if (errorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
             )
             else -> {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(formatDuration(route.timeMs), style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text("(${formatKm(route.distanceM)})", style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                val notes = mutableListOf("Przyjazd ok. ${arrivalClock(route.timeMs)}", profileLabel(profile))
+                Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 50.sp,
+                    fontWeight = FontWeight.Bold, lineHeight = 52.sp, color = Cockpit.Text)
+                val notes = mutableListOf(formatKm(route.distanceM), "przyjazd ${arrivalClock(route.timeMs)}", profileLabel(profile))
                 val avoided = listOfNotNull(
                     if (avoid.highways) "autostrad" else null,
                     if (avoid.ferries) "promów" else null,
@@ -566,15 +598,25 @@ fun DirectionsSheet(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onStart,
-            enabled = route != null && !loading,
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.fillMaxWidth().height(56.dp)
-        ) {
-            Icon(AppIcon.Play, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Start", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onStart,
+                enabled = route != null && !loading,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.weight(2f).height(56.dp)
+            ) {
+                Icon(AppIcon.Play, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Start", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            if (onSaveRoute != null && route != null) {
+                OutlinedButton(
+                    onClick = onSaveRoute,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Cockpit.Line),
+                    modifier = Modifier.weight(1f).height(56.dp)
+                ) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.SemiBold) }
+            }
         }
     }
 }
@@ -749,7 +791,8 @@ fun NavigationOverlay(
     lanes: List<Lane>? = null,
     altSavingMin: Int? = null,
     onAcceptAlt: () -> Unit = {},
-    onDismissAlt: () -> Unit = {}
+    onDismissAlt: () -> Unit = {},
+    onPanelHeight: (Int) -> Unit = {}
 ) {
     GmNavigationOverlay(
         progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
@@ -760,7 +803,8 @@ fun NavigationOverlay(
         curveProfile = curveProfile, night = night,
         recording = recording, recordedM = recordedM, onRecord = onRecord,
         curveSeries = curveSeries, altitudeM = altitudeM,
-        lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
+        lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
+        onPanelHeight = onPanelHeight
     )
 }
 

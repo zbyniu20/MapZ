@@ -877,7 +877,8 @@ object NavSession {
             recKmh = ((rec / 5.0).toInt() * 5).coerceAtLeast(10),
             startKey = first.startAlongM,
             curveKeys = keys,
-            description = first.describe()
+            description = first.describe(),
+            shape = simplifyShape(eng.segment(first.startAlongM - 30.0, last.endAlongM + 30.0), 60)
         )
     }
 
@@ -996,14 +997,25 @@ object NavSession {
         fuelJob?.cancel()
         update { it.copy(fuelLoading = true, fuelError = null) }
         fuelJob = scope.launch {
+            val from = (_state.value.progress?.alongM ?: 0.0)
             try {
-                val from = (_state.value.progress?.alongM ?: 0.0)
-                val stations = withContext(Dispatchers.IO) { FuelSearch.alongRoute(r, fromM = from, aheadM = 100_000.0) }
+                // Najpierw 80 km przed Tobą; gdy serwery nie zdążą, druga próba na krótszym odcinku (30 km)
+                val stations = try {
+                    withContext(Dispatchers.IO) { FuelSearch.alongRoute(r, fromM = from, aheadM = 80_000.0) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    delay(800)
+                    withContext(Dispatchers.IO) { FuelSearch.alongRoute(r, fromM = from, aheadM = 30_000.0) }
+                }
                 update { it.copy(fuel = stations, fuelLoading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(fuelLoading = false, fuelError = e.message ?: "Nie udało się znaleźć stacji") }
+                update {
+                    it.copy(fuelLoading = false,
+                        fuelError = "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę.")
+                }
             }
         }
     }

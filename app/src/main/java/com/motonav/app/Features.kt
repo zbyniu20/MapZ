@@ -64,24 +64,29 @@ private val fastClient = Net.base.newBuilder()
     .callTimeout(10, TimeUnit.SECONDS)
     .build()
 
-private fun overpassOne(url: String, query: String): JSONObject {
+private fun overpassOne(url: String, query: String, client: OkHttpClient = fastClient): JSONObject {
     val request = Request.Builder()
         .url(url)
         .header("User-Agent", "MapZ/1.0 (prywatna aplikacja)")
         .post(FormBody.Builder().add("data", query).build())
         .build()
-    fastClient.newCall(request).execute().use { r ->
+    client.newCall(request).execute().use { r ->
         if (!r.isSuccessful) error("Baza map chwilowo niedostępna (kod ${r.code})")
         return JSONObject(r.body?.string() ?: "{}")
     }
 }
 
 /** Pytamy wszystkie serwery naraz i bierzemy pierwszą poprawną odpowiedź (najwyżej ok. 10 s). */
-internal fun overpassFast(query: String): JSONObject {
+internal fun overpassFast(query: String, timeoutS: Long = 10): JSONObject {
+    val client = if (timeoutS <= 10) fastClient else Net.base.newBuilder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(timeoutS, TimeUnit.SECONDS)
+        .callTimeout(timeoutS + 1, TimeUnit.SECONDS)
+        .build()
     val pool = Executors.newFixedThreadPool(OVERPASS_SERVERS.size)
     try {
-        val tasks = OVERPASS_SERVERS.map { url -> Callable { overpassOne(url, query) } }
-        return pool.invokeAny(tasks, 10, TimeUnit.SECONDS)
+        val tasks = OVERPASS_SERVERS.map { url -> Callable { overpassOne(url, query, client) } }
+        return pool.invokeAny(tasks, timeoutS + 2, TimeUnit.SECONDS)
     } finally {
         pool.shutdownNow()
     }

@@ -1,6 +1,10 @@
 package com.motonav.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -187,26 +191,45 @@ fun ElevationChart(profile: List<Pair<Double, Double>>, modifier: Modifier = Mod
     }
 }
 
-/** Dodatkowe informacje w panelu trasy. */
+/** Dodatkowe informacje w panelu trasy: krętość (segmenty), legenda kolorów i profil wysokości. */
 @Composable
 fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave: () -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (curv != null) {
-            Text(
-                "Krętość ${curvinessDots(curv.score)}  ·  ${curv.percent}% krętych odcinków",
-                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("KRĘTOŚĆ", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Cockpit.TextDim)
+                    Text("${curv.percent}% krętych odcinków", fontSize = 14.sp, color = Cockpit.Text)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    (1..5).forEach { i ->
+                        Box(
+                            modifier = Modifier.width(20.dp).height(9.dp).clip(RoundedCornerShape(5.dp))
+                                .background(if (i <= curv.score) Cockpit.Accent else Color(0xFF2A2F37))
+                        )
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Canvas(modifier = Modifier.fillMaxWidth().height(8.dp)) {
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            listOf(Color(0xFF4DA3FF), Cockpit.Accent, Cockpit.Danger)
+                        ),
+                        cornerRadius = CornerRadius(4.dp.toPx())
+                    )
+                }
+                Row {
+                    Text("prosto", fontSize = 12.sp, color = Cockpit.TextDim, modifier = Modifier.weight(1f))
+                    Text("kręto", fontSize = 12.sp, color = Cockpit.TextDim, modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.Center)
+                    Text("bardzo kręto", fontSize = 12.sp, color = Cockpit.TextDim, modifier = Modifier.weight(1f),
+                        textAlign = TextAlign.End)
+                }
+            }
         }
         if (elevation.size >= 2) {
-            Spacer(Modifier.height(6.dp))
             ElevationChart(elevation)
-        }
-        Spacer(Modifier.height(6.dp))
-        OutlinedButton(onClick = onSave, shape = RoundedCornerShape(50)) {
-            Icon(AppIcon.Star, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Zapisz w Moich trasach")
         }
     }
 }
@@ -415,34 +438,118 @@ fun RidesScreen(rides: List<Ride>, loading: Boolean, onOpen: (Ride) -> Unit, onB
 }
 
 @Composable
-fun RideDetailScreen(ride: Ride, onShowOnMap: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
+fun RideDetailScreen(
+    ride: Ride,
+    onShowOnMap: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
+    onBack: () -> Unit,
+    onShare: () -> Unit = {}
+) {
     val st = remember(ride.id) { ride.stats() }
-    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        FeatureTopBar("Przejazd", onBack)
-        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-            Text(dateText(ride.points.firstOrNull()?.t ?: 0L), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(12.dp))
-            StatRow("Dystans", formatKm(st.distanceM), "Czas jazdy", formatDuration(st.movingMs))
-            StatRow("Średnia", "${Math.round(st.avgKmh)} km/h", "Maksymalna", "${Math.round(st.maxKmh)} km/h")
-            StatRow("Podjazdy", "↗ ${Math.round(st.gainM)} m", "Zjazdy", "↘ ${Math.round(st.lossM)} m")
-            StatRow("Czas całkowity", formatDuration(st.totalMs), "Punkty śladu", "${ride.points.size}")
-            if (st.profile.size >= 2) {
-                Spacer(Modifier.height(12.dp))
-                Text("Wysokość", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val shape = remember(ride.id) { simplifyShape(ride.points.map { GeoPoint(it.lat, it.lon) }, 300) }
+    val cats = remember(ride.id) { rideCurviness(shape) }
+    Column(
+        modifier = Modifier.fillMaxSize().background(Cockpit.Ground).statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(AppIcon.Back, contentDescription = "Wstecz") }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("TELEMETRIA PRZEJAZDU", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp,
+                    color = Cockpit.Accent)
+                Text(dateText(ride.points.firstOrNull()?.t ?: 0L), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    color = Cockpit.Text)
+            }
+            TextButton(onClick = onDelete) { Text("Usuń", color = Cockpit.Danger) }
+        }
+
+        // Plan przejazdu jak plan toru, kolorowany krętością
+        Box(
+            modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
+                .background(Cockpit.Panel).clickable { onShowOnMap() }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = 56.dp.toPx()
+                var x = step
+                while (x < size.width) { drawLine(Color(0xFF1D2127), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx()); x += step }
+                var y = step
+                while (y < size.height) { drawLine(Color(0xFF1D2127), Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += step }
+                if (shape.size >= 2) {
+                    val k = Math.cos(Math.toRadians(shape.first().lat))
+                    val xs = shape.map { it.lon * k }
+                    val ys = shape.map { it.lat }
+                    val minX = xs.min(); val maxX = xs.max(); val minY = ys.min(); val maxY = ys.max()
+                    val span = maxOf(maxX - minX, maxY - minY).coerceAtLeast(1e-9)
+                    val pad = 28.dp.toPx()
+                    val sc = minOf(size.width - pad * 2, size.height - pad * 2) / span
+                    val offX = (size.width - ((maxX - minX) * sc).toFloat()) / 2f
+                    val offY = (size.height - ((maxY - minY) * sc).toFloat()) / 2f
+                    fun o(i: Int) = Offset(offX + ((xs[i] - minX) * sc).toFloat(), offY + ((maxY - ys[i]) * sc).toFloat())
+                    val glow = Path()
+                    shape.indices.forEach { i -> val p = o(i); if (i == 0) glow.moveTo(p.x, p.y) else glow.lineTo(p.x, p.y) }
+                    drawPath(glow, Cockpit.Accent.copy(alpha = 0.14f), style = Stroke(width = 16.dp.toPx(), cap = StrokeCap.Round))
+                    for (i in 0 until shape.size - 1) {
+                        val col = when (cats.getOrElse(i) { 0 }) {
+                            2 -> Cockpit.Danger
+                            1 -> Cockpit.Accent
+                            else -> Color(0xFF4DA3FF)
+                        }
+                        drawLine(col, o(i), o(i + 1), 5.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                    drawCircle(Color.White, radius = 6.dp.toPx(), center = o(0))
+                }
+            }
+            Text("START / META", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+                color = Cockpit.TextDim, modifier = Modifier.align(Alignment.TopStart).padding(14.dp))
+            Text("Pokaż na mapie ›", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Accent,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp))
+        }
+
+        // Kafelki z liczbami
+        val tiles = listOf(
+            Triple("DYSTANS", formatDistanceShort(st.distanceM).substringBeforeLast(' '), formatDistanceShort(st.distanceM).substringAfterLast(' ')),
+            Triple("CZAS JAZDY", formatDuration(st.movingMs), ""),
+            Triple("ŚREDNIA", "${Math.round(st.avgKmh)}", "km/h"),
+            Triple("MAKS.", "${Math.round(st.maxKmh)}", "km/h"),
+            Triple("PODJAZDY", "${Math.round(st.gainM)}", "m"),
+            Triple("ZAKRĘTY", "${rideCurveCount(cats)}", "")
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tiles.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { (label, value, unit) ->
+                        Column(
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel)
+                                .padding(12.dp)
+                        ) {
+                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
+                            Text(value, fontFamily = NumberFont, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                                color = if (label == "MAKS.") Cockpit.Accent else Cockpit.Text, maxLines = 1)
+                            if (unit.isNotBlank()) Text(unit, fontSize = 12.sp, color = Cockpit.TextDim)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (st.profile.size >= 2) {
+            Column(
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel).padding(12.dp)
+            ) {
+                Text("WYSOKOŚĆ", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
                 ElevationChart(st.profile)
             }
-            Spacer(Modifier.height(16.dp))
-            Button(onClick = onShowOnMap, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth()) {
-                Text("Pokaż na mapie")
+        }
+
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.navigationBarsPadding()) {
+            Button(onClick = onShare, shape = RoundedCornerShape(50), modifier = Modifier.weight(2f).height(54.dp)) {
+                Text("Udostępnij jako obraz", fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onExport, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) {
-                    Text("Eksport GPX")
-                }
-                OutlinedButton(onClick = onDelete, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f)) {
-                    Text("Usuń", color = MaterialTheme.colorScheme.error)
-                }
+            OutlinedButton(onClick = onExport, shape = RoundedCornerShape(50), modifier = Modifier.weight(1f).height(54.dp)) {
+                Text("GPX", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
             }
         }
     }
