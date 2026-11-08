@@ -131,12 +131,16 @@ fun ChipButton(
 }
 
 /** Dolny panel z zaokrąglonymi rogami. */
+/** Przezroczystość paneli nad mapą: mapa prześwituje, a tekst jest nadal czytelny. */
+const val GLASS_ALPHA = 0.78f
+
 @Composable
 fun BottomPanel(content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 16.dp,
+        color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true)
     ) {
         Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) {
@@ -316,8 +320,9 @@ fun DirectionsTop(
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 8.dp,
+            color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(modifier = Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -343,15 +348,17 @@ fun DirectionsTop(
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (movingIndex == i) MaterialTheme.colorScheme.primaryContainer
-                                else MaterialTheme.colorScheme.surfaceVariant,
+                                else Color(0xFF3A3F47).copy(alpha = 0.92f),
+                                border = BorderStroke(1.dp, if (movingIndex == i) Cockpit.Accent else Color.White.copy(alpha = 0.16f)),
                                 modifier = Modifier.weight(1f).padding(vertical = 3.dp),
                                 onClick = { onStartMove(i) }
                             ) {
                                 Text(
                                     w.label,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Cockpit.Text
                                 )
                             }
                             if (waypoints.size > 2) {
@@ -402,8 +409,9 @@ fun DirectionsTop(
                 Surface(
                     onClick = { onProfile(prof) },
                     shape = RoundedCornerShape(14.dp),
-                    color = if (sel) Cockpit.Accent else Color.Transparent,
-                    border = if (sel) null else BorderStroke(1.dp, Cockpit.Line),
+                    color = if (sel) Cockpit.Accent else Cockpit.Panel.copy(alpha = 0.95f),
+                    border = if (sel) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                    shadowElevation = 4.dp,
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(
@@ -426,8 +434,9 @@ fun DirectionsTop(
             Surface(
                 onClick = onOptions,
                 shape = RoundedCornerShape(14.dp),
-                color = Color.Transparent,
-                border = BorderStroke(1.dp, Cockpit.Line),
+                color = Cockpit.Panel.copy(alpha = 0.95f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                shadowElevation = 4.dp,
                 modifier = Modifier.size(52.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -483,10 +492,10 @@ fun DirectionsSheet(
             // Zwinięty panel: tylko czas, dystans i Start, żeby było widać trasę na mapie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(formatDuration(route.timeMs), style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.secondary)
-                    Text(formatKm(route.distanceM), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 40.sp,
+                        lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent)
+                    Text("${formatKm(route.distanceM)} · przyjazd ${arrivalClock(route.timeMs)}",
+                        fontFamily = NumberFont, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 }
                 if (loopActive) {
                     OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50)) { Text("Inna") }
@@ -520,8 +529,8 @@ fun DirectionsSheet(
                     if (avoid.unpaved) "szutrów" else null
                 )
                 if (avoided.isNotEmpty()) notes.add("bez " + avoided.joinToString(", "))
-                Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(notes.joinToString(" · "), fontFamily = NumberFont, fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 if (trafficNote != null) {
                     Text(trafficNote, style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
@@ -792,8 +801,23 @@ fun NavigationOverlay(
     altSavingMin: Int? = null,
     onAcceptAlt: () -> Unit = {},
     onDismissAlt: () -> Unit = {},
-    onPanelHeight: (Int) -> Unit = {}
+    onPanelHeight: (Int) -> Unit = {},
+    classic: Boolean = false
 ) {
+    if (classic) {
+        ClassicNavigationOverlay(
+            progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
+            errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
+            hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
+            onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
+            onStop = onStop, delayNote = delayNote, rideMode = rideMode,
+            curveProfile = curveProfile, night = night,
+            recording = recording, recordedM = recordedM, onRecord = onRecord,
+            curveSeries = curveSeries, altitudeM = altitudeM,
+            lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
+        )
+        return
+    }
     GmNavigationOverlay(
         progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
         errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,

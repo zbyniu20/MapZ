@@ -507,7 +507,7 @@ private fun CockpitTurnCard(
 }
 
 @Composable
-private fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = c.button, shadowElevation = 6.dp,
         modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) { content() }
@@ -515,7 +515,7 @@ private fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content:
 }
 
 @Composable
-private fun GmOutlinedCircle(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun GmOutlinedCircle(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
     Surface(onClick = onClick, shape = CircleShape, color = c.sheet, border = BorderStroke(1.5.dp, c.outline),
         modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) { content() }

@@ -24,14 +24,14 @@ import androidx.core.view.WindowCompat
 // grafit + jeden akcent (bursztyn), cyfry w wąskiej czcionce jak na zegarach
 // =====================================================================
 
-/** Kolor akcentu (limonka #C6FF3D). Nazwa zostaje dla zgodności ze starszym kodem. */
-val MotoOrange = Color(0xFFC6FF3D)
-const val MOTO_ORANGE_HEX = "#C6FF3D"
+/** Kolor akcentu (limonka #A8DD24). Nazwa zostaje dla zgodności ze starszym kodem. */
+val MotoOrange = Color(0xFFA8DD24)
+const val MOTO_ORANGE_HEX = "#A8DD24"
 
 /** Paleta Cockpit używana w całej aplikacji. */
 object Cockpit {
-    val Accent = Color(0xFFC6FF3D)
-    val AccentSoft = Color(0xFFDBFF85)
+    val Accent = Color(0xFFA8DD24)
+    val AccentSoft = Color(0xFFC3EC6B)
     val OnAccent = Color(0xFF141A06)
     val Ground = Color(0xFF0E1115)       // tło
     val Panel = Color(0xFF15181D)        // karty i panele

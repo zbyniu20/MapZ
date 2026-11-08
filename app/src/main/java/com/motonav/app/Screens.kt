@@ -1,5 +1,6 @@
 package com.motonav.app
 
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.clickable
@@ -801,6 +802,26 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 TextButton(onClick = { onTestVoice(settings.voiceName) }) { Text("Testuj") }
+            }
+
+            SectionTitle("Wygląd nawigacji")
+            listOf(
+                Triple("cockpit", "Nowoczesny (MapZ Cockpit)", "Grafit i limonka, licznik z prędkościomierzem, trasa kolorowana krętością"),
+                Triple("classic", "Klasyczny (jak Mapy Google)", "Turkusowa karta skrętu, niebieska trasa, jasne panele")
+            ).forEach { (key, label, desc) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onSettingsChange(settings.copy(navStyle = key)) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.navStyle == key, onClick = { onSettingsChange(settings.copy(navStyle = key)) })
+                    Spacer(Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
 
             SectionTitle("Przejazd")

@@ -28,7 +28,7 @@ import kotlin.math.max
 // =====================================================================
 
 const val CURVY_COOL = "#4DA3FF"    // prosto
-const val CURVY_MID = "#C6FF3D"     // kręto (akcent)
+const val CURVY_MID = "#A8DD24"     // kręto (akcent)
 const val CURVY_HOT = "#FF4D3D"     // bardzo kręto
 
 /** Kolor linii trasy zależny od krętości odcinka (właściwość „c”: 0 prosto, 1 kręto, 2 bardzo kręto). */

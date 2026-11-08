@@ -263,7 +263,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val styleName = if (hour in 7..19) "liberty" else "dark"
             m.setStyle(Style.Builder().fromUri("https://tiles.openfreemap.org/styles/$styleName")) { st ->
-                MapStyleTweaks.apply(st, styleName)
+                MapStyleTweaks.apply(st, styleName, AppStorage(carContext).loadSettings().navStyle == "classic")
                 addLayers(st)
                 val set = AppStorage(carContext).loadSettings()
                 TrafficLayer.sync(st, set.tomtomKey, set.showTraffic, "car-alt-line")
@@ -361,7 +361,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             )
         )
         st.addSource(GeoJsonSource("car-me"))
-        st.addImage("car-puck", ManeuverIcons.navChevron(112))
+        st.addImage("car-puck", ManeuverIcons.navChevron(112, AppStorage(carContext).loadSettings().navStyle == "classic"))
         st.addLayer(
             SymbolLayer("car-me-arrow", "car-me").withProperties(
                 PropertyFactory.iconImage("car-puck"),
@@ -403,11 +403,13 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         if (state.navigating != carNavColors) {
             carNavColors = state.navigating
             val dark = java.time.LocalTime.now().hour !in 7..19
+            val classic = AppStorage(carContext).loadSettings().navStyle == "classic"
             style?.getLayer("car-route-line")?.setProperties(
-                PropertyFactory.lineColor(curvyColor())
+                if (classic) PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6")
+                else PropertyFactory.lineColor(curvyColor())
             )
             style?.getLayer("car-route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#05070A" else "#1C1F24")
+                PropertyFactory.lineColor(if (classic) (if (dark) "#0B5C70" else "#1B0F9E") else (if (dark) "#05070A" else "#1C1F24"))
             )
         }
         updateOverlay(state)

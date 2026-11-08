@@ -53,6 +53,25 @@ object MapStyleTweaks {
         label = "#A9AFB8", halo = "#0E1115", waterLabel = "#5F7C99"
     )
 
+    // Klasyczny wygląd (jak Mapy Google)
+    private val DAY_GM = Palette(
+        background = "#F2F3F5",
+        water = "#9CD5F5", waterway = "#8ACAF0",
+        landcover = "#CDEBC8", building = "#E4E6EA",
+        major = "#9AA5BA", mid = "#AEB8C9", minor = "#C2C9D6",
+        casing = "#8C97AB",
+        label = "#3C4043", halo = "#FFFFFF", waterLabel = "#1967D2"
+    )
+
+    private val NIGHT_GM = Palette(
+        background = "#243A5C",
+        water = "#123067", waterway = "#173874",
+        landcover = "#16566A", building = "#33497A",
+        major = "#9DA9E0", mid = "#8793CC", minor = "#717EB8",
+        casing = "#344573",
+        label = "#F1F3F6", halo = "#243A5C", waterLabel = "#9EC3FA"
+    )
+
     private var lastStyle: Style? = null
     private var buildingsOn = false
 
@@ -70,8 +89,8 @@ object MapStyleTweaks {
         } catch (e: Exception) { }
     }
 
-    fun apply(style: Style, styleName: String) {
-        val p = if (styleName == "dark") NIGHT else DAY
+    fun apply(style: Style, styleName: String, classic: Boolean = false) {
+        val p = if (classic) { if (styleName == "dark") NIGHT_GM else DAY_GM } else { if (styleName == "dark") NIGHT else DAY }
         // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
         lastStyle = style
         buildingsOn = false
