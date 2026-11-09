@@ -26,6 +26,15 @@ android {
                 enable = false
             }
         }
+        // „Szybka” wersja do jazdy: to ta sama wersja testowa (podpisana kluczem debug, bez R8),
+        // tylko bez trybu debugowania. Telefon kompiluje ją w pełni, więc mapa i animacje są płynniejsze.
+        // Instaluje się na miejsce zwykłej wersji (te same dane i ustawienia).
+        create("fast") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

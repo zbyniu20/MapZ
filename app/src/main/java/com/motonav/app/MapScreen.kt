@@ -148,9 +148,10 @@ fun MapScreen(mapView: MapView) {
     var settings by remember { mutableStateOf(storage.loadSettings()) }
     var home by remember { mutableStateOf(storage.loadHome()) }
     var work by remember { mutableStateOf(storage.loadWork()) }
-    val favorites = remember { mutableStateListOf<Place>().apply { addAll(storage.loadFavorites()) } }
-    val recentPlaces = remember { mutableStateListOf<Place>().apply { addAll(storage.loadRecentPlaces()) } }
-    val recentRoutes = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadRecentRoutes()) } }
+    // Zapisane listy wczytywane w tle (niżej), żeby nie opóźniać pierwszego obrazu mapy
+    val favorites = remember { mutableStateListOf<Place>() }
+    val recentPlaces = remember { mutableStateListOf<Place>() }
+    val recentRoutes = remember { mutableStateListOf<SavedRoute>() }
 
     // --- Ekrany, menu, okna ---
     var screen by remember { mutableStateOf(Screen.MAP) }
@@ -187,7 +188,7 @@ fun MapScreen(mapView: MapView) {
     var poiLoading by remember { mutableStateOf(false) }
     var poiError by remember { mutableStateOf<String?>(null) }
     // Moje trasy, przejazdy, profil wysokości
-    val library = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadLibrary()) } }
+    val library = remember { mutableStateListOf<SavedRoute>() }
     var showSaveRoute by remember { mutableStateOf(false) }
     var routeElevation by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
     var rides by remember { mutableStateOf<List<Ride>>(emptyList()) }
@@ -200,7 +201,7 @@ fun MapScreen(mapView: MapView) {
     var navPanelPx by remember { mutableStateOf(0) }                         // wysokość licznika w nawigacji
     var bottomPanelPx by remember { mutableStateOf(0) }                      // wysokość dolnego panelu
     var pendingFuel by remember { mutableStateOf<Pair<String, GeoPoint>?>(null) }  // stacja wybrana na mapie w nawigacji
-    val loops = remember { mutableStateListOf<SavedRoute>().apply { addAll(storage.loadLoops()) } }
+    val loops = remember { mutableStateListOf<SavedRoute>() }
     var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
     var planIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
     var roundTripLoading by remember { mutableStateOf(false) }
@@ -245,11 +246,24 @@ fun MapScreen(mapView: MapView) {
         onDispose { view.keepScreenOn = false }
     }
 
-    // Po starcie/końcu nawigacji (także z samochodu) odświeżamy historię tras
+    // Wczytanie zapisanych list w tle (JSON z pamięci telefonu) — raz, przy starcie ekranu
+    LaunchedEffect(Unit) {
+        val fav = withContext(Dispatchers.IO) { storage.loadFavorites() }
+        val places = withContext(Dispatchers.IO) { storage.loadRecentPlaces() }
+        val lib = withContext(Dispatchers.IO) { storage.loadLibrary() }
+        val lps = withContext(Dispatchers.IO) { storage.loadLoops() }
+        favorites.clear(); favorites.addAll(fav)
+        recentPlaces.clear(); recentPlaces.addAll(places)
+        library.clear(); library.addAll(lib)
+        loops.clear(); loops.addAll(lps)
+    }
+
+    // Po starcie/końcu nawigacji (także z samochodu) odświeżamy historię tras (wczytywaną w tle)
     LaunchedEffect(nav.navigating) {
-        recentRoutes.clear()
-        recentRoutes.addAll(storage.loadRecentRoutes())
         if (nav.navigating) following = true
+        val list = withContext(Dispatchers.IO) { storage.loadRecentRoutes() }
+        recentRoutes.clear()
+        recentRoutes.addAll(list)
     }
 
     // Zegar do automatycznego stylu mapy (dzień / noc)
@@ -589,11 +603,14 @@ fun MapScreen(mapView: MapView) {
 
     /** Pętla: wycieczka z powrotem do startu o wybranej długości. */
     /** Porównanie wariantów tras: liczba zakrętów i udział krętych odcinków. */
-    val comparisonText = remember(routes) {
-        if (routes.size < 2) null
-        else routes.entries.joinToString("   ") { (prof, r) -> "${profileLabel(prof)} ${curvinessDots(curvinessOf(r).score)}" }
+    // Liczone w tle i zapamiętywane dla każdej trasy (nie blokują ekranu przy przełączaniu wariantów)
+    val comparisonText = rememberInBackground(routes) { rs ->
+        if (rs.size < 2) null
+        else rs.entries.joinToString("   ") { (prof, r) ->
+            "${profileLabel(prof)} ${curvinessDots(RouteCalcCache.get("curv", r) { curvinessOf(r) }.score)}"
+        }
     }
-    val routeCurv = remember(route) { route?.let { curvinessOf(it) } }
+    val routeCurv = rememberInBackground(route) { r -> r?.let { RouteCalcCache.get("curv", it) { curvinessOf(it) } } }
 
     /** Najbliższe miejsca z kategorii (wokół mnie albo środka mapy). */
     fun searchCategory(cat: PoiCategory) {
@@ -882,7 +899,7 @@ fun MapScreen(mapView: MapView) {
             }
             nav.navigating -> {
                 // Pionowo w nawigacji: przy prawej krawędzi, tuż nad kolumną przycisków (jest na środku wysokości)
-                val columnDp = if (classicNavNow) 3 * 62 + 2 * 14 else 3 * 60 + 2 * 12
+                val columnDp = if (classicNavNow) 3 * 62 + 2 * 14 else 4 * 54 + 3 * 10
                 val y = mapView.height / 2 - px(columnDp / 2 + 14 + compassDp)
                 y.coerceAtLeast(statusTopPx + px(8)) to px(16)
             }
@@ -922,11 +939,20 @@ fun MapScreen(mapView: MapView) {
 
     // Profil wysokości wybranej trasy
     LaunchedEffect(route) {
+        val r = route
+        if (r == null) {
+            routeElevation = emptyList()
+            return@LaunchedEffect
+        }
+        // Już pobrany dla tej trasy (np. powrót do poprzedniego wariantu): od razu, bez sieci
+        RouteCalcCache.peek<List<Pair<Double, Double>>>("elev", r)?.let {
+            routeElevation = it
+            return@LaunchedEffect
+        }
         routeElevation = emptyList()
-        val r = route ?: return@LaunchedEffect
         delay(300)
         routeElevation = try {
-            withContext(Dispatchers.IO) { ElevationService.profile(r) }
+            RouteCalcCache.getAsync("elev", r) { withContext(Dispatchers.IO) { ElevationService.profile(r) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1105,7 +1131,7 @@ fun MapScreen(mapView: MapView) {
             lastDrawnRoute[0] = null
             return@LaunchedEffect
         }
-        val stops = withContext(Dispatchers.Default) { RouteGradient.stops(r) }
+        val stops = withContext(Dispatchers.Default) { RouteCalcCache.get("gradient", r) { RouteGradient.stops(r) } }
         val dark = effectiveStyle == "dark"
         // Animacja tylko przy nowej trasie w planowaniu (nie w czasie jazdy i nie przy rysowaniu własnej trasy)
         val animate = r !== lastDrawnRoute[0] && !nav.navigating && !drawMode
@@ -1168,9 +1194,13 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(route) {
         val r = route ?: return@LaunchedEffect
         if (nav.navigating) return@LaunchedEffect
+        RouteCalcCache.peek<List<WeatherPoint>>("weather", r)?.let {
+            weather = it
+            return@LaunchedEffect
+        }
         delay(400)
         weather = try {
-            withContext(Dispatchers.IO) { WeatherService.alongRoute(r) }
+            RouteCalcCache.getAsync("weather", r) { withContext(Dispatchers.IO) { WeatherService.alongRoute(r) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1269,10 +1299,11 @@ fun MapScreen(mapView: MapView) {
         SmoothFollower frame@{ f ->
             if (!gate.changed(f)) return@frame
             mapStyle?.let { st ->
+                // Pozycja i kierunek w jednej aktualizacji (kierunek jako właściwość „b” punktu,
+                // warstwa obraca strzałkę sama) — o połowę mniej pracy mapy w każdej klatce
                 st.getSourceAs<GeoJsonSource>(ME_SOURCE)?.setGeoJson(
-                    FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)))
+                    Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also { it.addNumberProperty("b", f.bearing) }
                 )
-                st.getLayer(ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconRotate(f.bearing.toFloat()))
                 MapStyleTweaks.setBuildings(st, f.tilt > 1.0)
             }
             val m = map
