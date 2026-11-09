@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Ikona aplikacji MapZ (adaptacyjna: telefon sam dobiera kształt koła / kwadratu) -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background"/>
-    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>
+    <background android:drawable="@drawable/mapz_icon_background" />
+    <foreground android:drawable="@drawable/mapz_icon_foreground" />
+    <monochrome android:drawable="@drawable/mapz_icon_monochrome" />
 </adaptive-icon>

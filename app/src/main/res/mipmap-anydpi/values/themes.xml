@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Kolor tła przy starcie aplikacji (zamiast białego błysku) -->
+    <color name="mapz_splash_bg">#0E1115</color>
+
+    <style name="Theme.MotoNav" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/mapz_splash_bg</item>
+    </style>
+</resources>

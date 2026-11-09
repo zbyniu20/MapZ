@@ -132,14 +132,19 @@ fun ChipButton(
 
 /** Dolny panel z zaokrąglonymi rogami. */
 /** Przezroczystość paneli nad mapą: mapa prześwituje, a tekst jest nadal czytelny. */
-const val GLASS_ALPHA = 0.78f
+// Panele prawie nieprzezroczyste: mapa nie prześwituje spod tekstu (wcześniej 0.78 — napisy były słabo widoczne)
+const val GLASS_ALPHA = 0.97f
+
+/** Jasny szary do drugorzędnych napisów na grafitowych panelach (dobrze czytelny, ale słabszy niż biały). */
+val PanelSubText = Color(0xFFD0D5DC)
 
 @Composable
 fun BottomPanel(content: @Composable () -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        contentColor = Cockpit.Text,   // domyślny kolor napisów: jasny, czytelny na grafitowym tle
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true)
     ) {
@@ -225,12 +230,8 @@ fun BrowseTop(
             ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
             ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx)
         }
-        Spacer(Modifier.height(8.dp))
-        CategoryChips(activeCategory, onCategory)
-        if (activeCategory == null && recent.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            RecentTiles(recent, onRecentPlace)
-        }
+        // Rząd kategorii (Stacje, Restauracje…) i kafelki ostatnich wyszukiwań zostały usunięte
+        // z ekranu mapy. Funkcje CategoryChips i RecentTiles zostają w projekcie, żeby łatwo je przywrócić.
     }
 }
 
@@ -482,8 +483,8 @@ fun DirectionsSheet(
         if (route != null) {
             Text(
                 if (collapsed) "▴ Pokaż szczegóły" else "▾ Zwiń panel",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = Cockpit.Accent,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clickable { onToggleCollapse() }.padding(bottom = 6.dp)
             )
@@ -498,7 +499,10 @@ fun DirectionsSheet(
                         fontFamily = NumberFont, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 }
                 if (loopActive) {
-                    OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50)) { Text("Inna") }
+                    OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                        Text("Inna", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
+                    }
                     Spacer(Modifier.width(8.dp))
                 }
                 Button(onClick = onStart, shape = RoundedCornerShape(50)) {
@@ -513,11 +517,11 @@ fun DirectionsSheet(
             loading && route == null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Wyznaczam trasy…", style = MaterialTheme.typography.titleMedium)
+                Text("Wyznaczam trasy…", style = MaterialTheme.typography.titleMedium, color = Cockpit.Text)
             }
             route == null -> Text(
                 errorText ?: "Dodaj cel, aby wyznaczyć trasę.",
-                color = if (errorText != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                color = if (errorText != null) Color(0xFFFF8A7F) else Cockpit.Text, fontSize = 16.sp
             )
             else -> {
                 Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 50.sp,
@@ -536,11 +540,11 @@ fun DirectionsSheet(
                         color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
                 }
                 if (simulate) {
-                    Text("Tryb testowy: symulacja jazdy", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary)
+                    Text("Tryb testowy: symulacja jazdy", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = Cockpit.Accent)
                 }
                 if (errorText != null) {
-                    Text(errorText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    Text(errorText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A7F))
                 }
             }
         }
@@ -549,20 +553,19 @@ fun DirectionsSheet(
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+                color = Color(0xFF2A2F37),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         weather.forEach { w ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(w.label, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(w.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PanelSubText)
                                 Text("${WeatherService.icon(w.rainChance)} ${w.temperatureC}°",
-                                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
                                 Text("deszcz ${w.rainChance}% · ${w.windKmh} km/h",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PanelSubText)
                             }
                         }
                     }
@@ -570,7 +573,7 @@ fun DirectionsSheet(
                     if (maxRain >= 50) {
                         Spacer(Modifier.height(4.dp))
                         Text("Uwaga: na trasie możliwy deszcz ($maxRain%) — weź przeciwdeszczówkę",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFB74D))
                     }
                 }
             }
@@ -580,30 +583,38 @@ fun DirectionsSheet(
         if (route != null && !landscapeNow) {
             Spacer(Modifier.height(10.dp))
             HScrollRow(spacing = 8.dp) {
-                OutlinedButton(onClick = onFuel, shape = RoundedCornerShape(50)) {
+                OutlinedButton(onClick = onFuel, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
                     if (fuelLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("⛽ Stacje na trasie")
+                    Text("⛽ Stacje na trasie", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50)) {
-                    Text("Eksport GPX")
+                OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
         if (comparison != null && route != null) {
             Spacer(Modifier.height(8.dp))
-            Text("Krętość wariantów: $comparison", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Krętość wariantów: $comparison", fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                color = PanelSubText)
         }
         if (route != null) extra()
         if (loopActive) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50)) { Text("🔄 Inna pętla") }
-                OutlinedButton(onClick = onSaveLoop, shape = RoundedCornerShape(50)) { Text("⭐ Zapisz pętlę") }
+                OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    Text("🔄 Inna pętla", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = onSaveLoop, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    Text("⭐ Zapisz pętlę", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -622,9 +633,9 @@ fun DirectionsSheet(
                 OutlinedButton(
                     onClick = onSaveRoute,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, Cockpit.Line),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
                     modifier = Modifier.weight(1f).height(56.dp)
-                ) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             }
         }
     }

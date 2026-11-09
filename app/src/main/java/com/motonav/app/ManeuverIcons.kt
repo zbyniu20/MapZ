@@ -171,13 +171,13 @@ object ManeuverIcons {
     fun streetLabel(text: String, night: Boolean, density: Float, classic: Boolean = false): Bitmap {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (classic) { if (night) android.graphics.Color.rgb(16, 32, 48) else android.graphics.Color.WHITE } else { if (night) android.graphics.Color.rgb(20, 26, 6) else android.graphics.Color.WHITE }
-            textSize = 17f * density
+            textSize = 24f * density   // czytelne z ok. 1 m (wcześniej 17)
             typeface = android.graphics.Typeface.DEFAULT_BOLD
         }
-        val padH = 12f * density
-        val padV = 7f * density
-        val tail = 10f * density
-        val r = 10f * density
+        val padH = 15f * density
+        val padV = 9f * density
+        val tail = 13f * density
+        val r = 13f * density
         val fm = textPaint.fontMetrics
         val w = (textPaint.measureText(text) + 2 * padH).toInt() + 4
         val h = ((fm.descent - fm.ascent) + 2 * padV + tail).toInt() + 4
@@ -188,15 +188,15 @@ object ManeuverIcons {
         }
         val rect = RectF(2f, 2f, w - 2f, h - tail - 2f)
         val tailPath = Path().apply {
-            moveTo(8f * density, rect.bottom - 1f)
+            moveTo(10f * density, rect.bottom - 1f)
             lineTo(3f, h - 2f)
-            lineTo(22f * density, rect.bottom - 1f)
+            lineTo(28f * density, rect.bottom - 1f)
             close()
         }
         c.drawRoundRect(rect, r, r, bg)
         c.drawPath(tailPath, bg)
         c.drawRoundRect(rect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2f * density
+            color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.5f * density
         })
         c.drawText(text, 2f + padH, 2f + padV - fm.ascent, textPaint)
         return bmp

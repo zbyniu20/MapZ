@@ -28,6 +28,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -97,6 +102,10 @@ fun ClassicNavigationOverlay(
     val then = progress?.thenInstruction
     val limit = progress?.speedLimitKmh
 
+    // Wysokość dolnego panelu: prędkość i limit stoją zawsze tuż nad nim (pionowo)
+    var sheetPx by remember { mutableStateOf(0) }
+    val density = LocalDensity.current
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize().enterMotion()) {
         val land = maxWidth > maxHeight
         val sideW = maxWidth * 0.46f
@@ -122,8 +131,8 @@ fun ClassicNavigationOverlay(
                 Surface(shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 6.dp) {
                     Text(
                         "Jedziesz zdecydowanie za szybko",
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
                     )
                 }
             }
@@ -143,17 +152,18 @@ fun ClassicNavigationOverlay(
                 }
                 Surface(shape = RoundedCornerShape(50), color = c.sheet, shadowElevation = 6.dp) {
                     Row(
-                        modifier = Modifier.padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                        modifier = Modifier.padding(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(30.dp).clip(CircleShape).background(accent),
+                            modifier = Modifier.size(if (land) 32.dp else 36.dp).clip(CircleShape).background(accent),
                             contentAlignment = Alignment.Center
-                        ) { Text(icon, fontSize = 15.sp) }
+                        ) { Text(icon, fontSize = if (land) 16.sp else 18.sp) }
                         Spacer(Modifier.width(10.dp))
                         Text(
                             hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
-                            color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp
+                            color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = if (land) 16.sp else 19.sp,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -175,31 +185,32 @@ fun ClassicNavigationOverlay(
             verticalArrangement = Arrangement.spacedBy(if (land) 10.dp else 14.dp),
             horizontalAlignment = Alignment.End
         ) {
-            val s = if (land) 48 else 56
-            RecordButton(recording, recordedM, onRecord, c.button)
+            val s = if (land) 54 else 62
+            RecordButton(recording, recordedM, onRecord, c.button, size = s)
             GmRoundButton(c, s, onMute) {
                 Icon(if (muted) AppIcon.VolumeOff else AppIcon.Volume, contentDescription = "Głos",
-                    tint = c.buttonIcon, modifier = Modifier.size(26.dp))
+                    tint = c.buttonIcon, modifier = Modifier.size(30.dp))
             }
             GmRoundButton(c, s, onFuel) {
                 Icon(AppIcon.Fuel, contentDescription = "Stacje paliw",
-                    tint = c.buttonIcon, modifier = Modifier.size(26.dp))
+                    tint = c.buttonIcon, modifier = Modifier.size(30.dp))
             }
         }
 
         // ---------- Prędkość i ograniczenie ----------
         val speedContent: @Composable () -> Unit = {
             if (altitudeM != null) {
-                AltitudeChip(altitudeM, c.speedBg, c.speedText, c.outline)
+                AltitudeChip(altitudeM, c.speedBg, c.speedText, c.outline, fontSizeSp = if (land) 15 else 17)
             }
             if (limit != null) {
                 Surface(
                     shape = CircleShape, color = Color.White,
-                    border = BorderStroke(5.dp, Color(0xFFD93025)), shadowElevation = 4.dp,
-                    modifier = Modifier.size(if (land) 54.dp else 60.dp)
+                    border = BorderStroke(if (land) 6.dp else 7.dp, Color(0xFFD93025)), shadowElevation = 4.dp,
+                    modifier = Modifier.size(if (land) 66.dp else 78.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("$limit", color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                        Text("$limit", color = Color.Black, fontSize = if (land) 26.sp else 32.sp,
+                            fontWeight = FontWeight.Black, lineHeight = if (land) 26.sp else 32.sp)
                     }
                 }
             }
@@ -208,16 +219,18 @@ fun ClassicNavigationOverlay(
                 Surface(
                     shape = CircleShape, color = c.speedBg,
                     border = BorderStroke(1.dp, c.outline), shadowElevation = 4.dp,
-                    modifier = Modifier.size(if (land) 58.dp else 66.dp)
+                    modifier = Modifier.size(if (land) 72.dp else 86.dp)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("$speedKmh", fontSize = 24.sp, fontWeight = FontWeight.Bold,
+                        Text("$speedKmh", fontFamily = NumberFont, fontSize = if (land) 32.sp else 40.sp,
+                            fontWeight = FontWeight.Bold, lineHeight = if (land) 32.sp else 40.sp,
                             color = if (tooFast) Color(0xFFD93025) else c.speedText)
-                        Text("km/h", fontSize = 11.sp, color = if (tooFast) Color(0xFFD93025) else c.speedText)
+                        Text("km/h", fontSize = if (land) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (tooFast) Color(0xFFD93025) else c.speedText)
                     }
                 }
             }
@@ -229,8 +242,11 @@ fun ClassicNavigationOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) { speedContent() }
         } else {
+            // Pionowo: nad dolnym panelem (jego wysokość jest mierzona, więc nic na siebie nie wchodzi)
+            val sheetDp = with(density) { sheetPx.toDp() }
             Column(
-                modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 12.dp, bottom = 136.dp),
+                modifier = Modifier.align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = if (sheetPx > 0) sheetDp + 14.dp else 190.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) { speedContent() }
@@ -254,13 +270,13 @@ fun ClassicNavigationOverlay(
             if (!following) {
                 Surface(onClick = onRecenter, shape = RoundedCornerShape(50), color = c.button, shadowElevation = 6.dp) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(AppIcon.Locate, contentDescription = null,
-                            tint = Color(0xFF1A73E8), modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Wyśrodkuj", color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                            tint = Color(0xFF1A73E8), modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Wyśrodkuj", color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -270,7 +286,7 @@ fun ClassicNavigationOverlay(
                 shape = if (land) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = c.sheet,
                 shadowElevation = 16.dp,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().onSizeChanged { if (!land) sheetPx = it.height }
             ) {
                 Column(
                     modifier = Modifier
@@ -284,9 +300,9 @@ fun ClassicNavigationOverlay(
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GmOutlinedCircle(c, if (land) 48 else 56, onStop) {
+                        GmOutlinedCircle(c, if (land) 52 else 60, onStop) {
                             Icon(AppIcon.Close, contentDescription = "Zakończ nawigację",
-                                tint = c.sheetText, modifier = Modifier.size(26.dp))
+                                tint = c.sheetText, modifier = Modifier.size(30.dp))
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -294,31 +310,33 @@ fun ClassicNavigationOverlay(
                         ) {
                             when {
                                 arrived -> Text("Dotarłeś do celu", color = c.sheetText,
-                                    fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    fontSize = if (land) 24.sp else 28.sp, fontWeight = FontWeight.Bold)
                                 progress != null -> {
-                                    Text(formatDuration(progress.remainingTimeMs), color = c.eta,
-                                        fontSize = if (land) 26.sp else 32.sp, fontWeight = FontWeight.Bold)
-                                    Text(
+                                    NavFitText(formatDuration(progress.remainingTimeMs), c.eta,
+                                        maxSize = if (land) 34.sp else 42.sp, minSize = if (land) 24.sp else 30.sp,
+                                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                                    NavFitText(
                                         "${formatDistanceShort(progress.remainingM)} • ${arrivalClock(progress.remainingTimeMs)}",
-                                        color = c.sheetSub, fontSize = if (land) 15.sp else 17.sp,
-                                        fontWeight = FontWeight.Medium
+                                        c.sheetSub, maxSize = if (land) 19.sp else 22.sp, minSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
                                     )
                                 }
                             }
                             if (delayNote != null) {
-                                Text(delayNote, color = Color(0xFFE8710A), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(delayNote, color = Color(0xFFE8710A), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center)
                             }
                             if (simulate) {
-                                Text("Tryb testowy", color = c.sheetSub, fontSize = 12.sp)
+                                Text("Tryb testowy", color = c.sheetSub, fontSize = 14.sp)
                             }
                             if (errorText != null) {
-                                Text(errorText, color = Color(0xFFD93025), fontSize = 12.sp,
+                                Text(errorText, color = Color(0xFFD93025), fontSize = 15.sp,
                                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                        GmOutlinedCircle(c, if (land) 48 else 56, onOverview) {
+                        GmOutlinedCircle(c, if (land) 52 else 60, onOverview) {
                             Icon(AppIcon.Route, contentDescription = "Cała trasa",
-                                tint = c.sheetText, modifier = Modifier.size(26.dp))
+                                tint = c.sheetText, modifier = Modifier.size(30.dp))
                         }
                     }
                 }
@@ -349,7 +367,7 @@ private fun ClassicManeuverCard(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = if (land) 10.dp else 16.dp),
+                modifier = Modifier.padding(horizontal = if (land) 14.dp else 18.dp, vertical = if (land) 10.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val sign = when {
@@ -357,36 +375,44 @@ private fun ClassicManeuverCard(
                     next != null -> next.sign
                     else -> Sign.CONTINUE
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ManeuverIcon(sign, if (land) 40 else 56)
+                // Strzałka i pod nią odległość do skrętu (duża, czytelna z daleka)
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.width(if (land) 84.dp else 108.dp)) {
+                    ManeuverIcon(sign, if (land) 46 else 64)
                     if (progress != null && !arrived) {
-                        Text(
-                            formatDistanceShort(progress.distanceToNextM), color = Color.White,
-                            fontSize = if (rideMode) 26.sp else if (land) 16.sp else 20.sp,
-                            fontWeight = FontWeight.Bold
+                        NavFitText(
+                            formatDistanceShort(progress.distanceToNextM), Color.White,
+                            maxSize = if (land) 28.sp else if (rideMode) 40.sp else 36.sp,
+                            minSize = if (land) 20.sp else 26.sp,
+                            fontFamily = NumberFont, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center, lineHeightFactor = 1.0f
                         )
                     }
                 }
-                Spacer(Modifier.width(18.dp))
+                Spacer(Modifier.width(if (land) 12.dp else 16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     when {
-                        arrived -> Text("Jesteś u celu", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                        progress == null -> Text("Szukam pozycji…", color = Color.White, fontSize = 20.sp)
+                        arrived -> Text("Jesteś u celu", color = Color.White, fontSize = if (land) 28.sp else 34.sp,
+                            fontWeight = FontWeight.Bold)
+                        progress == null -> Text("Szukam pozycji…", color = Color.White, fontSize = if (land) 20.sp else 24.sp)
                         else -> {
                             val (lead, street) = splitInstruction(next?.text ?: "Jedź dalej")
                             if (lead != null) {
-                                Text(lead, color = c.cardSub, fontSize = if (land) 13.sp else 16.sp,
+                                Text(lead, color = c.cardSub, fontSize = if (land) 16.sp else 20.sp,
                                     fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
-                            Text(
-                                street, color = Color.White,
-                                fontSize = if (land) 20.sp else 28.sp, lineHeight = if (land) 24.sp else 32.sp,
-                                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis
+                            NavFitText(
+                                street, Color.White,
+                                maxSize = if (land) 28.sp else 36.sp,
+                                minSize = if (land) 18.sp else 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2
                             )
                         }
                     }
                     if (rerouting) {
-                        Text("Wyznaczam nową trasę…", color = Color(0xFFFFD27A), fontSize = 14.sp)
+                        Text("Wyznaczam nową trasę…", color = Color(0xFFFFD27A), fontSize = if (land) 15.sp else 17.sp,
+                            fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -401,12 +427,11 @@ private fun ClassicManeuverCard(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 6.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Potem", color = Color.White, fontSize = if (land) 15.sp else 19.sp)
-                    Spacer(Modifier.width(10.dp))
-                    ManeuverIcon(then.sign, if (land) 22 else 28)
+                    Text("Potem", color = Color.White, fontSize = if (land) 18.sp else 23.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.width(12.dp))
+                    ManeuverIcon(then.sign, if (land) 28 else 36)
                 }
             }
         }
     }
 }
-
