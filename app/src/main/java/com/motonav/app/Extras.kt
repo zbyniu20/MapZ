@@ -20,7 +20,7 @@ private val extrasClient = Net.base.newBuilder()
 /** Punkty co około [stepM] metrów wzdłuż trasy (do zapytań o stacje i pogodę). */
 fun samplePointsAlong(route: RouteResult, stepM: Double, max: Int): List<GeoPoint> {
     if (route.points.size < 2) return route.points
-    val engine = NavigationEngine(route)
+    val engine = NavigationEngine(route, computeCurves = false)   // zakręty niepotrzebne: oszczędza liczenie po całej trasie
     val total = engine.totalM
     val count = (total / stepM).toInt().coerceIn(1, max - 1)
     return (0..count).map { i -> engine.pointAlong(total * i / count) }
@@ -55,17 +55,77 @@ object FuelSearch {
      */
     fun alongRoute(route: RouteResult, fromM: Double = 0.0, aheadM: Double = 120_000.0): List<FuelStation> {
         if (route.points.size < 2) return emptyList()
-        val engine = NavigationEngine(route)
+        // Silnik bez wykrywania zakrętów: potrzebujemy tylko punktów i odległości (wcześniej liczył zakręty po całej trasie)
+        val engine = NavigationEngine(route, computeCurves = false)
         val start = fromM.coerceIn(0.0, engine.totalM)
         val end = (start + aheadM).coerceAtMost(engine.totalM)
+        return queryChunk(route, engine, start, end, timeoutS = 20)
+    }
+
+    /**
+     * To samo co [alongRoute], ale odcinkami po ok. [chunkM] metrów (ok. 7 punktów zapytania), od najbliższego.
+     * Po każdym odcinku woła [onPartial] z dotychczasową listą, więc pierwsze stacje widać po kilku sekundach.
+     * Odcinek, który się nie uda (po jednej ponownej próbie), jest pomijany; po dwóch porażkach z rzędu
+     * kończymy z tym, co mamy. Wyjątek dopiero wtedy, gdy nie udał się pierwszy odcinek.
+     * [shouldStop] pozwala przerwać między odcinkami. Funkcja blokująca: tylko w tle.
+     */
+    fun alongRouteProgressive(
+        route: RouteResult,
+        fromM: Double = 0.0,
+        aheadM: Double = 80_000.0,
+        chunkM: Double = 20_000.0,
+        shouldStop: () -> Boolean = { false },
+        onPartial: (List<FuelStation>) -> Unit
+    ): List<FuelStation> {
+        if (route.points.size < 2) return emptyList()
+        val engine = NavigationEngine(route, computeCurves = false)
+        val start0 = fromM.coerceIn(0.0, engine.totalM)
+        val end0 = (start0 + aheadM).coerceAtMost(engine.totalM)
+        val all = mutableListOf<FuelStation>()
+        var okChunks = 0
+        var failsInRow = 0
+        var lastError: Exception? = null
+        var s = start0
+        while (s < end0 - 1.0 && !shouldStop()) {
+            val e = (s + chunkM).coerceAtMost(end0)
+            var part: List<FuelStation>? = null
+            for (attempt in 0..1) {
+                if (shouldStop()) break
+                try {
+                    part = queryChunk(route, engine, s, e, timeoutS = 12)
+                    break
+                } catch (ex: Exception) {
+                    lastError = ex
+                    if (attempt == 0) Thread.sleep(500)
+                }
+            }
+            if (part != null) {
+                okChunks++
+                failsInRow = 0
+                // na styku odcinków ta sama stacja może wyjść dwa razy
+                for (st in part) if (all.none { Geo.distance(it.point, st.point) < 60.0 }) all.add(st)
+                all.sortBy { it.distanceFromStartM }
+                onPartial(all.toList())
+            } else {
+                failsInRow++
+                if (okChunks == 0 || failsInRow >= 2) break
+            }
+            s = e
+        }
+        if (okChunks == 0 && !shouldStop()) throw lastError ?: Exception("Brak odpowiedzi serwera")
+        return all.toList()
+    }
+
+    /** Jedno zapytanie o stacje na odcinku trasy od [start] do [end] (odległości od startu trasy). */
+    private fun queryChunk(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
         val length = (end - start).coerceAtLeast(1.0)
         // Punkt co 3 km (najwyżej 34) i promień 650 m: lżejsze zapytanie, a stacje przy trasie nadal są znajdowane
         val count = (length / 3000.0).toInt().coerceIn(1, 34)
         val samples = (0..count).map { k -> engine.pointAlong(start + length * k / count) }
         val coords = samples.joinToString(",") { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
-        val query = "[out:json][timeout:20];nw[\"amenity\"=\"fuel\"](around:650,$coords);out center 80;"
+        val query = "[out:json][timeout:$timeoutS];nw[\"amenity\"=\"fuel\"](around:650,$coords);out center 80;"
 
-        val json = overpassFast(query, timeoutS = 20)
+        val json = overpassFast(query, timeoutS = timeoutS.toLong())
         val elements = json.optJSONArray("elements") ?: return emptyList()
         val list = mutableListOf<FuelStation>()
         for (i in 0 until elements.length()) {

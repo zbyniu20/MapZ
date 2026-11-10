@@ -224,7 +224,7 @@ object ElevationService {
 
     /** Funkcja blokująca: wysokość co pewien odcinek trasy, jako (odległość od startu, wysokość). */
     fun profile(route: RouteResult): List<Pair<Double, Double>> {
-        val eng = NavigationEngine(route)
+        val eng = NavigationEngine(route, computeCurves = false)
         if (eng.totalM < 50) return emptyList()
         val n = min(100, max(10, (eng.totalM / 150.0).toInt()))
         val pts = (0 until n).map { i ->

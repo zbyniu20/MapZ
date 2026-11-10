@@ -1,6 +1,14 @@
 package com.motonav.app
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -61,6 +69,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -90,18 +105,24 @@ fun MapRoundButton(
     color: Color = MaterialTheme.colorScheme.surface,
     content: @Composable () -> Unit
 ) {
+    val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = color,
         shadowElevation = 8.dp,
-        modifier = Modifier.size(size.dp)
+        interactionSource = source,
+        modifier = Modifier.size(size.dp).pressScale(source)
     ) {
-        Box(contentAlignment = Alignment.Center) { content() }
+        // Głębia (jasna krawędź od góry, ciemna od dołu) i zapadanie się przy dotyku
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
     }
 }
 
-/** Mały zaokrąglony przycisk z ikonką i tekstem (rząd skrótów pod wyszukiwarką). */
+/**
+ * Mały zaokrąglony przycisk z ikonką i tekstem (rząd skrótów pod wyszukiwarką): grafitowa pigułka z głębią,
+ * a wybrany jest limonkowy, z poświatą i odblaskiem. Reaguje na dotyk (zapada się), min. ok. 44 dp wysokości.
+ */
 @Composable
 fun ChipButton(
     label: String,
@@ -109,23 +130,37 @@ fun ChipButton(
     selected: Boolean = false,
     onClick: () -> Unit
 ) {
+    val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 3.dp
+        color = if (selected) Color.Transparent else Cockpit.Panel.copy(alpha = 0.97f),
+        border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+        shadowElevation = if (selected) 0.dp else 4.dp,
+        interactionSource = source,
+        modifier = Modifier.pressScale(source, 0.95f).drawBehind {
+            if (selected) {
+                val r = size.height / 2f
+                val g = 5.dp.toPx()
+                drawRoundRect(Cockpit.Accent.copy(alpha = 0.28f), Offset(-g, -g),
+                    Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(r + g))
+                drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(r))
+                drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
+                    cornerRadius = CornerRadius(r))
+            }
+        }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+            modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp),
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp),
+                    tint = if (selected) Cockpit.OnAccent else Cockpit.Accent)
+                Spacer(Modifier.width(7.dp))
             }
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = if (selected) Cockpit.OnAccent else Cockpit.Text, maxLines = 1)
         }
     }
 }
@@ -148,13 +183,13 @@ fun BottomPanel(content: @Composable () -> Unit) {
         shadowElevation = 10.dp,
         modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true)
     ) {
-        Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) {
+        Column(modifier = Modifier.cockpitDepth(28.dp).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) {
             // "uchwyt" jak w Mapach Google
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.width(36.dp).height(4.dp)
+                    color = Color.White.copy(alpha = 0.28f),
+                    modifier = Modifier.width(40.dp).height(5.dp)
                 ) {}
             }
             Spacer(Modifier.height(12.dp))
@@ -200,24 +235,36 @@ fun BrowseTop(
     onRecentPlace: (Place) -> Unit = {}
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
+        val searchSource = remember { MutableInteractionSource() }
         Surface(
             onClick = onSearch,
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(30.dp),
+            color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
             shadowElevation = 8.dp,
-            modifier = Modifier.fillMaxWidth().height(56.dp)
+            interactionSource = searchSource,
+            modifier = Modifier.fillMaxWidth().height(60.dp).pressScale(searchSource, 0.98f)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onMenu) { Icon(AppIcon.Menu, contentDescription = "Menu") }
+            Row(modifier = Modifier.cockpitDepth(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onMenu) { Icon(AppIcon.Menu, contentDescription = "Menu", tint = Cockpit.Text) }
                 Text(
                     "Szukaj tutaj",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
+                    color = Cockpit.TextDim,
+                    fontSize = 17.sp,
                     modifier = Modifier.weight(1f)
                 )
-                Icon(AppIcon.Search, contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 18.dp).size(22.dp))
+                // Limonkowy „guzik” lupy z poświatą
+                Box(
+                    modifier = Modifier.padding(end = 10.dp).size(42.dp).drawBehind {
+                        drawCircle(Cockpit.Accent.copy(alpha = 0.28f), size.minDimension / 2f + 4.dp.toPx())
+                        drawCircle(Cockpit.Accent, size.minDimension / 2f)
+                        drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
+                            size.minDimension / 2f)
+                    },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(AppIcon.Search, contentDescription = "Szukaj", tint = Cockpit.OnAccent, modifier = Modifier.size(22.dp))
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -264,37 +311,45 @@ fun PlaceCard(
                 ).joinToString(" · ")
                 if (info.isNotBlank()) {
                     Text(info, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                        color = Cockpit.TextDim, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                 }
             }
-            IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij") }
+            IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.Text) }
         }
         Spacer(Modifier.height(14.dp))
         HScrollRow(spacing = 8.dp) {
-            Button(onClick = onDirections, shape = RoundedCornerShape(50)) {
-                Text("Trasa", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(onClick = onStart, shape = RoundedCornerShape(50)) {
+            CockpitStartButton(onDirections, enabled = true, label = "Trasa", icon = AppIcon.Route)
+            OutlinedButton(onClick = onStart, shape = RoundedCornerShape(50),
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier.heightIn(min = 52.dp)) {
                 Icon(AppIcon.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Start")
             }
             if (hasRoute) {
-                OutlinedButton(onClick = onAddStop, shape = RoundedCornerShape(50)) {
+                OutlinedButton(onClick = onAddStop, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                    modifier = Modifier.heightIn(min = 52.dp)) {
                     Icon(AppIcon.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Przystanek")
                 }
             }
-            OutlinedButton(onClick = onToggleFavorite, shape = RoundedCornerShape(50)) {
+            OutlinedButton(onClick = onToggleFavorite, shape = RoundedCornerShape(50),
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier.heightIn(min = 52.dp)) {
                 Icon(AppIcon.Star, contentDescription = null, modifier = Modifier.size(18.dp),
                     tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.width(4.dp))
                 Text(if (isFavorite) "Zapisano" else "Zapisz")
             }
-            OutlinedButton(onClick = onSetHome, shape = RoundedCornerShape(50)) { Text("Ustaw jako dom") }
-            OutlinedButton(onClick = onSetWork, shape = RoundedCornerShape(50)) { Text("Ustaw jako pracę") }
+            OutlinedButton(onClick = onSetHome, shape = RoundedCornerShape(50),
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier.heightIn(min = 52.dp)) { Text("Ustaw jako dom") }
+            OutlinedButton(onClick = onSetWork, shape = RoundedCornerShape(50),
+                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                modifier = Modifier.heightIn(min = 52.dp)) { Text("Ustaw jako pracę") }
         }
     }
 }
@@ -316,7 +371,8 @@ fun DirectionsTop(
     onProfile: (String) -> Unit,
     onOptions: () -> Unit,
     movingIndex: Int? = null,
-    onStartMove: (Int) -> Unit = {}
+    onStartMove: (Int) -> Unit = {},
+    onMove: (Int, Int) -> Unit = { _, _ -> }
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
@@ -326,18 +382,30 @@ fun DirectionsTop(
             shadowElevation = 6.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Row(modifier = Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(modifier = Modifier.cockpitDepth(24.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(AppIcon.Back, contentDescription = "Wróć")
+                    Icon(AppIcon.Back, contentDescription = "Wróć", tint = Cockpit.Text)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     // Przy wielu punktach (np. pętla) pokazujemy tylko start i metę, resztę po stuknięciu
                     var expanded by remember { mutableStateOf(false) }
                     val collapsedList = waypoints.size > 3 && !expanded
                     val shown = if (collapsedList) listOf(0, waypoints.lastIndex) else (0 until minOf(waypoints.size, 5)).toList()
+                    // Przytrzymanie punktu i przeciąganie w górę lub w dół zmienia jego miejsce na liście
+                    var dragIndex by remember { mutableStateOf<Int?>(null) }
+                    var dragOffset by remember { mutableStateOf(0f) }
+                    var rowH by remember { mutableStateOf(0f) }
+                    val moveNow by rememberUpdatedState(onMove)
+                    val startMoveNow by rememberUpdatedState(onStartMove)
+                    val canDragNow by rememberUpdatedState(waypoints.size > 2 && !collapsedList)
+                    val lastDraggableNow by rememberUpdatedState(minOf(waypoints.size, 5) - 1)
+                    val haptic = LocalHapticFeedback.current
                     shown.forEachIndexed { pos, i ->
                         val w = waypoints[i]
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.onSizeChanged { if (it.height > 0) rowH = it.height.toFloat() }
+                        ) {
                             val isLast = i == waypoints.lastIndex
                             Surface(
                                 shape = CircleShape,
@@ -348,11 +416,50 @@ fun DirectionsTop(
                             Spacer(Modifier.width(10.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (movingIndex == i) MaterialTheme.colorScheme.primaryContainer
-                                else Color(0xFF3A3F47).copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, if (movingIndex == i) Cockpit.Accent else Color.White.copy(alpha = 0.16f)),
-                                modifier = Modifier.weight(1f).padding(vertical = 3.dp),
-                                onClick = { onStartMove(i) }
+                                color = when {
+                                    movingIndex == i -> MaterialTheme.colorScheme.primaryContainer
+                                    dragIndex == i -> Color(0xFF505968).copy(alpha = 0.98f)
+                                    else -> Color(0xFF3A3F47).copy(alpha = 0.92f)
+                                },
+                                border = BorderStroke(
+                                    if (dragIndex == i) 2.dp else 1.dp,
+                                    if (movingIndex == i || dragIndex == i) Cockpit.Accent else Color.White.copy(alpha = 0.16f)
+                                ),
+                                shadowElevation = if (dragIndex == i) 8.dp else 0.dp,
+                                modifier = Modifier.weight(1f).padding(vertical = 3.dp)
+                                    // krótkie stuknięcie: wskaż punkt na mapie (jak dotąd)
+                                    .pointerInput(Unit) { detectTapGestures(onTap = { startMoveNow(i) }) }
+                                    // długie przytrzymanie i przeciąganie: zmiana kolejności
+                                    .pointerInput(Unit) {
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                if (canDragNow) {
+                                                    dragIndex = i
+                                                    dragOffset = 0f
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                }
+                                            },
+                                            onDragEnd = { dragIndex = null; dragOffset = 0f },
+                                            onDragCancel = { dragIndex = null; dragOffset = 0f },
+                                            onDrag = { change, amount ->
+                                                val cur = dragIndex
+                                                if (cur != null) {
+                                                    change.consume()
+                                                    dragOffset += amount.y
+                                                    val h = if (rowH > 0f) rowH else 120f
+                                                    if (dragOffset > h / 2 && cur < lastDraggableNow) {
+                                                        moveNow(cur, cur + 1)
+                                                        dragIndex = cur + 1
+                                                        dragOffset -= h
+                                                    } else if (dragOffset < -h / 2 && cur > 0) {
+                                                        moveNow(cur, cur - 1)
+                                                        dragIndex = cur - 1
+                                                        dragOffset += h
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
                             ) {
                                 Text(
                                     w.label,
@@ -365,7 +472,7 @@ fun DirectionsTop(
                             if (waypoints.size > 2) {
                                 IconButton(onClick = { onRemove(i) }, modifier = Modifier.size(36.dp)) {
                                     Icon(AppIcon.Close, contentDescription = "Usuń punkt",
-                                        modifier = Modifier.size(18.dp))
+                                        modifier = Modifier.size(18.dp), tint = Cockpit.Text)
                                 }
                             }
                         }
@@ -379,6 +486,11 @@ fun DirectionsTop(
                             )
                         }
                     }
+                    if (canDragNow) {
+                        Text("Przytrzymaj punkt i przeciągnij, aby zmienić kolejność",
+                            style = MaterialTheme.typography.bodySmall, color = Cockpit.TextDim,
+                            modifier = Modifier.padding(start = 22.dp, top = 2.dp))
+                    }
                     if (!collapsedList && waypoints.size > 3) {
                         Text("Zwiń punkty", style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
@@ -391,9 +503,9 @@ fun DirectionsTop(
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onSwap) { Text("⇅", fontSize = 22.sp) }
+                    IconButton(onClick = onSwap) { Text("⇅", fontSize = 22.sp, color = Cockpit.Text) }
                     IconButton(onClick = onAddStop) {
-                        Icon(AppIcon.Add, contentDescription = "Dodaj przystanek")
+                        Icon(AppIcon.Add, contentDescription = "Dodaj przystanek", tint = Cockpit.Text)
                     }
                 }
             }
@@ -407,16 +519,28 @@ fun DirectionsTop(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("kreta", "bardzo", "auto").forEach { prof ->
                 val sel = profile == prof
+                val tileSource = remember(prof) { MutableInteractionSource() }
                 Surface(
                     onClick = { onProfile(prof) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (sel) Cockpit.Accent else Cockpit.Panel.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (sel) Color.Transparent else Cockpit.Panel.copy(alpha = 0.95f),
                     border = if (sel) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.weight(1f)
+                    shadowElevation = if (sel) 0.dp else 4.dp,
+                    interactionSource = tileSource,
+                    modifier = Modifier.weight(1f).pressScale(tileSource, 0.95f).drawBehind {
+                        if (sel) {
+                            // Wybrany wariant: limonkowa poświata, wypełnienie i jasny odblask od góry
+                            val g = 5.dp.toPx()
+                            drawRoundRect(Cockpit.Accent.copy(alpha = 0.30f), Offset(-g, -g),
+                                Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(16.dp.toPx() + g))
+                            drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(16.dp.toPx()))
+                            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
+                                cornerRadius = CornerRadius(16.dp.toPx()))
+                        }
+                    }
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                        modifier = Modifier.cockpitDepth(16.dp).padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -432,15 +556,17 @@ fun DirectionsTop(
                     }
                 }
             }
+            val optionsSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = onOptions,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = Cockpit.Panel.copy(alpha = 0.95f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 shadowElevation = 4.dp,
-                modifier = Modifier.size(52.dp)
+                interactionSource = optionsSource,
+                modifier = Modifier.size(60.dp).pressScale(optionsSource, 0.93f)
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.cockpitDepth(16.dp)) {
                     Icon(AppIcon.Settings, contentDescription = "Opcje trasy", tint = Cockpit.Text, modifier = Modifier.size(22.dp))
                     if (avoidCount > 0) {
                         Box(
@@ -479,37 +605,41 @@ fun DirectionsSheet(
     onSaveRoute: (() -> Unit)? = null
 ) {
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Poziomo zawsze zwarty widok: czas, dystans i Start (bez szczegółów i bez przycisku zwijania)
+    val compact = collapsed || landscapeNow
     BottomPanel {
-        if (route != null) {
+        if (route != null && !landscapeNow) {
             Text(
                 if (collapsed) "▴ Pokaż szczegóły" else "▾ Zwiń panel",
                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 color = Cockpit.Accent,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clickable { onToggleCollapse() }.padding(bottom = 6.dp)
+                modifier = Modifier.fillMaxWidth().clickable { onToggleCollapse() }.padding(top = 2.dp, bottom = 8.dp)
+                    .heightIn(min = 40.dp)
             )
         }
-        if (collapsed && route != null) {
+        if (compact && route != null) {
             // Zwinięty panel: tylko czas, dystans i Start, żeby było widać trasę na mapie
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 40.sp,
-                        lineHeight = 42.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent)
-                    Text("${formatKm(route.distanceM)} · przyjazd ${arrivalClock(route.timeMs)}",
-                        fontFamily = NumberFont, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
+                    Text(formatDuration(route.timeMs), fontFamily = NumberFont,
+                        fontSize = if (landscapeNow) 34.sp else 40.sp,
+                        lineHeight = if (landscapeNow) 36.sp else 42.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
+                        style = TextStyle(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.35f), blurRadius = 24f)))
+                    Text(
+                        if (landscapeNow) "${formatKm(route.distanceM)} · ${arrivalClock(route.timeMs)}"
+                        else "${formatKm(route.distanceM)} · przyjazd ${arrivalClock(route.timeMs)}",
+                        fontFamily = NumberFont, fontSize = if (landscapeNow) 17.sp else 20.sp,
+                        fontWeight = FontWeight.SemiBold, color = Cockpit.Text, maxLines = 1)
                 }
                 if (loopActive) {
                     OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Inna", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.width(8.dp))
                 }
-                Button(onClick = onStart, shape = RoundedCornerShape(50)) {
-                    Icon(AppIcon.Play, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Start")
-                }
+                CockpitStartButton(onStart, enabled = true)
             }
             return@BottomPanel
         }
@@ -525,7 +655,8 @@ fun DirectionsSheet(
             )
             else -> {
                 Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 50.sp,
-                    fontWeight = FontWeight.Bold, lineHeight = 52.sp, color = Cockpit.Text)
+                    fontWeight = FontWeight.Bold, lineHeight = 52.sp, color = Cockpit.Text,
+                    style = TextStyle(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.30f), blurRadius = 28f)))
                 val notes = mutableListOf(formatKm(route.distanceM), "przyjazd ${arrivalClock(route.timeMs)}", profileLabel(profile))
                 val avoided = listOfNotNull(
                     if (avoid.highways) "autostrad" else null,
@@ -557,7 +688,7 @@ fun DirectionsSheet(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Column(modifier = Modifier.cockpitDepth(14.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                         weather.forEach { w ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -584,7 +715,7 @@ fun DirectionsSheet(
             Spacer(Modifier.height(10.dp))
             HScrollRow(spacing = 8.dp) {
                 OutlinedButton(onClick = onFuel, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     if (fuelLoading) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
@@ -592,7 +723,7 @@ fun DirectionsSheet(
                     Text("⛽ Stacje na trasie", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -608,33 +739,24 @@ fun DirectionsSheet(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("🔄 Inna pętla", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(onClick = onSaveLoop, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f))) {
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("⭐ Zapisz pętlę", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onStart,
-                enabled = route != null && !loading,
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.weight(2f).height(56.dp)
-            ) {
-                Icon(AppIcon.Play, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Start", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
+            CockpitStartButton(onStart, enabled = route != null && !loading, modifier = Modifier.weight(2f))
             if (onSaveRoute != null && route != null) {
                 OutlinedButton(
                     onClick = onSaveRoute,
                     shape = RoundedCornerShape(50),
                     border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier.weight(1f).height(56.dp)
+                    modifier = Modifier.weight(1f).height(60.dp)
                 ) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             }
         }
@@ -643,20 +765,22 @@ fun DirectionsSheet(
 
 @Composable
 fun RouteOptionsDialog(avoid: AvoidOptions, onChange: (AvoidOptions) -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Gotowe") } },
-        title = { Text("Opcje trasy") },
-        text = {
-            Column {
-                Text("Unikaj:", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary)
-                OptionRow("Autostrad i ekspresówek", avoid.highways) { onChange(avoid.copy(highways = it)) }
-                OptionRow("Promów", avoid.ferries) { onChange(avoid.copy(ferries = it)) }
-                OptionRow("Dróg nieutwardzonych", avoid.unpaved) { onChange(avoid.copy(unpaved = it)) }
-            }
+    CockpitDialog(
+        kicker = "TRASA",
+        title = "Opcje trasy",
+        onDismiss = onDismiss,
+        actions = {
+            CockpitStartButton(onClick = onDismiss, enabled = true, modifier = Modifier.weight(1f), label = "Gotowe", icon = null)
         }
-    )
+    ) {
+        CockpitSectionLabel("UNIKAJ")
+        Spacer(Modifier.height(4.dp))
+        CockpitSwitchRow("Autostrad i ekspresówek", avoid.highways) { onChange(avoid.copy(highways = it)) }
+        CockpitDivider()
+        CockpitSwitchRow("Promów", avoid.ferries) { onChange(avoid.copy(ferries = it)) }
+        CockpitDivider()
+        CockpitSwitchRow("Dróg nieutwardzonych", avoid.unpaved) { onChange(avoid.copy(unpaved = it)) }
+    }
 }
 
 /** Planowanie pętli (wycieczka z powrotem do startu). */
@@ -664,43 +788,41 @@ fun RouteOptionsDialog(avoid: AvoidOptions, onChange: (AvoidOptions) -> Unit, on
 fun RoundTripDialog(loading: Boolean, onPlan: (Int, String) -> Unit, onDismiss: () -> Unit) {
     var km by remember { mutableFloatStateOf(100f) }
     var curvy by remember { mutableStateOf("kreta") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Zaplanuj pętlę") },
-        text = {
-            Column {
-                Text("Wycieczka z Twojej pozycji z powrotem do startu.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(14.dp))
-                Text("Długość: ${km.toInt()} km", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-                Slider(value = km, onValueChange = { km = it }, valueRange = 30f..300f, steps = 26)
-                Spacer(Modifier.height(8.dp))
-                Text("Rodzaj:", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChipButton("Kręta", selected = curvy == "kreta", onClick = { curvy = "kreta" })
-                    ChipButton("Bardzo kręta", selected = curvy == "bardzo", onClick = { curvy = "bardzo" })
-                }
-                if (loading) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Szukam ciekawej pętli…")
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onPlan(km.toInt(), curvy) }, enabled = !loading) {
-                Text("Wyznacz")
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Anuluj") } }
-    )
+    CockpitDialog(
+        kicker = "PĘTLA",
+        title = "Zaplanuj pętlę",
+        onDismiss = onDismiss,
+        actions = {
+            CockpitGhostButton("Anuluj", onDismiss, Modifier.weight(1f), enabled = !loading)
+            CockpitStartButton(
+                onClick = { onPlan(km.toInt(), curvy) }, enabled = !loading,
+                modifier = Modifier.weight(1.3f), label = "Wyznacz", icon = null
+            )
+        }
+    ) {
+        Text("Wycieczka z Twojej pozycji z powrotem do startu.", fontSize = 15.sp, color = Cockpit.TextDim)
+        Spacer(Modifier.height(14.dp))
+        CockpitSectionLabel("DŁUGOŚĆ")
+        // Duża liczba, czytelna jednym spojrzeniem; suwak pod nią
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text("${km.toInt()}", fontFamily = NumberFont, fontSize = 48.sp, fontWeight = FontWeight.Bold,
+                color = Cockpit.Accent)
+            Spacer(Modifier.width(6.dp))
+            Text("km", fontSize = 18.sp, color = Cockpit.TextDim, modifier = Modifier.padding(bottom = 9.dp))
+        }
+        CockpitSlider(value = km, onChange = { km = it }, range = 30f..300f, steps = 26)
+        Spacer(Modifier.height(10.dp))
+        CockpitSectionLabel("RODZAJ")
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChipButton("Kręta", selected = curvy == "kreta", onClick = { curvy = "kreta" })
+            ChipButton("Bardzo kręta", selected = curvy == "bardzo", onClick = { curvy = "bardzo" })
+        }
+        if (loading) {
+            Spacer(Modifier.height(10.dp))
+            CockpitProgressRow("Szukam ciekawej pętli…")
+        }
+    }
 }
 
 /** Lista stacji paliw wzdłuż trasy (jak w ANWB Onderweg). Stuknięcie dodaje stację jako przystanek. */
@@ -716,54 +838,42 @@ fun FuelDialog(
 ) {
     // Pokazujemy tylko stacje przed nami
     val ahead = stations.filter { it.distanceFromStartM >= alongM - 200 }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("⛽ Stacje na trasie") },
-        text = {
-            Column {
-                when {
-                    loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Text("Szukam stacji wzdłuż trasy…")
-                    }
-                    error != null -> Column {
-                        Text(error, color = MaterialTheme.colorScheme.error)
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = onRetry, shape = RoundedCornerShape(50)) { Text("Spróbuj ponownie") }
-                    }
-                    ahead.isEmpty() -> Text("Nie znaleziono stacji w pobliżu trasy.")
-                    else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
-                        items(ahead) { st ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPick(st) }
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("⛽", fontSize = 22.sp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(st.name, style = MaterialTheme.typography.bodyLarge,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val inKm = formatDistanceShort((st.distanceFromStartM - alongM).coerceAtLeast(0.0))
-                                    Text(
-                                        "za $inKm",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Text("Dodaj", color = MaterialTheme.colorScheme.primary,
-                                    style = MaterialTheme.typography.labelLarge)
+    CockpitDialog(
+        kicker = "PALIWO",
+        title = "Stacje na trasie",
+        onDismiss = onDismiss,
+        scroll = false,   // lista stacji sama się przewija
+        actions = { CockpitGhostButton("Zamknij", onDismiss, Modifier.weight(1f)) }
+    ) {
+        when {
+            loading -> CockpitProgressRow("Szukam stacji wzdłuż trasy…")
+            error != null -> Column {
+                Text(error, fontSize = 15.sp, color = Cockpit.Danger)
+                Spacer(Modifier.height(10.dp))
+                CockpitGhostButton("Spróbuj ponownie", onRetry, Modifier.fillMaxWidth())
+            }
+            ahead.isEmpty() -> Text("Nie znaleziono stacji w pobliżu trasy.", fontSize = 15.sp, color = Cockpit.TextDim)
+            else -> LazyColumn(modifier = Modifier.heightIn(max = 380.dp)) {
+                items(ahead) { st ->
+                    Column {
+                        CockpitRow(onClick = { onPick(st) }) {
+                            CockpitBadge("⛽")
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(st.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val inKm = formatDistanceShort((st.distanceFromStartM - alongM).coerceAtLeast(0.0))
+                                Text("za $inKm", fontSize = 14.sp, color = Cockpit.TextDim)
                             }
+                            Spacer(Modifier.width(8.dp))
+                            Text("Dodaj", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent)
                         }
+                        CockpitDivider()
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } }
-    )
+        }
+    }
 }
 
 @Composable
@@ -813,7 +923,9 @@ fun NavigationOverlay(
     onAcceptAlt: () -> Unit = {},
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},
-    classic: Boolean = false
+    classic: Boolean = false,
+    simSpeedKmh: Int = 60,
+    onSimSpeed: (Int) -> Unit = {}
 ) {
     if (classic) {
         ClassicNavigationOverlay(
@@ -839,7 +951,8 @@ fun NavigationOverlay(
         recording = recording, recordedM = recordedM, onRecord = onRecord,
         curveSeries = curveSeries, altitudeM = altitudeM,
         lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
-        onPanelHeight = onPanelHeight
+        onPanelHeight = onPanelHeight,
+        simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed
     )
 }
 
@@ -883,29 +996,35 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
 fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: () -> Unit, onCancel: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+        contentColor = Cockpit.Text,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         shadowElevation = 8.dp,
         modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().enterMotion()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onCancel) { Icon(AppIcon.Back, contentDescription = "Anuluj") }
+                IconButton(onClick = onCancel) { Icon(AppIcon.Back, contentDescription = "Anuluj", tint = Cockpit.Text) }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Własna trasa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
                         if (count == 0) "Stuknij mapę, żeby dodać punkt startu"
                         else "Punkty: $count · stuknij mapę, żeby dodać kolejny",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Cockpit.TextDim
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onUndo, enabled = count > 0, shape = RoundedCornerShape(50)) { Text("Cofnij") }
-                OutlinedButton(onClick = onClear, enabled = count > 0, shape = RoundedCornerShape(50)) { Text("Wyczyść") }
+                OutlinedButton(onClick = onUndo, enabled = count > 0, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                    modifier = Modifier.heightIn(min = 52.dp)) { Text("Cofnij", color = Cockpit.Text) }
+                OutlinedButton(onClick = onClear, enabled = count > 0, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+                    modifier = Modifier.heightIn(min = 52.dp)) { Text("Wyczyść", color = Cockpit.Text) }
                 Spacer(Modifier.weight(1f))
-                Button(onClick = onDone, enabled = count >= 2, shape = RoundedCornerShape(50)) { Text("Gotowe") }
+                CockpitStartButton(onDone, enabled = count >= 2, label = "Gotowe", icon = null)
             }
         }
     }

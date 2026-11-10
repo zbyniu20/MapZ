@@ -1,5 +1,6 @@
 package com.motonav.app
 
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -20,6 +21,11 @@ data class CurvePoint(
  * - Hamowanie: prędkość przed zakrętem musi pozwolić zwolnić do v_zakrętu przy
  *   komfortowym opóźnieniu (2,5 m/s²). Liczymy to wstecz od zakrętu.
  * - Nigdy nie powyżej limitu drogi (gdy znany).
+ *
+ * Optymalizacja: punkty profilu leżą na STAŁEJ siatce co STEP_M (0, 10, 20 ... m od startu trasy),
+ * a nie co 10 m od aktualnej pozycji. Dzięki temu krzywizna i limit w każdym punkcie siatki są
+ * liczone tylko RAZ na trasę i zapamiętywane. Kolejne wywołania (co 25 m jazdy) liczą tylko
+ * 2-3 nowe punkty zamiast 200. Pierwszy punkt profilu leży najwyżej STEP_M za Tobą.
  */
 object CurveProfile {
 
@@ -29,18 +35,63 @@ object CurveProfile {
     const val DRY_MU = 0.6                  // przyczepność na suchym (zachowawcza)
     const val WET_MU = 0.35                 // przyczepność na mokrym
     private const val CURVATURE_OFFSET_M = 12.0
+    private const val NO_LIMIT = -1.0       // znacznik „brak limitu” w cache
+
+    /** Cache dla jednej trasy (silnik jest niezmienny; po przeliczeniu trasy powstaje nowy silnik). */
+    private class Cache(
+        val engine: WeakReference<NavigationEngine>,
+        val curv: DoubleArray,    // NaN = jeszcze nie policzone
+        val limit: DoubleArray    // NaN = nie policzone, NO_LIMIT = brak limitu
+    )
+
+    private var cache: Cache? = null
+
+    private fun cacheFor(engine: NavigationEngine): Cache {
+        val c = cache
+        if (c != null && c.engine.get() === engine) return c
+        val size = (engine.totalM / STEP_M).toInt() + 2
+        val fresh = Cache(
+            WeakReference(engine),
+            DoubleArray(size) { Double.NaN },
+            DoubleArray(size) { Double.NaN }
+        )
+        cache = fresh
+        return fresh
+    }
 
     fun muFor(wet: Boolean) = if (wet) WET_MU else DRY_MU
 
-    /** Profil od [fromM] do [toM] (odległości od startu trasy). */
+    /**
+     * Profil od [fromM] do [toM] (odległości od startu trasy).
+     * Punkty leżą na siatce co STEP_M; pierwszy jest najwyżej STEP_M przed [fromM].
+     */
+    @Synchronized
     fun build(engine: NavigationEngine, fromM: Double, toM: Double, mu: Double, capKmh: Double): List<CurvePoint> {
         val a = fromM.coerceIn(0.0, engine.totalM)
         val b = toM.coerceIn(0.0, engine.totalM)
         if (b - a < STEP_M * 2) return emptyList()
-        val n = ((b - a) / STEP_M).toInt()
-        val s = DoubleArray(n + 1) { a + it * STEP_M }
-        val curv = DoubleArray(n + 1) { curvatureAt(engine, s[it]) }
-        val limit = DoubleArray(n + 1) { engine.limitAt(s[it]) ?: capKmh }
+
+        val cache = cacheFor(engine)
+        val first = (a / STEP_M).toInt()                    // indeks siatki tuż za/na pozycji (w dół)
+        val n = ((b - first * STEP_M) / STEP_M).toInt()
+        val s = DoubleArray(n + 1) { (first + it) * STEP_M }
+        val curv = DoubleArray(n + 1)
+        val limit = DoubleArray(n + 1)
+        for (i in 0..n) {
+            val g = first + i
+            if (g < cache.curv.size) {
+                var k = cache.curv[g]
+                if (k.isNaN()) { k = curvatureAt(engine, s[i]); cache.curv[g] = k }
+                curv[i] = k
+                var l = cache.limit[g]
+                if (l.isNaN()) { l = engine.limitAt(s[i]) ?: NO_LIMIT; cache.limit[g] = l }
+                limit[i] = if (l == NO_LIMIT) capKmh else l
+            } else {
+                // zabezpieczenie: poza siatką cache (nie powinno się zdarzyć)
+                curv[i] = curvatureAt(engine, s[i])
+                limit[i] = engine.limitAt(s[i]) ?: capKmh
+            }
+        }
 
         // Prędkość dopuszczalna w łuku (km/h), nigdy powyżej limitu drogi
         val rec = DoubleArray(n + 1) { i ->
@@ -55,7 +106,9 @@ object CurveProfile {
             val vAllowed = sqrt(vNext * vNext + 2 * COMFORT_DECEL * STEP_M) * 3.6
             rec[i] = min(rec[i], vAllowed)
         }
-        return (0..n).map { CurvePoint(s[it], curv[it], limit[it], rec[it]) }
+        val out = ArrayList<CurvePoint>(n + 1)
+        for (i in 0..n) out.add(CurvePoint(s[i], curv[i], limit[i], rec[i]))
+        return out
     }
 
     /**

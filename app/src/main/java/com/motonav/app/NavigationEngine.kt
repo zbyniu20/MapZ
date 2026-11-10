@@ -68,6 +68,7 @@ data class NavProgress(
     val distanceToNextM: Double,      // odległość do tego manewru
     val arrived: Boolean,
     val thenInstruction: Instruction? = null, // manewr zaraz po następnym ("Potem…")
+    val thenDistanceM: Double = 0.0,          // ile metrów dalej niż następny manewr jest ten kolejny
     val speedLimitKmh: Int? = null,           // ograniczenie prędkości tam, gdzie jesteś
     val alongM: Double = 0.0,                 // ile przejechano od startu trasy
     val nextCurve: Curve? = null,             // najbliższy niebezpieczny zakręt przed nami
@@ -159,7 +160,11 @@ object Geo {
 // Silnik nawigacji: gdzie jestem na trasie i jaki manewr jest następny
 // ---------------------------------------------------------------------------
 
-class NavigationEngine(val route: RouteResult) {
+class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
+
+    private companion object {
+        const val THEN_MAX_GAP_M = 1500.0   // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym
+    }
 
     private val pts = route.points
     private val cum = DoubleArray(pts.size)   // odległość od startu do każdego punktu
@@ -174,7 +179,7 @@ class NavigationEngine(val route: RouteResult) {
             cum[i] = cum[i - 1] + Geo.distance(pts[i - 1], pts[i])
         }
         totalM = if (pts.isEmpty()) 0.0 else cum[pts.size - 1]
-        curves = try { detectCurves() } catch (e: Exception) { emptyList() }
+        curves = if (!computeCurves) emptyList() else try { detectCurves() } catch (e: Exception) { emptyList() }
     }
 
     /** Odległość od startu trasy do punktu o danym numerze. */
@@ -309,8 +314,8 @@ class NavigationEngine(val route: RouteResult) {
 
         // "Potem…": pokazujemy tylko, gdy kolejny manewr jest blisko po następnym
         val after = ahead.getOrNull(1)
-        val then = if (next != null && after != null &&
-            cum[after.startIndex] - cum[next.startIndex] < 400) after else null
+        val gap = if (next != null && after != null) cum[after.startIndex] - cum[next.startIndex] else 0.0
+        val then = if (next != null && after != null && gap < THEN_MAX_GAP_M) after else null
 
         // Ograniczenie prędkości na bieżącym odcinku
         val limit = route.speedLimits.firstOrNull {
@@ -330,6 +335,7 @@ class NavigationEngine(val route: RouteResult) {
             distanceToNextM = toNext,
             arrived = remaining < 25,
             thenInstruction = then,
+            thenDistanceM = if (then != null) gap else 0.0,
             speedLimitKmh = limit,
             alongM = along,
             nextCurve = curve,

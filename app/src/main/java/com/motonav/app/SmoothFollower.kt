@@ -142,7 +142,11 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
             padTop = mix(a.padTop, b.padTop),
             padRight = mix(a.padRight, b.padRight),
             padBottom = mix(a.padBottom, b.padBottom),
-            moveCamera = b.moveCamera
+            moveCamera = b.moveCamera,
+            // Po dojściu do celu pamiętamy jego pozycję na trasie: kolejny odcinek znów jedzie po drodze,
+            // a nie po prostej między punktami (wcześniej ruch „po cięciwie” zostawał już do końca jazdy)
+            along = if (f >= 1.0) b.along else null,
+            routeGen = if (f >= 1.0) b.routeGen else 0
         )
     }
 }

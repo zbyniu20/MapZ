@@ -51,9 +51,28 @@ object MapLayers {
             Feature.fromGeometry(LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) }))
         )
 
+    /** Miękka poświata pod znacznikiem kołowym (głębia): większe, rozmyte, półprzezroczyste koło w kolorze znacznika. */
+    private fun glow(id: String, source: String, hex: String, radius: Float): CircleLayer =
+        CircleLayer(id, source).withProperties(
+            PropertyFactory.circleRadius(radius),
+            PropertyFactory.circleColor(hex),
+            PropertyFactory.circleOpacity(0.28f),
+            PropertyFactory.circleBlur(0.8f)
+        )
+
     fun addAppLayers(style: Style) {
         // Trasa alternatywna: szara, pod główną
         style.addSource(GeoJsonSource(ALT_SOURCE))
+        // Ciemna obwódka pod szarą linią: warianty są czytelne także na jasnej mapie
+        style.addLayer(
+            LineLayer("alt-route-casing", ALT_SOURCE).withProperties(
+                PropertyFactory.lineColor("#2B2E33"),
+                PropertyFactory.lineWidth(10f),
+                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
         style.addLayer(
             LineLayer(ALT_LAYER, ALT_SOURCE).withProperties(
                 PropertyFactory.lineColor("#8E9196"),
@@ -65,6 +84,17 @@ object MapLayers {
         )
         // Wybrana trasa: jedna linia z gradientem krętości (lineMetrics = postęp wzdłuż linii, potrzebny do gradientu)
         style.addSource(GeoJsonSource(ROUTE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
+        // Szeroka, bardzo miękka poświata (głębia): gradient i widoczność ustawia RouteGradient.apply
+        style.addLayer(
+            LineLayer("route-glow-wide", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(48f)),
+                PropertyFactory.lineOpacity(0.10f),
+                PropertyFactory.lineBlur(14f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
         style.addLayer(
             LineLayer("route-glow", ROUTE_SOURCE).withProperties(
                 PropertyFactory.lineColor(curvyColor()),
@@ -91,8 +121,19 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
+        // Jasny odblask pośrodku linii (świetlna „rurka”); podczas rysowania trasy ma jaśniejszą głowicę
+        style.addLayer(
+            LineLayer("route-shine", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#FFFFFF"),
+                PropertyFactory.lineWidth(routeWidth(3f)),
+                PropertyFactory.lineOpacity(1f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
         // Punkty trasy
         style.addSource(GeoJsonSource(WAYPOINT_SOURCE))
+        style.addLayer(glow("wp-glow", WAYPOINT_SOURCE, "#FFFFFF", 17f))
         style.addLayer(
             CircleLayer("wp-circle", WAYPOINT_SOURCE).withProperties(
                 PropertyFactory.circleRadius(8f),
@@ -103,6 +144,7 @@ object MapLayers {
         )
         // Pinezka wybranego miejsca (czerwona, jak w Mapach Google)
         style.addSource(GeoJsonSource(PIN_SOURCE))
+        style.addLayer(glow("pin-glow", PIN_SOURCE, "#EA4335", 24f))
         style.addLayer(
             CircleLayer("pin-circle", PIN_SOURCE).withProperties(
                 PropertyFactory.circleRadius(12f),
@@ -111,8 +153,16 @@ object MapLayers {
                 PropertyFactory.circleStrokeWidth(3f)
             )
         )
+        // Biała kropka pośrodku pinezki
+        style.addLayer(
+            CircleLayer("pin-dot", PIN_SOURCE).withProperties(
+                PropertyFactory.circleRadius(4.5f),
+                PropertyFactory.circleColor("#FFFFFF")
+            )
+        )
         // Fotoradary i odcinkowe pomiary
         style.addSource(GeoJsonSource(CAMERA_SOURCE))
+        style.addLayer(glow("camera-glow", CAMERA_SOURCE, "#C62828", 17f))
         style.addLayer(
             CircleLayer("camera-circle", CAMERA_SOURCE).withProperties(
                 PropertyFactory.circleRadius(8f),
@@ -133,6 +183,7 @@ object MapLayers {
         )
         // Miejsca z kategorii (niebieskie kółka)
         style.addSource(GeoJsonSource(POI_SOURCE))
+        style.addLayer(glow("poi-glow", POI_SOURCE, "#A8DD24", 18f))
         style.addLayer(
             CircleLayer("poi-circle", POI_SOURCE).withProperties(
                 PropertyFactory.circleRadius(9f),
@@ -143,6 +194,7 @@ object MapLayers {
         )
         // Utrudnienia (TomTom): czerwone kółka
         style.addSource(GeoJsonSource(INCIDENT_SOURCE))
+        style.addLayer(glow("incident-glow", INCIDENT_SOURCE, "#D84315", 18f))
         style.addLayer(
             CircleLayer("incident-circle", INCIDENT_SOURCE).withProperties(
                 PropertyFactory.circleRadius(9f),
@@ -153,6 +205,7 @@ object MapLayers {
         )
         // Stacje paliw na trasie
         style.addSource(GeoJsonSource(FUEL_SOURCE))
+        style.addLayer(glow("fuel-glow", FUEL_SOURCE, "#1F8A4C", 18f))
         style.addLayer(
             CircleLayer("fuel-circle", FUEL_SOURCE).withProperties(
                 PropertyFactory.circleRadius(9f),
@@ -163,6 +216,17 @@ object MapLayers {
         )
         // Strzałka manewru na drodze (jak w Mapach Google): biały pas z ciemną obwódką i grotem
         style.addSource(GeoJsonSource(MAN_LINE_SOURCE))
+        // Limonkowa poświata pod strzałką manewru: skręt widać z daleka także na jasnej mapie
+        style.addLayer(
+            LineLayer("man-glow", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#A8DD24"),
+                PropertyFactory.lineWidth(routeWidth(28f)),
+                PropertyFactory.lineOpacity(0.32f),
+                PropertyFactory.lineBlur(5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
         style.addLayer(
             LineLayer("man-casing", MAN_LINE_SOURCE).withProperties(
                 PropertyFactory.lineColor("#14205A"),
@@ -231,11 +295,48 @@ object MapLayers {
         )
         // Moja pozycja
         style.addSource(GeoJsonSource(ME_SOURCE))
+        // Dwa halo skalowane z zoomem (jak fizyczny zasięg), zewnętrzne bardzo miękkie, wewnętrzne z jasną obwódką
+        style.addLayer(
+            CircleLayer("me-halo-outer", ME_SOURCE).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.linear(), Expression.zoom(),
+                        Expression.stop(12, 18f), Expression.stop(16, 40f), Expression.stop(19, 66f)
+                    )
+                ),
+                PropertyFactory.circleColor("#1E6FE8"),
+                PropertyFactory.circleOpacity(0.08f),
+                PropertyFactory.circleBlur(0.9f)
+            )
+        )
         style.addLayer(
             CircleLayer("me-halo", ME_SOURCE).withProperties(
-                PropertyFactory.circleRadius(22f),
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.linear(), Expression.zoom(),
+                        Expression.stop(12, 11f), Expression.stop(16, 22f), Expression.stop(19, 34f)
+                    )
+                ),
                 PropertyFactory.circleColor("#1E6FE8"),
-                PropertyFactory.circleOpacity(0.2f)
+                PropertyFactory.circleOpacity(0.22f),
+                PropertyFactory.circleBlur(0.35f),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeOpacity(0.5f),
+                PropertyFactory.circleStrokeWidth(1.5f)
+            )
+        )
+        // Stożek światła przed pojazdem (tylko Cockpit, tylko w nawigacji): kierunek jazdy widać z daleka
+        style.addImage("me-beam", CockpitMarker.beam(256))
+        style.addLayer(
+            SymbolLayer("me-beam", ME_SOURCE).withProperties(
+                PropertyFactory.iconImage("me-beam"),
+                PropertyFactory.iconSize(0.7f),
+                PropertyFactory.iconOpacity(0f),
+                PropertyFactory.iconRotate(Expression.toNumber(Expression.get("b"))),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
             )
         )
         // Strzałka pokazująca kierunek jazdy (obraca się razem z Tobą)

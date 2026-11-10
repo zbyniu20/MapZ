@@ -157,6 +157,7 @@ fun MapScreen(mapView: MapView) {
     var screen by remember { mutableStateOf(Screen.MAP) }
     var searchPurpose by remember { mutableStateOf(SearchPurpose.DESTINATION) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+    var drawerOrigin by remember { mutableStateOf(false) }   // ekran otwarto z menu bocznego: „wstecz” wraca do menu
     var showOptions by remember { mutableStateOf(false) }
     var showRoundTrip by remember { mutableStateOf(false) }
     var showFuel by remember { mutableStateOf(false) }
@@ -178,6 +179,7 @@ fun MapScreen(mapView: MapView) {
     var planFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
     var planFuelLoading by remember { mutableStateOf(false) }
     var planFuelError by remember { mutableStateOf<String?>(null) }
+    val planFuelGen = remember { IntArray(1) }   // numer wersji planu: odrzuca spóźnione wyniki stacji
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
@@ -196,7 +198,7 @@ fun MapScreen(mapView: MapView) {
     var openRide by remember { mutableStateOf<Ride?>(null) }
     var shownRide by remember { mutableStateOf<List<GeoPoint>?>(null) }
     var pendingRideExport by remember { mutableStateOf<Ride?>(null) }
-    var sheetCollapsed by remember { mutableStateOf(false) }                // zwinięty dolny panel trasy
+    var sheetCollapsed by remember { mutableStateOf(true) }                 // dolny panel trasy: domyślnie uproszczony (czas, dystans, Start)
     var topPanelPx by remember { mutableStateOf(0) }                         // wysokość górnego panelu
     var navPanelPx by remember { mutableStateOf(0) }                         // wysokość licznika w nawigacji
     var bottomPanelPx by remember { mutableStateOf(0) }                      // wysokość dolnego panelu
@@ -376,6 +378,14 @@ fun MapScreen(mapView: MapView) {
         val reversed = waypoints.reversed()
         waypoints.clear()
         waypoints.addAll(reversed)
+    }
+
+    /** Przestawia punkt trasy z miejsca [from] na miejsce [to] (zmiana kolejności przystanków). */
+    fun moveWaypoint(from: Int, to: Int) {
+        if (from !in waypoints.indices || to !in waypoints.indices || from == to) return
+        importedTrack = null
+        val w = waypoints.removeAt(from)
+        waypoints.add(to, w)
     }
 
     fun exitDirections() {
@@ -685,7 +695,7 @@ fun MapScreen(mapView: MapView) {
                 val loop = withContext(Dispatchers.IO) {
                     RouteApi.roundTrip(start, distanceKm * 1000, seed, curvy, avoid)
                 }
-                val eng = NavigationEngine(loop)
+                val eng = NavigationEngine(loop, computeCurves = false)
                 val vias = listOf(0.2, 0.4, 0.6, 0.8).map { f -> eng.pointAlong(eng.totalM * f) }
                 importedTrack = null
                 selectedPlace = null
@@ -718,15 +728,31 @@ fun MapScreen(mapView: MapView) {
         if (!force && (planFuel.isNotEmpty() || planFuelLoading)) return
         planFuelLoading = true
         planFuelError = null
+        val gen = planFuelGen[0]
         scope.launch {
             try {
-                planFuel = withContext(Dispatchers.IO) { FuelSearch.alongRoute(r) }
+                // Szukanie odcinkami (po ok. 20 km, do 120 km): pierwsze stacje pojawiają się po kilku sekundach
+                val all = withContext(Dispatchers.IO) {
+                    FuelSearch.alongRouteProgressive(
+                        r, aheadM = 120_000.0,
+                        shouldStop = { !isActive || gen != planFuelGen[0] },
+                        onPartial = { part ->
+                            scope.launch {
+                                if (gen == planFuelGen[0]) {
+                                    planFuel = part
+                                    if (part.isNotEmpty()) planFuelLoading = false
+                                }
+                            }
+                        }
+                    )
+                }
+                if (gen == planFuelGen[0]) planFuel = all
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                planFuelError = "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę."
+                if (gen == planFuelGen[0]) planFuelError = "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę."
             } finally {
-                planFuelLoading = false
+                if (gen == planFuelGen[0]) planFuelLoading = false
             }
         }
     }
@@ -741,7 +767,7 @@ fun MapScreen(mapView: MapView) {
         importedTrack = null
         val r = route
         if (r != null && waypoints.size >= 2) {
-            val eng = NavigationEngine(r)
+            val eng = NavigationEngine(r, computeCurves = false)
             val wpAlong = waypoints.map { eng.totalM - eng.update(it.point).remainingM }
             val idx = wpAlong.indexOfFirst { it > st.distanceFromStartM }.let { if (it <= 0) waypoints.lastIndex else it }
             waypoints.add(idx, wp)
@@ -752,7 +778,15 @@ fun MapScreen(mapView: MapView) {
 
     // Przycisk "wstecz" w telefonie: menu → ekran → karta miejsca → podgląd trasy
     BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
-    BackHandler(enabled = !drawerState.isOpen && screen != Screen.MAP) { screen = Screen.MAP }
+    // Powrót z ekranu otwartego z menu bocznego (Moje trasy, Przejazdy, Zapisane…): wraca do menu, nie do samej mapy
+    fun backFromMenuScreen() {
+        val reopen = drawerOrigin
+        screen = Screen.MAP
+        if (reopen) scope.launch { drawerState.open() }
+    }
+    BackHandler(enabled = !drawerState.isOpen && screen != Screen.MAP) {
+        if (screen == Screen.SEARCH) screen = Screen.MAP else backFromMenuScreen()
+    }
     BackHandler(enabled = !drawerState.isOpen && screen == Screen.RIDE_DETAIL) { screen = Screen.RIDES }
     BackHandler(enabled = screen == Screen.MAP && !nav.navigating && selectedPlace == null &&
             waypoints.isEmpty() && poiCategory != null) { closeCategory() }
@@ -987,8 +1021,11 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(waypoints.toList(), settings.avoid) {
         if (nav.navigating) return@LaunchedEffect
         errorText = null
+        planFuelGen[0]++            // trwające szukanie stacji dla starego planu jest już nieaktualne
         planFuel = emptyList()
         planFuelError = null
+        planFuelLoading = false
+        if (waypoints.isEmpty()) sheetCollapsed = true   // nowe planowanie zawsze zaczyna od uproszczonego panelu
         weather = emptyList()
         if (waypoints.size < 2) {
             routes = emptyMap()
@@ -1082,9 +1119,15 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Znacznik pozycji: w nawigacji duży, poza nawigacją delikatnie mniejszy
-    LaunchedEffect(mapStyle, nav.navigating) {
+    LaunchedEffect(mapStyle, nav.navigating, settings.navStyle) {
         mapStyle?.getLayer(ME_ARROW_LAYER)?.setProperties(
             PropertyFactory.iconSize(if (nav.navigating) 1.05f else 0.8f)
+        )
+        // Stożek światła przed pojazdem: tylko w nawigacji i tylko w wyglądzie Cockpit
+        val beamOn = nav.navigating && settings.navStyle != "classic"
+        mapStyle?.getLayer("me-beam")?.setProperties(
+            PropertyFactory.iconSize(if (nav.navigating) 1f else 0.7f),
+            PropertyFactory.iconOpacity(if (beamOn) 1f else 0f)
         )
     }
 
@@ -1095,7 +1138,11 @@ fun MapScreen(mapView: MapView) {
         val st = mapStyle ?: return@LaunchedEffect
         val dark = effectiveStyle == "dark"
         MapStyleTweaks.apply(st, effectiveStyle, classicNav)
-        st.addImage("me-puck", ManeuverIcons.navChevron(96, classicNav))
+        st.addImage("me-puck", if (classicNav) ManeuverIcons.navChevron(96, true) else CockpitMarker.puck(96))
+        // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
+        val haloHex = if (classicNav) "#1E6FE8" else "#A8DD24"
+        st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
+        st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
         if (classicNav) {
             st.getLayer("route-line")?.setProperties(
                 PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6"),
@@ -1151,6 +1198,20 @@ fun MapScreen(mapView: MapView) {
             RouteGradient.apply(st, stops, 1.0, classicNav, dark)
             src.setGeoJson(RouteGradient.line(r))
         }
+    }
+
+    // Przejechana część trasy blednie (jak w Mapach Google): odświeżane co ok. 40 m jazdy, nie przy każdym odczycie GPS
+    val passedBucket = if (nav.navigating) nav.progress?.let { (it.alongM / 40.0).toInt() } else null
+    LaunchedEffect(mapStyle, passedBucket, shownRouteForLine, classicNav, effectiveStyle) {
+        if (passedBucket == null) return@LaunchedEffect
+        val st = mapStyle ?: return@LaunchedEffect
+        val r = shownRouteForLine ?: return@LaunchedEffect
+        if (r.points.size < 2) return@LaunchedEffect
+        val stops = withContext(Dispatchers.Default) { RouteCalcCache.get("gradient", r) { RouteGradient.stops(r) } }
+        val p = nav.progress ?: return@LaunchedEffect
+        val total = p.alongM + p.remainingM
+        val passed = if (total > 0.0) (p.alongM / total) else 0.0
+        RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed)
     }
 
     // Dymek z nazwą następnej ulicy przy miejscu skrętu (jak w Mapach Google)
@@ -1283,7 +1344,7 @@ fun MapScreen(mapView: MapView) {
             val selected = prof == profile
             val img = "route-label-$prof"
             st.addImage(img, RouteBubbles.bitmap(context, formatDuration(r.timeMs), profileLabel(prof),
-                selected, classicNav, dark, dens))
+                selected, classicNav, dark, dens, prof))
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also { f ->
                 f.addStringProperty("img", img)
                 f.addStringProperty("profile", prof)
@@ -1460,15 +1521,15 @@ fun MapScreen(mapView: MapView) {
             }
             MapDrawerContent(
                 onSearch = { menu { openSearch(SearchPurpose.DESTINATION) } },
-                onSaved = { menu { screen = Screen.SAVED } },
-                onLibrary = { menu { screen = Screen.LIBRARY } },
-                onRides = { menu { screen = Screen.RIDES } },
-                onRecentRoutes = { menu { screen = Screen.RECENT_ROUTES } },
-                onRecentPlaces = { menu { screen = Screen.RECENT_PLACES } },
+                onSaved = { menu { drawerOrigin = true; screen = Screen.SAVED } },
+                onLibrary = { menu { drawerOrigin = true; screen = Screen.LIBRARY } },
+                onRides = { menu { drawerOrigin = true; screen = Screen.RIDES } },
+                onRecentRoutes = { menu { drawerOrigin = true; screen = Screen.RECENT_ROUTES } },
+                onRecentPlaces = { menu { drawerOrigin = true; screen = Screen.RECENT_PLACES } },
                 onRoundTrip = { menu { showRoundTrip = true } },
                 onImportGpx = { menu { importGpx() } },
-                onOffline = { menu { screen = Screen.OFFLINE } },
-                onSettings = { menu { screen = Screen.SETTINGS } }
+                onOffline = { menu { drawerOrigin = true; screen = Screen.OFFLINE } },
+                onSettings = { menu { drawerOrigin = true; screen = Screen.SETTINGS } }
             )
         }
     ) {
@@ -1520,7 +1581,9 @@ fun MapScreen(mapView: MapView) {
                                 onAcceptAlt = { NavSession.acceptAlternative() },
                                 onDismissAlt = { NavSession.dismissAlternative() },
                                 onPanelHeight = { navPanelPx = it },
-                                classic = classicNav
+                                classic = classicNav,
+                                simSpeedKmh = nav.simSpeedKmh,
+                                onSimSpeed = { NavSession.setSimSpeed(it) }
                             )
                         }
                     }
@@ -1582,8 +1645,8 @@ fun MapScreen(mapView: MapView) {
                                         onSearch = { openSearch(SearchPurpose.DESTINATION) },
                                         onHome = { home?.let { directionsTo(it) } ?: openSearch(SearchPurpose.HOME) },
                                         onWork = { work?.let { directionsTo(it) } ?: openSearch(SearchPurpose.WORK) },
-                                        onSaved = { screen = Screen.SAVED },
-                                        onRecent = { screen = Screen.RECENT_ROUTES },
+                                        onSaved = { drawerOrigin = false; screen = Screen.SAVED },
+                                        onRecent = { drawerOrigin = false; screen = Screen.RECENT_ROUTES },
                                         onRoundTrip = { showRoundTrip = true },
                                         onImportGpx = { importGpx() },
                                         onDrawRoute = {
@@ -1615,7 +1678,8 @@ fun MapScreen(mapView: MapView) {
                                         onProfile = { if (importedTrack == null) profile = it },
                                         onOptions = { showOptions = true },
                                         movingIndex = movingIndex,
-                                        onStartMove = { i -> setPointIndex = i; openSearch(SearchPurpose.SET_POINT) }
+                                        onStartMove = { i -> setPointIndex = i; openSearch(SearchPurpose.SET_POINT) },
+                                        onMove = { from, to -> moveWaypoint(from, to) }
                                     )
                                 }
                             }
@@ -1663,7 +1727,11 @@ fun MapScreen(mapView: MapView) {
                                     .onSizeChanged { bottomPanelPx = it.height },
                                 horizontalAlignment = Alignment.End
                             ) {
-                                if (!landPlan) {
+                                // Pionowo: przy rozwiniętym panelu trasy przyciski (nagrywanie, moja pozycja) schowane,
+                                // bo wędrowałyby w górę i zasłaniały panel z punktami
+                                val sheetExpanded = selectedPlace == null && waypoints.isNotEmpty() &&
+                                        !sheetCollapsed && route != null
+                                if (!landPlan && !sheetExpanded) {
                                     Box(modifier = Modifier.padding(end = 8.dp, bottom = 12.dp)) {
                                         mapButtons()
                                     }
@@ -1838,21 +1906,21 @@ fun MapScreen(mapView: MapView) {
                         favorites.remove(p)
                         storage.saveFavorites(favorites.toList())
                     },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.RECENT_ROUTES -> RecentRoutesScreen(
                     routes = recentRoutes,
                     onPick = { loadSavedRoute(it) },
                     onClear = { storage.clearRecentRoutes(); recentRoutes.clear() },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.RECENT_PLACES -> RecentPlacesScreen(
                     places = recentPlaces,
                     onPick = { showPlace(it) },
                     onClear = { storage.clearRecentPlaces(); recentPlaces.clear() },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.LIBRARY -> LibraryScreen(
@@ -1867,7 +1935,7 @@ fun MapScreen(mapView: MapView) {
                         library.clear()
                         library.addAll(list)
                     },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.RIDES -> RidesScreen(
@@ -1877,7 +1945,7 @@ fun MapScreen(mapView: MapView) {
                         openRide = ride
                         screen = Screen.RIDE_DETAIL
                     },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.RIDE_DETAIL -> {
@@ -1933,7 +2001,7 @@ fun MapScreen(mapView: MapView) {
                     onDownloadNetherlands = {
                         offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, settings.mapStyle)
                     },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
 
                 Screen.SETTINGS -> SettingsScreen(
@@ -1943,7 +2011,7 @@ fun MapScreen(mapView: MapView) {
                     onSettingsChange = { updateSettings(it) },
                     onClearRoutes = { storage.clearRecentRoutes(); recentRoutes.clear() },
                     onClearPlaces = { storage.clearRecentPlaces(); recentPlaces.clear() },
-                    onBack = { screen = Screen.MAP }
+                    onBack = { backFromMenuScreen() }
                 )
             }
         }

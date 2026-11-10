@@ -1,17 +1,22 @@
 package com.motonav.app
 
 import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlin.math.hypot
@@ -82,7 +87,6 @@ object CockpitManeuverIcons {
                 }
                 shape.context.forEach { c.drawPath(parse(it, s).path, context) }
                 val parsed = parse(shape.route, s)
-                c.drawPath(parsed.path, route)
                 // Grot strzałki na końcu trasy, w kierunku ostatniego odcinka
                 val ex = parsed.endX
                 val ey = parsed.endY
@@ -101,7 +105,27 @@ object CockpitManeuverIcons {
                     lineTo(ex - nx * aw, ey - ny * aw)
                     close()
                 }
+                // Poświata pod trasą i grotem (rozmyta), potem ostra trasa i jasny odblask pośrodku:
+                // strzałka wygląda jak świecąca rurka, a nie płaski rysunek
+                val glow = Paint(route).apply {
+                    strokeWidth = width * 1.7f
+                    alpha = 80
+                    maskFilter = BlurMaskFilter(s * 0.05f, BlurMaskFilter.Blur.NORMAL)
+                }
+                val glowHead = Paint(fill).apply {
+                    alpha = 80
+                    maskFilter = BlurMaskFilter(s * 0.05f, BlurMaskFilter.Blur.NORMAL)
+                }
+                c.drawPath(parsed.path, glow)
+                c.drawPath(head, glowHead)
+                c.drawPath(parsed.path, route)
                 c.drawPath(head, fill)
+                val shine = Paint(route).apply {
+                    this.color = android.graphics.Color.WHITE
+                    alpha = 85
+                    strokeWidth = width * 0.22f
+                }
+                c.drawPath(parsed.path, shine)
             }
         }
         return bmp
@@ -175,5 +199,14 @@ fun CockpitManeuverIcon(sign: Int, sizeDp: Int, color: Color = Cockpit.Accent) {
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
     )
     val bmp = remember(sign, px, argb) { CockpitManeuverIcons.bitmap(sign, px, argb).asImageBitmap() }
-    Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(sizeDp.dp))
+    // Przy zmianie manewru ikona „wskakuje” na sprężynie (skala czytana tylko przy rysowaniu)
+    val pop = remember(sign) { Animatable(0.78f) }
+    LaunchedEffect(sign) { pop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f)) }
+    Image(
+        bitmap = bmp, contentDescription = null,
+        modifier = Modifier.size(sizeDp.dp).graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        }
+    )
 }

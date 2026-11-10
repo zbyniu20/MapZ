@@ -3,9 +3,11 @@ package com.motonav.app
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.core.content.res.ResourcesCompat
 
@@ -49,7 +51,8 @@ object RouteBubbles {
         selected: Boolean,
         classic: Boolean,
         dark: Boolean,
-        density: Float
+        density: Float,
+        profile: String = ""
     ): Bitmap {
         val bg: Int
         val fg: Int
@@ -107,16 +110,28 @@ object RouteBubbles {
         val timeH = timePaint.fontMetrics.let { it.descent - it.ascent }
         val labelH = labelPaint.fontMetrics.let { it.descent - it.ascent }
 
-        val boxW = maxOf(timeW, labelW) + 2 * padH
+        // Kolorowa kropka przy nazwie wariantu: kolory jak na skali krętości (prosto → niebieski, kręto → limonka, bardzo → czerwony)
+        val dotColor = when (profile) {
+            "auto" -> android.graphics.Color.parseColor(CURVY_COOL)
+            "kreta" -> android.graphics.Color.parseColor(CURVY_MID)
+            "bardzo" -> android.graphics.Color.parseColor(CURVY_HOT)
+            else -> 0
+        }
+        val dotR = if (dotColor != 0) 3.4f * density else 0f
+        val labelExtra = if (dotColor != 0) 2 * dotR + 4f * density else 0f
+        val boxW = maxOf(timeW, labelW + labelExtra) + 2 * padH
         val boxH = timeH + gap + labelH + 2 * padV
-        val w = (boxW + 2 * stroke).toInt() + 1
-        val h = (boxH + tail + 2 * stroke).toInt() + 1
+        // Zapas na cień (wybrany dymek ma większą poświatę); na dole tylko mały zapas, żeby ogonek zostawał przy trasie
+        val m = (if (selected) 9f else 6f) * density
+        val mb = 2f * density
+        val w = (boxW + 2 * stroke + 2 * m).toInt() + 1
+        val h = (boxH + tail + 2 * stroke + m + mb).toInt() + 1
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
         // Kształt: prostokąt + ogonek na dole pośrodku
-        val box = RectF(stroke, stroke, stroke + boxW, stroke + boxH)
+        val box = RectF(m + stroke, m + stroke, m + stroke + boxW, m + stroke + boxH)
         val shape = Path().apply {
             addRoundRect(box, radius, radius, Path.Direction.CW)
             val cx = w / 2f
@@ -133,16 +148,32 @@ object RouteBubbles {
             color = border
             style = Paint.Style.STROKE
             strokeWidth = stroke
+            // Cień pod dymkiem; wybrany dymek Cockpit świeci limonką
+            if (selected && !classic) setShadowLayer(8f * density, 0f, 0f, 0xCCA8DD24.toInt())
+            else setShadowLayer(5f * density, 0f, 1.5f * density, 0x66000000)
         }
         c.drawPath(shape, line)
         c.drawPath(shape, fill)
+        // Delikatny jasny odblask od góry (głębia)
+        val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, box.top, 0f, box.bottom, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        }
+        c.drawRoundRect(box, radius, radius, gloss)
 
         // Tekst: czas (duży) i nazwa wariantu (mała), wyśrodkowane
         val cx = w / 2f
         var y = box.top + padV - timePaint.fontMetrics.ascent
         c.drawText(time, cx - timeW / 2f, y, timePaint)
         y += timePaint.fontMetrics.descent + gap - labelPaint.fontMetrics.ascent
-        c.drawText(label, cx - labelW / 2f, y, labelPaint)
+        val gx = cx - (labelW + labelExtra) / 2f
+        if (dotColor != 0) {
+            val dy = y + (labelPaint.fontMetrics.ascent + labelPaint.fontMetrics.descent) / 2f
+            val dotFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor; style = Paint.Style.FILL }
+            val dotLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = border; style = Paint.Style.STROKE; strokeWidth = density }
+            c.drawCircle(gx + dotR, dy, dotR, dotFill)
+            c.drawCircle(gx + dotR, dy, dotR, dotLine)
+        }
+        c.drawText(label, gx + labelExtra, y, labelPaint)
         return bmp
     }
 

@@ -1,0 +1,366 @@
+package com.motonav.app
+
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
+
+// =====================================================================
+// Efekty graficzne widoku Cockpit: głębia paneli, poświata skrętu, wskaźniki rysowane ręcznie.
+// Wszystkie animacje są czytane dopiero w fazie rysowania, więc nie wywołują ponownego składania ekranu.
+// =====================================================================
+
+/** Strona skrętu dla efektów świetlnych: -1 = w lewo, +1 = w prawo, 0 = prosto / rondo / cel. */
+fun turnSide(sign: Int?): Int = when (sign) {
+    Sign.LEFT, Sign.SHARP_LEFT, Sign.SLIGHT_LEFT, Sign.KEEP_LEFT, Sign.U_TURN_LEFT -> -1
+    Sign.RIGHT, Sign.SHARP_RIGHT, Sign.SLIGHT_RIGHT, Sign.KEEP_RIGHT, Sign.U_TURN_RIGHT -> 1
+    else -> 0
+}
+
+/**
+ * Głębia panelu: delikatne rozjaśnienie u góry i przyciemnienie u dołu (pod treścią), a na wierzchu
+ * cienka krawędź, jasna od góry i ciemna od dołu, jakby światło padało z góry.
+ * Stosować na pierwszym elemencie wewnątrz Surface (przed padding), z tym samym promieniem rogów.
+ */
+fun Modifier.cockpitDepth(corner: Dp): Modifier = drawWithCache {
+    val r = corner.toPx()
+    val sw = 1.dp.toPx()
+    val body = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.055f),
+        0.45f to Color.Transparent,
+        1f to Color.Black.copy(alpha = 0.16f)
+    )
+    val edge = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.34f),
+        0.35f to Color.White.copy(alpha = 0.05f),
+        1f to Color.Black.copy(alpha = 0.30f)
+    )
+    val edgeTopLeft = Offset(sw / 2f, sw / 2f)
+    val edgeSize = Size(size.width - sw, size.height - sw)
+    val edgeRadius = CornerRadius((r - sw / 2f).coerceAtLeast(0f))
+    onDrawWithContent {
+        drawRoundRect(body, cornerRadius = CornerRadius(r))
+        drawContent()
+        drawRoundRect(edge, topLeft = edgeTopLeft, size = edgeSize, cornerRadius = edgeRadius, style = Stroke(sw))
+    }
+}
+
+// Shader AGSL (Android 13+): światło wypływające od strony skrętu, z wolno płynącymi falami
+private const val AURORA_AGSL = """
+uniform float2 iRes;
+uniform float iTime;
+uniform float iSide;
+uniform float iPower;
+uniform float3 iAccent;
+
+half4 main(float2 p) {
+    float2 uv = p / iRes;
+    float aspect = iRes.x / iRes.y;
+    float2 src = float2(0.5 + 0.62 * iSide, 0.5);
+    float2 d = float2((uv.x - src.x) * aspect, uv.y - src.y);
+    float dist = length(d);
+    float glow = exp(-dist * 1.35);
+    float wave = 0.5 + 0.5 * sin(dist * 9.0 - iTime * 2.6);
+    float bands = smoothstep(0.55, 1.0, wave) * exp(-dist * 0.9);
+    float a = clamp((glow * 0.55 + bands * 0.22) * iPower, 0.0, 1.0);
+    return half4(iAccent * a, a);
+}
+"""
+
+@RequiresApi(33)
+private object AuroraShader {
+    fun create(): Any? = try { RuntimeShader(AURORA_AGSL) } catch (e: Exception) { null }
+
+    fun brush(shader: Any, w: Float, h: Float, time: Float, side: Float, power: Float, accent: Color): Brush {
+        val s = shader as RuntimeShader
+        s.setFloatUniform("iRes", w, h)
+        s.setFloatUniform("iTime", time)
+        s.setFloatUniform("iSide", side)
+        s.setFloatUniform("iPower", power)
+        s.setFloatUniform("iAccent", accent.red, accent.green, accent.blue)
+        return ShaderBrush(s)
+    }
+}
+
+/**
+ * Poświata skrętu: tło karty rozświetla się od strony, w którą skręcasz, tym mocniej, im bliżej manewru.
+ * [power] (0..1) jest czytane tylko podczas rysowania. Animacja czasu działa wyłącznie, gdy poświata jest widoczna.
+ * Android 13+: shader AGSL z płynącymi falami. Starsze: zwykły gradient o tym samym znaczeniu.
+ */
+fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifier = composed {
+    val powerNow by rememberUpdatedState(power)
+    val shader: Any? = remember { if (Build.VERSION.SDK_INT >= 33) AuroraShader.create() else null }
+    val time = remember { mutableStateOf(0f) }
+    val active by remember { derivedStateOf { powerNow() > 0.02f } }
+    LaunchedEffect(active) {
+        if (active) {
+            val start = withFrameNanos { it }
+            while (true) {
+                withFrameNanos { time.value = (it - start) / 1_000_000_000f }
+            }
+        }
+    }
+    drawBehind {
+        val p = powerNow().coerceIn(0f, 1f)
+        if (p <= 0.02f) return@drawBehind
+        val brush = if (shader != null && Build.VERSION.SDK_INT >= 33) {
+            AuroraShader.brush(shader, size.width, size.height, time.value, side.toFloat(), p, accent)
+        } else {
+            Brush.radialGradient(
+                colors = listOf(accent.copy(alpha = 0.45f * p), Color.Transparent),
+                center = Offset(size.width * (0.5f + 0.62f * side), size.height / 2f),
+                radius = size.width * 0.8f
+            )
+        }
+        drawRect(brush)
+    }
+}
+
+/**
+ * Pierścień odległości do manewru: zamyka się płynnie (sprężyna), świeci poświatą, ma jasną „głowicę”
+ * na końcu łuku, a tuż przed manewrem ([urgent]) poświata pulsuje.
+ */
+@Composable
+fun CockpitTurnRing(frac: Float, urgent: Boolean, stroke: Dp, modifier: Modifier = Modifier) {
+    val anim = animateFloatAsState(
+        targetValue = frac.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 60f), label = "turnRing"
+    )
+    val pulse: State<Float>? = if (urgent) {
+        rememberInfiniteTransition(label = "turnRingPulse").animateFloat(
+            initialValue = 0.35f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(520), RepeatMode.Reverse), label = "turnRingPulseValue"
+        )
+    } else null
+    Canvas(modifier = modifier) {
+        val sw = stroke.toPx()
+        val f = anim.value
+        val p = pulse?.value ?: 1f
+        val tl = Offset(sw / 2f, sw / 2f)
+        val sz = Size(size.width - sw, size.height - sw)
+        // Tor z rowkiem pośrodku
+        drawArc(Color(0xFF2A2F37), 0f, 360f, false, tl, sz, style = Stroke(sw))
+        drawArc(Color.Black.copy(alpha = 0.35f), 0f, 360f, false, tl, sz, style = Stroke(sw * 0.3f))
+        if (f > 0.002f) {
+            val sweep = 360f * f
+            // Poświata: trzy coraz szersze i słabsze warstwy
+            for (i in 3 downTo 1) {
+                drawArc(Cockpit.Accent.copy(alpha = 0.07f * p * (4 - i)), -90f, sweep, false, tl, sz,
+                    style = Stroke(sw + i * 5.dp.toPx(), cap = StrokeCap.Round))
+            }
+            drawArc(Cockpit.Accent, -90f, sweep, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
+            // Odblask: wąski jasny pasek, łuk wygląda jak świecąca rurka
+            drawArc(Color.White.copy(alpha = 0.28f), -90f, sweep, false, tl, sz,
+                style = Stroke(sw * 0.28f, cap = StrokeCap.Round))
+            // Głowica na końcu łuku
+            val ang = Math.toRadians((-90f + sweep).toDouble())
+            val rr = sz.width / 2f
+            val head = Offset(size.width / 2f + rr * cos(ang).toFloat(), size.height / 2f + rr * sin(ang).toFloat())
+            drawCircle(Cockpit.Accent.copy(alpha = 0.30f * p), sw * 1.25f, head)
+            drawCircle(Color.White, sw * 0.32f, head)
+        }
+    }
+}
+
+/**
+ * Prędkościomierz Cockpit: ta sama geometria co dotąd (łuk 240°), ale wskazanie dochodzi płynnie (sprężyna),
+ * łuk ma poświatę, odblask i jasną głowicę, a tor jest podzielony nacięciami co 20 km/h.
+ * Biała kreska to ograniczenie prędkości, część powyżej ograniczenia jest czerwona.
+ */
+@Composable
+fun CockpitSpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifier) {
+    val scale = if ((speedKmh ?: 0) > 150) 220f else 160f
+    val anim = animateFloatAsState(
+        targetValue = (speedKmh ?: 0).toFloat(),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 70f), label = "speedGauge"
+    )
+    Canvas(modifier = modifier) {
+        val stroke = 10.dp.toPx()
+        val r = minOf(size.width / 2f, size.height * 0.62f) - stroke
+        val cx = size.width / 2f
+        val cy = size.height * 0.58f
+        val topLeft = Offset(cx - r, cy - r)
+        val arcSize = Size(r * 2f, r * 2f)
+        fun sweepFor(v: Float): Float = 240f * (v / scale).coerceIn(0f, 1f)
+        fun polar(angDeg: Float, radius: Float): Offset {
+            val a = Math.toRadians(angDeg.toDouble())
+            return Offset(cx + radius * cos(a).toFloat(), cy + radius * sin(a).toFloat())
+        }
+        // Tor z rowkiem pośrodku
+        drawArc(Color(0xFF262B33), 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        drawArc(Color.Black.copy(alpha = 0.30f), 150f, 240f, false, topLeft, arcSize,
+            style = Stroke(stroke * 0.3f, cap = StrokeCap.Round))
+
+        // Strefa powyżej ograniczenia prędkości: słaba czerwona poświata na torze
+        if (limit != null) {
+            val ls = sweepFor(limit.toFloat())
+            if (ls < 239f) {
+                drawArc(Cockpit.Danger.copy(alpha = 0.22f), 150f + ls, 240f - ls, false, topLeft, arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Butt))
+            }
+        }
+
+        val v = anim.value
+        val vSweep = sweepFor(v)
+        if (v > 0.5f) {
+            val lim = limit?.toFloat()
+            val over = lim != null && v > lim
+            val headColor = if (over) Cockpit.Danger else Cockpit.Accent
+            for (i in 3 downTo 1) {
+                drawArc(headColor.copy(alpha = 0.06f * (4 - i)), 150f, vSweep, false, topLeft, arcSize,
+                    style = Stroke(stroke + i * 4.dp.toPx(), cap = StrokeCap.Round))
+            }
+            if (over && lim != null) {
+                val limSweep = sweepFor(lim)
+                drawArc(Cockpit.Accent, 150f, limSweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(Cockpit.Danger, 150f + limSweep, vSweep - limSweep, false, topLeft, arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+            } else {
+                drawArc(Cockpit.Accent, 150f, vSweep, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            drawArc(Color.White.copy(alpha = 0.26f), 150f, vSweep, false, topLeft, arcSize,
+                style = Stroke(stroke * 0.26f, cap = StrokeCap.Round))
+            val head = polar(150f + vSweep, r)
+            drawCircle(headColor.copy(alpha = 0.32f), stroke * 1.15f, head)
+            drawCircle(Color.White, stroke * 0.30f, head)
+        }
+        // Nacięcia co 20 km/h
+        var t = 20f
+        while (t < scale) {
+            val a = 150f + sweepFor(t)
+            drawLine(Color(0xFF12151A).copy(alpha = 0.85f), polar(a, r - stroke * 0.5f), polar(a, r + stroke * 0.5f),
+                strokeWidth = 1.5.dp.toPx())
+            t += 20f
+        }
+        // Ograniczenie prędkości: biała kreska z miękką otoczką
+        if (limit != null) {
+            val a = 150f + sweepFor(limit.toFloat())
+            val inner = polar(a, r - stroke * 1.4f)
+            val outer = polar(a, r + stroke * 0.8f)
+            drawLine(Color.White.copy(alpha = 0.22f), inner, outer, strokeWidth = 7.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(Color.White, inner, outer, strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+        }
+    }
+}
+
+/**
+ * Reakcja przycisku na dotyk: po wciśnięciu lekko się „zapada”, po puszczeniu odskakuje na sprężynie.
+ * Skala jest czytana tylko w fazie rysowania (graphicsLayer), więc dotyk nie wywołuje ponownego składania.
+ */
+fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.9f): Modifier = composed {
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(source) {
+        source.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> launch { scale.animateTo(pressed, spring(dampingRatio = 0.6f, stiffness = 900f)) }
+                is PressInteraction.Release, is PressInteraction.Cancel ->
+                    launch { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) }
+            }
+        }
+    }
+    graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }
+}
+
+/**
+ * Światło krawędzi ekranu: przed skrętem rozświetla się krawędź od strony skrętu (cały ekran, nie tylko karta),
+ * a przy mocnym przekroczeniu prędkości pulsują na czerwono obie krawędzie.
+ * Moce ([turnPower], [dangerPower]) są czytane tylko w fazie rysowania. Dotyk przechodzi przez efekt bez zmian.
+ */
+fun Modifier.cockpitEdgeLight(
+    side: Int,
+    accent: Color,
+    danger: Color,
+    turnPower: () -> Float,
+    dangerPower: () -> Float
+): Modifier = drawBehind {
+    val t = turnPower().coerceIn(0f, 1f)
+    if (t > 0.01f && side != 0) {
+        val w = size.width * 0.22f
+        if (side > 0) {
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, accent.copy(alpha = 0.42f * t)),
+                    startX = size.width - w, endX = size.width),
+                topLeft = Offset(size.width - w, 0f), size = Size(w, size.height)
+            )
+        } else {
+            drawRect(
+                Brush.horizontalGradient(listOf(accent.copy(alpha = 0.42f * t), Color.Transparent),
+                    startX = 0f, endX = w),
+                topLeft = Offset(0f, 0f), size = Size(w, size.height)
+            )
+        }
+    }
+    val d = dangerPower().coerceIn(0f, 1f)
+    if (d > 0.01f) {
+        val w = size.width * 0.16f
+        drawRect(
+            Brush.horizontalGradient(listOf(danger.copy(alpha = 0.5f * d), Color.Transparent), startX = 0f, endX = w),
+            topLeft = Offset(0f, 0f), size = Size(w, size.height)
+        )
+        drawRect(
+            Brush.horizontalGradient(listOf(Color.Transparent, danger.copy(alpha = 0.5f * d)),
+                startX = size.width - w, endX = size.width),
+            topLeft = Offset(size.width - w, 0f), size = Size(w, size.height)
+        )
+    }
+}
+
+/**
+ * Pasek postępu trasy przy górnej krawędzi dolnego panelu: wypełnia się z przejechanym dystansem,
+ * ma jasną głowicę z poświatą. Rysowany tuż pod krawędzią (z odsunięciem od zaokrąglonych rogów).
+ */
+fun Modifier.cockpitTripLine(inset: Dp = 28.dp, fraction: () -> Float): Modifier = drawBehind {
+    val f = fraction().coerceIn(0f, 1f)
+    val x0 = inset.toPx()
+    val x1 = size.width - x0
+    val h = 3.dp.toPx()
+    val y = 4.dp.toPx()
+    if (x1 <= x0) return@drawBehind
+    drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(x0, y - h / 2f), Size(x1 - x0, h), CornerRadius(h))
+    if (f > 0.002f) {
+        val xe = x0 + (x1 - x0) * f
+        drawRoundRect(Cockpit.Accent.copy(alpha = 0.9f), Offset(x0, y - h / 2f), Size(xe - x0, h), CornerRadius(h))
+        drawCircle(Cockpit.Accent.copy(alpha = 0.35f), 6.dp.toPx(), Offset(xe, y))
+        drawCircle(Color.White, 2.dp.toPx(), Offset(xe, y))
+    }
+}

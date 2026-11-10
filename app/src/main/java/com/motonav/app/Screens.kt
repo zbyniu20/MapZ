@@ -4,6 +4,17 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +76,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -88,7 +100,15 @@ fun ScreenScaffold(
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.statusBarsPadding().navigationBarsPadding()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth()
+                    .drawBehind {
+                        val h = 1.5.dp.toPx()
+                        drawRect(
+                            Brush.horizontalGradient(listOf(Cockpit.Accent.copy(alpha = 0.75f), Color.Transparent)),
+                            topLeft = Offset(0f, size.height - h), size = Size(size.width, h)
+                        )
+                    }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
@@ -107,34 +127,23 @@ fun ScreenScaffold(
     }
 }
 
-/** Zaokrąglony przycisk-przełącznik, np. "Najszybsza" / "Kręta". */
+/** Zaokrąglony przycisk-przełącznik, np. "Najszybsza" / "Kręta": ten sam wygląd co skróty na mapie. */
 @Composable
 fun ProfilePill(label: String, selected: Boolean, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 4.dp
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
+    ChipButton(label, null, selected, onClick)
 }
 
-/** Okrągła ikonka w kolorze aplikacji. */
+/** Okrągła ikonka w kolorze aplikacji: wyróżniona świeci limonkową poświatą, każda ma delikatną głębię. */
 @Composable
 fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
     Surface(
         shape = CircleShape,
         color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.size(40.dp)
+        modifier = Modifier.size(44.dp).drawBehind {
+            if (highlighted) drawCircle(Cockpit.Accent.copy(alpha = 0.22f), size.minDimension / 2f + 4.dp.toPx())
+        }
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.cockpitDepth(22.dp)) {
             Icon(
                 icon,
                 contentDescription = null,
@@ -158,6 +167,7 @@ fun PlaceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .heightIn(min = 64.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -177,7 +187,7 @@ fun PlaceRow(
         }
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
-                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek")
+                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek", tint = Cockpit.Accent)
             }
         }
     }
@@ -195,6 +205,7 @@ fun SuggestionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onFill)
+            .heightIn(min = 64.dp)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -215,7 +226,7 @@ fun SuggestionRow(
         TextButton(onClick = onSelect) { Text("Wybierz") }
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
-                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek")
+                Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek", tint = Cockpit.Accent)
             }
         }
     }
@@ -223,13 +234,20 @@ fun SuggestionRow(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(
-        text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)
-    )
+    Row(
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(Cockpit.Accent))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text.uppercase(),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp
+        )
+    }
 }
 
 @Composable
@@ -815,7 +833,8 @@ fun SettingsScreen(
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RadioButton(selected = settings.navStyle == key, onClick = { onSettingsChange(settings.copy(navStyle = key)) })
+                    RadioButton(selected = settings.navStyle == key, onClick = { onSettingsChange(settings.copy(navStyle = key)) },
+                        colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
                     Spacer(Modifier.width(6.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(label, style = MaterialTheme.typography.bodyLarge)
@@ -872,10 +891,11 @@ private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onT
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        androidx.compose.material3.RadioButton(selected = selected, onClick = onSelect)
+        androidx.compose.material3.RadioButton(selected = selected, onClick = onSelect,
+            colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onTest) { Text("Posłuchaj") }
+        TextButton(onClick = onTest) { Text("Posłuchaj", color = Cockpit.Accent, fontWeight = FontWeight.SemiBold) }
     }
 }
 
@@ -885,6 +905,7 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onChange(!checked) }
+            .heightIn(min = 68.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -893,7 +914,14 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.Accent, checkedBorderColor = Cockpit.Accent,
+                uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Color(0xFF2A2F37),
+                uncheckedBorderColor = Color.White.copy(alpha = 0.18f)
+            )
+        )
     }
 }
 
@@ -1034,7 +1062,14 @@ private fun OfflineOption(title: String, subtitle: String, enabled: Boolean, onC
             Text(subtitle, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text("Pobierz", color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = if (enabled) Cockpit.Accent.copy(alpha = 0.16f) else Color.Transparent,
+            border = BorderStroke(1.dp, if (enabled) Cockpit.Accent.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline)
+        ) {
+            Text("Pobierz", color = if (enabled) Cockpit.Accent else MaterialTheme.colorScheme.outline,
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        }
     }
 }

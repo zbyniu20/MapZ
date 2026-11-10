@@ -48,6 +48,7 @@ object NavSession {
         val voiceOn: Boolean = true,
         val voiceMode: String = "all",
         val simulate: Boolean = false,
+        val simSpeedKmh: Int = 60,             // prędkość jazdy w trybie testowym (suwak na ekranie nawigacji)
         // Ostrzeżenia (zakręty, fotoradary) i stacje paliw na trasie
         val hazardText: String? = null,
         val hazardKind: String? = null,        // "curve", "camera", "section"
@@ -104,6 +105,8 @@ object NavSession {
     private val announcedCurves = mutableSetOf<Double>()
     private val announcedCameras = mutableSetOf<Double>()
     private var fuelJob: Job? = null
+    private var fuelRoute: RouteResult? = null     // trasa, dla której mamy (lub liczymy) stacje
+    private var fuelCoveredToM = 0.0               // do jakiej odległości od startu trasy stacje są już wczytane
     private var cameraJob: Job? = null
     private var trafficJob: Job? = null
     private val announcedIncidents = mutableSetOf<String>()
@@ -184,7 +187,7 @@ object NavSession {
     private fun recomputeViaAlongs(route: RouteResult) {
         viaAlongs.clear()
         if (remaining.size <= 1) return
-        val measure = NavigationEngine(route)
+        val measure = NavigationEngine(route, computeCurves = false)
         for (i in 0 until remaining.size - 1) {
             val pr = measure.update(remaining[i])
             viaAlongs.add(if (pr.distanceToRouteM < 200.0) measure.totalM - pr.remainingM else Double.MAX_VALUE)
@@ -597,7 +600,7 @@ object NavSession {
         val route = st.route ?: return
         val from = st.location ?: return
 
-        val measure = NavigationEngine(route)
+        val measure = NavigationEngine(route, computeCurves = false)
         val stopAlong = measure.totalM - measure.update(point).remainingM
         var index = remaining.size - 1
         for (i in remaining.indices) {
@@ -844,6 +847,22 @@ object NavSession {
 
     private fun roundSpeech(m: Double): Int = maxOf(50, ((m / 50).toInt()) * 50)
 
+    // Kształt serii zakrętów zależy tylko od trasy i granic serii: liczymy go raz, a nie przy każdym odczycie GPS
+    private var shapeEng: NavigationEngine? = null
+    private var shapeFrom = Double.NaN
+    private var shapeTo = Double.NaN
+    private var shapeCache: List<GeoPoint> = emptyList()
+
+    private fun seriesShape(eng: NavigationEngine, from: Double, to: Double): List<GeoPoint> {
+        if (shapeEng === eng && shapeFrom == from && shapeTo == to) return shapeCache
+        val shape = simplifyShape(eng.segment(from - 30.0, to + 30.0), 60)
+        shapeEng = eng
+        shapeFrom = from
+        shapeTo = to
+        shapeCache = shape
+        return shape
+    }
+
     /**
      * Najbliższy zakręt albo seria zakrętów: zakręty, między którymi jest mniej niż 300 m prostej,
      * łączymy w jedną serię. Zalecana prędkość liczona dla najostrzejszego zakrętu w serii.
@@ -878,7 +897,7 @@ object NavSession {
             startKey = first.startAlongM,
             curveKeys = keys,
             description = first.describe(),
-            shape = simplifyShape(eng.segment(first.startAlongM - 30.0, last.endAlongM + 30.0), 60)
+            shape = seriesShape(eng, first.startAlongM, last.endAlongM)
         )
     }
 
@@ -991,24 +1010,47 @@ object NavSession {
         }
     }
 
-    /** Stacje paliw wzdłuż aktualnej trasy (także na żądanie, np. przycisk ⛽). */
-    fun loadFuel(route: RouteResult? = _state.value.route) {
+    /**
+     * Stacje paliw wzdłuż aktualnej trasy (także na żądanie, np. przycisk ⛽).
+     *
+     * Szybko i oszczędnie dla serwerów:
+     * - jeśli stacje dla tej trasy są już wczytane (albo właśnie się wczytują), nie szukamy od nowa,
+     *   tylko korzystamy z tego, co jest (wcześniej każde stuknięcie ⛽ przerywało trwające szukanie);
+     * - szukamy odcinkami po ok. 20 km (do 80 km przed Tobą): pierwsze stacje pojawiają się po kilku sekundach,
+     *   a lista rośnie na bieżąco; nieudany odcinek nie kasuje już reszty;
+     * - błąd pokazujemy dopiero, gdy nie uda się pierwszy odcinek (po jednej ponownej próbie);
+     * - [force] = true (np. „Spróbuj ponownie”) wymusza nowe szukanie.
+     */
+    fun loadFuel(route: RouteResult? = _state.value.route, force: Boolean = false) {
         val r = route ?: return
+        val st = _state.value
+        val from = st.progress?.alongM ?: 0.0
+        if (!force && fuelRoute === r) {
+            // trwa szukanie dla tej samej trasy: nie przerywamy go
+            if (fuelJob?.isActive == true) return
+            // stacje już są i pokrywają okolicę przed Tobą: nic do roboty
+            if (st.fuelError == null && st.fuel.isNotEmpty() && fuelCoveredToM >= from + 25_000.0) return
+        }
         fuelJob?.cancel()
+        fuelRoute = r
+        fuelCoveredToM = 0.0
         update { it.copy(fuelLoading = true, fuelError = null) }
         fuelJob = scope.launch {
-            val from = (_state.value.progress?.alongM ?: 0.0)
             try {
-                // Najpierw 80 km przed Tobą; gdy serwery nie zdążą, druga próba na krótszym odcinku (30 km)
-                val stations = try {
-                    withContext(Dispatchers.IO) { FuelSearch.alongRoute(r, fromM = from, aheadM = 80_000.0) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    delay(800)
-                    withContext(Dispatchers.IO) { FuelSearch.alongRoute(r, fromM = from, aheadM = 30_000.0) }
+                val all = withContext(Dispatchers.IO) {
+                    FuelSearch.alongRouteProgressive(
+                        r, fromM = from, aheadM = 80_000.0,
+                        shouldStop = { !isActive },
+                        onPartial = { part ->
+                            // wynik cząstkowy na głównym wątku; pomijamy spóźnione wyniki starej trasy
+                            scope.launch {
+                                if (fuelRoute === r) update { it.copy(fuel = part, fuelLoading = part.isEmpty()) }
+                            }
+                        }
+                    )
                 }
-                update { it.copy(fuel = stations, fuelLoading = false) }
+                fuelCoveredToM = from + 80_000.0
+                update { it.copy(fuel = all, fuelLoading = false) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -1020,6 +1062,14 @@ object NavSession {
         }
     }
 
+    /** Ostatnie ok. 10 km trasy, które już przejechałeś: nowa trasa ma unikać powrotu tą samą drogą. */
+    private fun traveledPath(): List<GeoPoint> {
+        val eng = engine ?: return emptyList()
+        val along = _state.value.progress?.alongM ?: return emptyList()
+        if (along < 100.0) return emptyList()
+        return eng.segment((along - 10_000.0).coerceAtLeast(0.0), along)
+    }
+
     private fun reroute(from: GeoPoint, force: Boolean) {
         if (remaining.isEmpty()) return
         if (_state.value.rerouting && !force) return
@@ -1029,11 +1079,13 @@ object NavSession {
         val avoid = settings().avoid
         val wasSimulating = simJob?.isActive == true
         val oldRemainingMs = _state.value.progress?.remainingTimeMs
+        val usedPath = traveledPath()
         scope.launch {
             try {
                 val blocked = avoidedClosures.toList()
-                val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, blocked) }
-                engine = NavigationEngine(r)
+                val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, blocked, usedPath) }
+                val newEngine = withContext(Dispatchers.Default) { NavigationEngine(r) }
+                engine = newEngine
                 routeGen++
                 recomputeViaAlongs(r)
                 planner = AnnouncementPlanner()
@@ -1063,14 +1115,22 @@ object NavSession {
         }
     }
 
+    /** Prędkość jazdy w trybie testowym (km/h), ustawiana suwakiem. */
+    fun setSimSpeed(kmh: Int) {
+        val v = kmh.coerceIn(10, 200)
+        if (_state.value.simSpeedKmh != v) update { it.copy(simSpeedKmh = v) }
+    }
+
     private fun startSimulation() {
         simJob?.cancel()
         val eng = engine ?: return
         simJob = scope.launch {
             var d = 0.0
             while (isActive && _state.value.navigating && !_state.value.arrived) {
-                handleLocation(eng.pointAlong(d), eng.bearingAlong(d), (SIM_SPEED_MS * 3.6).toInt())
-                d += SIM_SPEED_MS
+                // Prędkość z suwaka: zmiana działa od następnego kroku (co sekundę)
+                val kmh = _state.value.simSpeedKmh
+                handleLocation(eng.pointAlong(d), eng.bearingAlong(d), kmh)
+                d += kmh / 3.6
                 delay(1000)
             }
         }
