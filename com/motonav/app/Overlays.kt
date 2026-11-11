@@ -609,6 +609,8 @@ fun DirectionsSheet(
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Poziomo zawsze zwarty widok: czas, dystans i Start (bez szczegółów i bez przycisku zwijania)
     val compact = collapsed || landscapeNow
+    var showManeuvers by remember { mutableStateOf(false) }   // lista manewrów trasy (do sprawdzania, którędy prowadzi trasa)
+    if (showManeuvers && route != null) ManeuverListDialog(route) { showManeuvers = false }
     BottomPanel {
         if (route != null && !landscapeNow) {
             Text(
@@ -727,6 +729,10 @@ fun DirectionsSheet(
                 OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50),
                     border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(onClick = { showManeuvers = true }, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Manewry", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1126,6 +1132,46 @@ fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: ()
                     modifier = Modifier.heightIn(min = 52.dp)) { Text("Wyczyść", color = Cockpit.Text) }
                 Spacer(Modifier.weight(1f))
                 CockpitStartButton(onDone, enabled = count >= 2, label = "Gotowe", icon = null)
+            }
+        }
+    }
+}
+
+/**
+ * Lista wszystkich manewrów trasy: numer, kilometr trasy, tekst, kod znaku (z serwera) i współrzędne.
+ * Służy do sprawdzenia, gdzie trasa zjeżdża z autostrady, zawraca albo robi dziwne rondo.
+ */
+@Composable
+fun ManeuverListDialog(route: RouteResult, onDismiss: () -> Unit) {
+    // Kilometr trasy, na którym zaczyna się każdy manewr: suma długości odcinków poprzednich manewrów
+    val atM = remember(route) {
+        val out = ArrayList<Double>()
+        var acc = 0.0
+        for (ins in route.instructions) { out.add(acc); acc += ins.distanceM }
+        out
+    }
+    CockpitDialog(
+        kicker = "TRASA",
+        title = "Manewry (${route.instructions.size})",
+        onDismiss = onDismiss,
+        scroll = false,
+        actions = { CockpitGhostButton("Zamknij", onDismiss, Modifier.weight(1f)) }
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
+            items(route.instructions.size) { i ->
+                val ins = route.instructions[i]
+                val pt = route.points.getOrNull(ins.startIndex)
+                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                        "${i + 1}. ${String.format(java.util.Locale.US, "%.2f", atM[i] / 1000.0)} km · ${ins.text}",
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text
+                    )
+                    Text(
+                        "znak ${ins.sign} · odcinek ${formatDistanceShort(ins.distanceM)}" +
+                                (if (pt != null) " · " + String.format(java.util.Locale.US, "%.5f, %.5f", pt.lat, pt.lon) else ""),
+                        fontSize = 12.sp, color = Cockpit.TextDim
+                    )
+                }
             }
         }
     }
