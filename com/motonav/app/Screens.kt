@@ -9,6 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -223,7 +226,7 @@ fun SuggestionRow(
                 )
             }
         }
-        TextButton(onClick = onSelect) { Text("Wybierz") }
+        CockpitTextButton(onClick = onSelect) { Text("Wybierz") }
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
                 Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek", tint = Cockpit.Accent)
@@ -257,6 +260,40 @@ private fun EmptyInfo(text: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(24.dp)
     )
+}
+
+/** Kolory pól tekstowych w stylu Cockpit: ciemne, limonkowa ramka i kursor po zaznaczeniu. */
+@Composable
+private fun cockpitFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Cockpit.Text,
+    unfocusedTextColor = Cockpit.Text,
+    cursorColor = Cockpit.Accent,
+    focusedBorderColor = Cockpit.Accent,
+    unfocusedBorderColor = Color.White.copy(alpha = 0.20f),
+    focusedLabelColor = Cockpit.Accent,
+    unfocusedLabelColor = Cockpit.TextDim,
+    focusedPlaceholderColor = Cockpit.TextDim,
+    unfocusedPlaceholderColor = Cockpit.TextDim,
+    focusedLeadingIconColor = Cockpit.TextDim,
+    unfocusedLeadingIconColor = Cockpit.TextDim,
+    focusedTrailingIconColor = Cockpit.TextDim,
+    unfocusedTrailingIconColor = Cockpit.TextDim
+)
+
+/** Przycisk tekstowy w stylu Cockpit: limonkowy napis, pole dotyku min. 48 dp, wyszarzony gdy nieaktywny. */
+@Composable
+private fun CockpitTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = Cockpit.Accent, disabledContentColor = Cockpit.TextDim)
+    ) { content() }
 }
 
 // =====================================================================
@@ -334,6 +371,7 @@ fun SearchScreen(
             },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
+            colors = cockpitFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             // "Szukaj" na klawiaturze wybiera pierwszą podpowiedź
             keyboardActions = KeyboardActions(onSearch = {
@@ -430,7 +468,7 @@ fun RecentRoutesScreen(
     ScreenScaffold(
         title = "Ostatnie trasy",
         onBack = onBack,
-        action = { if (routes.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+        action = { if (routes.isNotEmpty()) CockpitTextButton(onClick = onClear) { Text("Wyczyść") } }
     ) {
         if (routes.isEmpty()) {
             EmptyInfo("Nie masz jeszcze żadnych tras. Trasa zapisuje się tutaj, gdy uruchomisz nawigację.")
@@ -478,7 +516,7 @@ fun RecentPlacesScreen(
     ScreenScaffold(
         title = "Ostatnie miejsca",
         onBack = onBack,
-        action = { if (places.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+        action = { if (places.isNotEmpty()) CockpitTextButton(onClick = onClear) { Text("Wyczyść") } }
     ) {
         if (places.isEmpty()) {
             EmptyInfo("Nie szukałeś jeszcze żadnych miejsc.")
@@ -594,7 +632,7 @@ private fun SavedSlot(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        TextButton(onClick = onSet) { Text(if (place == null) "Ustaw" else "Zmień") }
+        CockpitTextButton(onClick = onSet) { Text(if (place == null) "Ustaw" else "Zmień") }
         if (place != null) {
             IconButton(onClick = onRemove) {
                 Icon(AppIcon.Delete, contentDescription = "Usuń",
@@ -742,10 +780,12 @@ fun SettingsScreen(
                 onValueChange = { keyText = it.trim() },
                 label = { Text("Klucz TomTom") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = cockpitFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
             Row(modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(
+                CockpitTextButton(
                     onClick = { onSettingsChange(settings.copy(tomtomKey = keyText)) },
                     enabled = keyText != settings.tomtomKey
                 ) { Text("Zapisz klucz") }
@@ -772,9 +812,11 @@ fun SettingsScreen(
                 onValueChange = { serverKeyText = it.trim() },
                 label = { Text("Hasło serwera (opcjonalne)") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = cockpitFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
-            TextButton(
+            CockpitTextButton(
                 onClick = { onSettingsChange(settings.copy(serverKey = serverKeyText)) },
                 enabled = serverKeyText != settings.serverKey,
                 modifier = Modifier.padding(horizontal = 8.dp)
@@ -798,15 +840,27 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    OutlinedButton(
+                    Surface(
                         onClick = { voiceMenu = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF1D2127),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
                     ) {
-                        Text(currentVoice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("▾")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(currentVoice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
+                            Text("▾", color = Cockpit.Accent, fontSize = 16.sp)
+                        }
                     }
-                    DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                    DropdownMenu(
+                        expanded = voiceMenu,
+                        onDismissRequest = { voiceMenu = false },
+                        modifier = Modifier.background(Cockpit.PanelHigh)
+                    ) {
                         allVoices.forEach { (name, label) ->
                             DropdownMenuItem(
                                 text = { Text(label) },
@@ -819,7 +873,7 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { onTestVoice(settings.voiceName) }) { Text("Testuj") }
+                CockpitTextButton(onClick = { onTestVoice(settings.voiceName) }) { Text("Testuj") }
             }
 
             SectionTitle("Wygląd nawigacji")
@@ -867,8 +921,8 @@ fun SettingsScreen(
 
             SectionTitle("Historia")
             Column(modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = onClearRoutes) { Text("Wyczyść ostatnie trasy") }
-                TextButton(onClick = onClearPlaces) { Text("Wyczyść historię wyszukiwania") }
+                CockpitTextButton(onClick = onClearRoutes) { Text("Wyczyść ostatnie trasy") }
+                CockpitTextButton(onClick = onClearPlaces) { Text("Wyczyść historię wyszukiwania") }
             }
 
             SectionTitle("O aplikacji")
@@ -895,7 +949,7 @@ private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onT
             colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onTest) { Text("Posłuchaj", color = Cockpit.Accent, fontWeight = FontWeight.SemiBold) }
+        CockpitTextButton(onClick = onTest) { Text("Posłuchaj", color = Cockpit.Accent, fontWeight = FontWeight.SemiBold) }
     }
 }
 
