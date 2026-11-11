@@ -38,9 +38,21 @@ object RouteApi {
         profile: String,
         avoid: AvoidOptions = AvoidOptions(),
         blocked: List<GeoPoint> = emptyList(),  // zamknięte drogi do ominięcia (z TomToma)
-        used: List<GeoPoint> = emptyList()      // drogi już przejechane: trasa ma unikać powrotu nimi
+        used: List<GeoPoint> = emptyList(),     // drogi już przejechane: trasa ma unikać powrotu nimi
+        headings: List<Double>? = null          // kierunek jazdy w każdym punkcie (stopnie); dla ręcznie rysowanych tras
     ): RouteResult {
         require(waypoints.size >= 2) { "Potrzebne są co najmniej 2 punkty" }
+        // Ręcznie narysowana trasa na autostradzie: stuknięcie może trafić na przeciwną jezdnię. Podajemy serwerowi
+        // kierunek jazdy (od punktu do następnego), żeby start i meta leżały na właściwej jezdni.
+        // Gdy serwer nie przyjmie kierunków, liczymy zwykłą trasę (jak dotąd).
+        if (headings != null && headings.size == waypoints.size) {
+            val extrasBefore = extrasSupported
+            try {
+                return routeOnce(waypoints, profile, avoid, blocked, emptyList(), headings)
+            } catch (e: Exception) {
+                extrasSupported = extrasBefore
+            }
+        }
         val first = routeWithUsed(waypoints, profile, avoid, blocked, used)
         if (waypoints.size < 3) return first
         // Jedno zapytanie przez wszystkie punkty potrafi wrócić z punktu pośredniego tą samą drogą, którą tam
@@ -60,12 +72,13 @@ object RouteApi {
         profile: String,
         avoid: AvoidOptions,
         blocked: List<GeoPoint>,
-        used: List<GeoPoint>
+        used: List<GeoPoint>,
+        headings: List<Double>? = null
     ): RouteResult = try {
-        sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used) }
+        sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used, headings) }
     } catch (e: Exception) {
         // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
-        if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used) } else throw e
+        if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used, headings) } else throw e
     }
 
     /** Jak [routeOnce], ale gdy serwer nie przyjmie reguł dla przejechanych dróg, liczy trasę bez nich. */
@@ -281,7 +294,8 @@ object RouteApi {
         avoid: AvoidOptions,
         blocked: List<GeoPoint> = emptyList(),
         extras: Boolean = true,
-        used: List<GeoPoint> = emptyList()
+        used: List<GeoPoint> = emptyList(),
+        headings: List<Double>? = null
     ): JSONObject {
         val points = JSONArray()
         waypoints.forEach { points.put(JSONArray().put(it.lon).put(it.lat)) }
@@ -293,6 +307,12 @@ object RouteApi {
             .put("locale", "pl")
             .put("instructions", true)
             .put("details", detailsArray())
+        if (headings != null && headings.size == waypoints.size) {
+            // Kierunki wymagają trybu elastycznego (bez CH); heading_penalty: kara za start pod prąd (sekundy)
+            body.put("ch.disable", true)
+            body.put("headings", JSONArray().also { a -> headings.forEach { h -> a.put(h) } })
+            body.put("heading_penalty", 600)
+        }
 
         val priority = JSONArray()
         // "Kręta": mocniej niż na serwerze omijamy proste odcinki i drogi szybkiego ruchu

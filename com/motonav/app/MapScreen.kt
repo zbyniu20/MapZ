@@ -192,6 +192,7 @@ fun MapScreen(mapView: MapView) {
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
+    var drawnPts by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }  // punkty ostatniej ręcznie narysowanej trasy (kierunek jazdy z kolejności punktów)
     var drawMode by remember { mutableStateOf(false) }                      // własna trasa: stuknięcia dodają punkty
     // Kategorie w pobliżu
     var poiCategory by remember { mutableStateOf<PoiCategory?>(null) }
@@ -860,6 +861,7 @@ fun MapScreen(mapView: MapView) {
                     val onRoad = snapToVisibleRoad(m, point, with(density) { 28.dp.toPx() })
                         ?: GeoPoint(point.latitude, point.longitude)
                     waypoints.add(Waypoint(onRoad, if (n == 0) "Start" else "Punkt ${n + 1}"))
+                    drawnPts = waypoints.map { it.point }
                     return@addOnMapClickListener true
                 }
                 // Tryb przesuwania punktu: nowe miejsce to miejsce stuknięcia
@@ -1054,7 +1056,16 @@ fun MapScreen(mapView: MapView) {
         val pts = waypoints.map { it.point }
         val avoid = settings.avoid
         // Zmiana punktów lub opcji unieważnia wszystkie zapamiętane trasy tego planu
-        val key = pts.joinToString(";") { String.format(java.util.Locale.US, "%.5f,%.5f", it.lat, it.lon) } + "|" + avoid
+        // Ręcznie narysowana trasa: kierunek jazdy w każdym punkcie = kierunek do następnego punktu (dla ostatniego: od poprzedniego).
+        // Dzięki temu start na autostradzie nie trafia na przeciwną jezdnię.
+        val headings: List<Double>? = if (pts.size >= 2 && pts.size == drawnPts.size &&
+            pts.indices.all { pts[it].lat == drawnPts[it].lat && pts[it].lon == drawnPts[it].lon }) {
+            pts.indices.map { i ->
+                if (i < pts.size - 1) Geo.bearing(pts[i], pts[i + 1]) else Geo.bearing(pts[i - 1], pts[i])
+            }
+        } else null
+        val key = pts.joinToString(";") { String.format(java.util.Locale.US, "%.5f,%.5f", it.lat, it.lon) } + "|" + avoid +
+                (if (headings != null) "|h" else "")
         if (key != planCacheKey) {
             planPending.values.forEach { it.cancel() }
             planPending.clear()
@@ -1064,7 +1075,7 @@ fun MapScreen(mapView: MapView) {
         // Uruchamiamy brakujące rodzaje (wybrany jako pierwszy); wyniki pozostałych trafiają do pamięci, gdy tylko będą gotowe
         for (p in listOf(profile) + planProfiles.filter { it != profile }) {
             if (planCache.containsKey(p) || planPending.containsKey(p)) continue
-            val d = scope.async(Dispatchers.IO) { RouteApi.route(pts, p, avoid) }
+            val d = scope.async(Dispatchers.IO) { RouteApi.route(pts, p, avoid, headings = headings) }
             planPending[p] = d
             if (p != profile) {
                 scope.launch {
