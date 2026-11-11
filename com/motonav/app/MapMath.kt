@@ -111,6 +111,13 @@ object MapHelpers {
             var bestY = 0f
             for (f in features) {
                 if (f.hasProperty("class") && f.getStringProperty("class") in skip) continue
+                // Zjazdy i wjazdy (łączniki) leżą tuż obok jezdni autostrady. Stuknięcie „w autostradę” nie może
+                // lądować na łączniku, bo trasa zaczyna się wtedy na zjeździe i zawraca na autostradę przez rondo.
+                // Łącznik dostaje karę równą ok. 24 px: wybierany jest tylko, gdy stuknąłeś prawie dokładnie w niego.
+                val cls = if (f.hasProperty("class")) f.getStringProperty("class") ?: "" else ""
+                val isRamp = cls.endsWith("_link") ||
+                        (f.hasProperty("ramp") && (f.getNumberProperty("ramp")?.toInt() ?: 0) == 1)
+                val penalty = if (isRamp) 24f * 24f else 0f
                 val lines: List<List<Point>> = when (val g = f.geometry()) {
                     is LineString -> listOf(g.coordinates())
                     is org.maplibre.geojson.MultiLineString -> g.coordinates()
@@ -127,7 +134,7 @@ object MapHelpers {
                         val cx = a.x + t * dx
                         val cy = a.y + t * dy
                         val d = (cx - sp.x) * (cx - sp.x) + (cy - sp.y) * (cy - sp.y)
-                        if (d < bestD) { bestD = d; bestX = cx; bestY = cy }
+                        if (d + penalty < bestD) { bestD = d + penalty; bestX = cx; bestY = cy }
                     }
                 }
             }
