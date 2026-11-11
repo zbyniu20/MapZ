@@ -21,7 +21,10 @@ data class Instruction(
     val sign: Int,          // rodzaj manewru (lewo, prawo, rondo, cel...)
     val distanceM: Double,  // długość odcinka po tym manewrze
     val startIndex: Int     // numer punktu trasy, w którym jest manewr
-)
+) {
+    /** Numer zjazdu z autostrady. Doczytywany z OSM w tle, więc może się pojawić już po wyznaczeniu trasy. */
+    @Volatile var exitNo: String? = null
+}
 
 /** Ograniczenie prędkości na odcinku trasy (od punktu do punktu). */
 data class SpeedInterval(val fromIndex: Int, val toIndex: Int, val kmh: Int)
@@ -72,7 +75,10 @@ data class NavProgress(
     val speedLimitKmh: Int? = null,           // ograniczenie prędkości tam, gdzie jesteś
     val alongM: Double = 0.0,                 // ile przejechano od startu trasy
     val nextCurve: Curve? = null,             // najbliższy niebezpieczny zakręt przed nami
-    val distanceToCurveM: Double = 0.0
+    val distanceToCurveM: Double = 0.0,
+    val stopDistanceM: Double? = null,        // odległość do najbliższego przystanku pośredniego (np. dodanej stacji)
+    val stopTimeMs: Long = 0L,                // szacowany czas do tego przystanku
+    val stopPointIndex: Int = -1              // numer punktu trasy, w którym jest ten przystanek
 )
 
 // Kody manewrów GraphHoppera
@@ -324,6 +330,14 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
 
         val remainingTime = if (totalM > 0) (route.timeMs * (remaining / totalM)).toLong() else 0L
 
+        // Najbliższy przystanek pośredni przed nami (np. dodana stacja): licznik pokazuje najpierw drogę do niego,
+        // a po wyjechaniu z przystanku pozostałą część trasy
+        val via = route.instructions.firstOrNull {
+            it.sign == Sign.VIA_REACHED && it.startIndex < cum.size && cum[it.startIndex] > along + 2
+        }
+        val viaDist = if (via != null) cum[via.startIndex] - along else null
+        val viaTime = if (viaDist != null && totalM > 0) (route.timeMs * (viaDist / totalM)).toLong() else 0L
+
         // Najbliższy niebezpieczny zakręt przed nami (do 800 m)
         val curve = curves.firstOrNull { it.startAlongM > along - 5 && it.startAlongM - along < 800 }
 
@@ -339,7 +353,10 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             speedLimitKmh = limit,
             alongM = along,
             nextCurve = curve,
-            distanceToCurveM = if (curve == null) 0.0 else max(0.0, curve.startAlongM - along)
+            distanceToCurveM = if (curve == null) 0.0 else max(0.0, curve.startAlongM - along),
+            stopDistanceM = viaDist,
+            stopTimeMs = viaTime,
+            stopPointIndex = via?.startIndex ?: -1
         )
     }
 
@@ -412,7 +429,11 @@ class AnnouncementPlanner {
         val action = when (ins.sign) {
             Sign.FINISH -> "cel"
             Sign.VIA_REACHED -> "punkt pośredni"
-            else -> (splitInstruction(ins.text).first ?: ins.text).replaceFirstChar { it.lowercase() }
+            else -> {
+                val base = (parseInstruction(ins.text).lead ?: ins.text).replaceFirstChar { it.lowercase() }
+                val no = ins.exitNo
+                if (no != null && base.startsWith("zjedź zjazdem")) "$base, numer $no" else base
+            }
         }
 
         return if (stage == 2) {

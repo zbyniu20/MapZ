@@ -46,6 +46,13 @@ data class FuelStation(
     }
 }
 
+/** Komunikat dla użytkownika, gdy nie udało się pobrać stacji; z krótką przyczyną, żeby było wiadomo, co zawiodło. */
+fun fuelErrorText(e: Exception): String {
+    val cause = (e.message ?: "").replace('\n', ' ').trim().take(160)
+    return if (cause.isEmpty()) "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę."
+    else "Serwery map chwilowo nie odpowiadają ($cause). Spróbuj ponownie za chwilę."
+}
+
 object FuelSearch {
 
     /**
@@ -89,14 +96,14 @@ object FuelSearch {
         while (s < end0 - 1.0 && !shouldStop()) {
             val e = (s + chunkM).coerceAtMost(end0)
             var part: List<FuelStation>? = null
-            for (attempt in 0..1) {
+            for (attempt in 0..2) {
                 if (shouldStop()) break
                 try {
                     part = queryChunk(route, engine, s, e, timeoutS = 12)
                     break
                 } catch (ex: Exception) {
                     lastError = ex
-                    if (attempt == 0) Thread.sleep(500)
+                    if (attempt < 2) Thread.sleep(900L * (attempt + 1))   // krótka przerwa, bo serwer bywa chwilowo przeciążony
                 }
             }
             if (part != null) {
@@ -116,14 +123,19 @@ object FuelSearch {
         return all.toList()
     }
 
-    /** Jedno zapytanie o stacje na odcinku trasy od [start] do [end] (odległości od startu trasy). */
-    private fun queryChunk(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
-        val length = (end - start).coerceAtLeast(1.0)
-        // Punkt co 3 km (najwyżej 34) i promień 650 m: lżejsze zapytanie, a stacje przy trasie nadal są znajdowane
-        val count = (length / 3000.0).toInt().coerceIn(1, 34)
-        val samples = (0..count).map { k -> engine.pointAlong(start + length * k / count) }
-        val coords = samples.joinToString(",") { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
-        val query = "[out:json][timeout:$timeoutS];nw[\"amenity\"=\"fuel\"](around:650,$coords);out center 80;"
+    /**
+     * Jedno zapytanie o stacje na odcinku trasy od [start] do [end] (odległości od startu trasy).
+     * Do Overpassa idzie najprostsze zapytanie: tylko stacje w prostokącie wokół odcinka (szybkie, bo korzysta z indeksu).
+     * Które z nich leżą przy trasie (do 700 m), ustala aplikacja. Ciężkie zapytanie „w promieniu od linii trasy”
+     * często przekraczało czas na serwerach Overpass.
+     */
+    private fun queryChunkOverpass(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
+        val poly = engine.segment(start, end)
+        if (poly.size < 2) return emptyList()
+        val bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f",
+            poly.minOf { it.lat } - 0.009, poly.minOf { it.lon } - 0.015,
+            poly.maxOf { it.lat } + 0.009, poly.maxOf { it.lon } + 0.015)
+        val query = "[out:json][timeout:$timeoutS];nw[\"amenity\"=\"fuel\"]($bbox);out center 300;"
 
         val json = overpassFast(query, timeoutS = timeoutS.toLong())
         val elements = json.optJSONArray("elements") ?: return emptyList()
@@ -135,6 +147,7 @@ object FuelSearch {
                 .firstOrNull { !it.isNullOrBlank() } ?: "Stacja paliw"
             val p = if (e.has("lat")) GeoPoint(e.getDouble("lat"), e.getDouble("lon"))
             else e.optJSONObject("center")?.let { GeoPoint(it.getDouble("lat"), it.getDouble("lon")) } ?: continue
+            if (distToPolylineM(p, poly) > 700.0) continue   // poza korytarzem przy trasie
             list.add(FuelStation(name, p, alongOf(route, engine, p)))
         }
         // Ta sama stacja może przyjść jako punkt i jako obszar: bez powtórzeń
@@ -143,6 +156,116 @@ object FuelSearch {
             if (unique.none { Geo.distance(it.point, st.point) < 60.0 }) unique.add(st)
         }
         return unique
+    }
+
+    // ------------------------------------------------------------------
+    // Główne źródło stacji: Photon (komoot). Publiczne serwery Overpass bywają niedostępne (przeciążone lub
+    // blokujące adresy IP), a Photon działa stabilnie i jest już używany przez wyszukiwarkę miejsc.
+    // ------------------------------------------------------------------
+
+    private val photonClient = Net.base.newBuilder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+    private var lastPhotonMs = 0L
+
+    /** Odstęp między zapytaniami do publicznego Photona (jego właściciel prosi o ok. 1 zapytanie na sekundę). */
+    internal fun photonThrottle() {
+        synchronized(this) {
+            val wait = lastPhotonMs + 1100L - System.currentTimeMillis()
+            if (wait > 0) Thread.sleep(wait)
+            lastPhotonMs = System.currentTimeMillis()
+        }
+    }
+
+    /** Najbliższe stacje (amenity=fuel) wokół jednego punktu w promieniu [radiusKm]: nazwa i położenie. */
+    private fun photonFuelNear(p: GeoPoint, radiusKm: Int): List<Pair<String, GeoPoint>> {
+        photonThrottle()
+        val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
+            .addQueryParameter("lon", String.format(Locale.US, "%.5f", p.lon))
+            .addQueryParameter("lat", String.format(Locale.US, "%.5f", p.lat))
+            .addQueryParameter("radius", radiusKm.toString())
+            .addQueryParameter("limit", "20")
+            .addQueryParameter("osm_tag", "amenity:fuel")
+            .build()
+        val request = Request.Builder().url(url).header("User-Agent", "MapZ/1.0 (prywatna aplikacja)").build()
+        photonClient.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) error("kod ${r.code}")
+            val features = JSONObject(r.body?.string() ?: "{}").optJSONArray("features") ?: return emptyList()
+            val out = ArrayList<Pair<String, GeoPoint>>()
+            for (i in 0 until features.length()) {
+                val f = features.getJSONObject(i)
+                val c = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                if (c.length() < 2) continue
+                val name = f.optJSONObject("properties")?.optString("name", "")?.trim().orEmpty()
+                out.add((if (name.isEmpty()) "Stacja paliw" else name) to GeoPoint(c.getDouble(1), c.getDouble(0)))
+            }
+            return out
+        }
+    }
+
+    /**
+     * Stacje na odcinku trasy z Photona: zapytania co ok. 5 km (promień 4 km), potem aplikacja zostawia tylko
+     * stacje do 700 m od trasy. Błąd dopiero wtedy, gdy nie udało się żadne zapytanie.
+     */
+    private fun queryChunkPhoton(route: RouteResult, engine: NavigationEngine, start: Double, end: Double): List<FuelStation> {
+        val poly = engine.segment(start, end)
+        if (poly.size < 2) return emptyList()
+        val length = (end - start).coerceAtLeast(1.0)
+        val blocks = Math.ceil(length / 5000.0).toInt().coerceIn(1, 8)
+        val list = mutableListOf<FuelStation>()
+        var fails = 0
+        var lastError: Exception? = null
+        for (k in 0 until blocks) {
+            val centre = engine.pointAlong(start + length * (k + 0.5) / blocks)
+            try {
+                for ((name, p) in photonFuelNear(centre, 4)) {
+                    if (distToPolylineM(p, poly) > 700.0) continue
+                    list.add(FuelStation(name, p, alongOf(route, engine, p)))
+                }
+            } catch (e: Exception) {
+                fails++
+                lastError = e
+            }
+        }
+        if (fails == blocks) throw IllegalStateException("Photon: ${lastError?.message ?: "błąd"}", lastError)
+        val unique = mutableListOf<FuelStation>()
+        for (st in list.sortedBy { it.distanceFromStartM }) {
+            if (unique.none { Geo.distance(it.point, st.point) < 60.0 }) unique.add(st)
+        }
+        return unique
+    }
+
+    /** Jedno zapytanie o stacje na odcinku: najpierw Photon, a gdy zawiedzie, Overpass (krótki limit czasu). */
+    private fun queryChunk(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
+        var photonError: Exception? = null
+        try {
+            return queryChunkPhoton(route, engine, start, end)
+        } catch (e: Exception) {
+            photonError = e
+        }
+        try {
+            return queryChunkOverpass(route, engine, start, end, minOf(timeoutS, 6))
+        } catch (e: Exception) {
+            throw IllegalStateException("${photonError?.message}; ${e.message}")
+        }
+    }
+
+    /** Odległość punktu od linii trasy w metrach (po wierzchołkach co ok. 15 m, błąd poniżej 10 m). */
+    private fun distToPolylineM(p: GeoPoint, poly: List<GeoPoint>): Double {
+        val kx = 111_320.0 * Math.cos(Math.toRadians(p.lat))
+        val ky = 111_320.0
+        var best = Double.MAX_VALUE
+        var i = 0
+        while (i < poly.size) {
+            val dx = (poly[i].lon - p.lon) * kx
+            val dy = (poly[i].lat - p.lat) * ky
+            val d = dx * dx + dy * dy
+            if (d < best) best = d
+            i += 3
+        }
+        return Math.sqrt(best)
     }
 
     /** Gdzie na trasie leży punkt: najbliższy wierzchołek trasy (szybko i niezależnie od kolejności stacji). */
@@ -257,15 +380,10 @@ object CameraSearch {
                 "(node[\"highway\"=\"speed_camera\"](around:50,$coords););out body;" +
                 "relation[\"enforcement\"=\"average_speed\"](around:80,$coords);out body;>;out skel qt;"
 
-        var lastError: Exception? = null
-        for (url in OVERPASS_URLS) {
-            try {
-                return parse(query(url, query), route)
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        throw lastError ?: IllegalStateException("Baza fotoradarów niedostępna")
+        // Wszystkie serwery Overpass naraz (jak przy stacjach): pierwsza poprawna odpowiedź wygrywa,
+        // a błąd zawiera stan każdego serwera, np. „de: timeout, kumi: połączenie”.
+        // Stara pętla po OVERPASS_URLS (funkcja query) zostaje nieużywana.
+        return parse(overpassFast(query, timeoutS = 20), route)
     }
 
     private fun query(url: String, query: String): JSONObject {
@@ -427,6 +545,11 @@ object TrafficService {
                     if (pr.distanceToRouteM > 60) continue
                     val along = measure.totalM - pr.remainingM
 
+                    // Zamknięcie, zwężenie i roboty muszą leżeć NA naszej trasie. Boczna droga lub zjazd obok autostrady
+                    // (kilkanaście metrów dalej) nas nie dotyczy i nie ostrzegamy o niej.
+                    val cat = props.optInt("iconCategory", 0)
+                    if ((cat == 7 || cat == 8 || cat == 9) && !geometryOnRoute(route, pts)) continue
+
                     // Czy w naszym kierunku? (korek po drugiej stronie autostrady nas nie dotyczy)
                     if (pts.size >= 2) {
                         val incBearing = Geo.bearing(pts[0], pts[minOf(3, pts.size - 1)])
@@ -454,6 +577,38 @@ object TrafficService {
     }
 }
 
+
+/**
+ * Czy geometria utrudnienia biegnie po naszej trasie: co najmniej 60% próbek (do 12 punktów)
+ * leży nie dalej niż [maxDistM] od linii trasy.
+ */
+private fun geometryOnRoute(route: RouteResult, pts: List<GeoPoint>, maxDistM: Double = 20.0): Boolean {
+    val rp = route.points
+    if (pts.isEmpty() || rp.size < 2) return false
+    val samples = if (pts.size <= 12) pts else List(12) { pts[it * (pts.size - 1) / 11] }
+    var near = 0
+    for (p in samples) {
+        val kx = 111_320.0 * kotlin.math.cos(Math.toRadians(p.lat))
+        val ky = 111_320.0
+        var best = Double.MAX_VALUE
+        for (i in 0 until rp.size - 1) {
+            val a = rp[i]; val b = rp[i + 1]
+            // szybkie odrzucenie odcinków daleko od punktu (ok. 300 m)
+            if ((a.lat < p.lat - 0.003 && b.lat < p.lat - 0.003) || (a.lat > p.lat + 0.003 && b.lat > p.lat + 0.003)) continue
+            if ((a.lon < p.lon - 0.005 && b.lon < p.lon - 0.005) || (a.lon > p.lon + 0.005 && b.lon > p.lon + 0.005)) continue
+            val ax = (a.lon - p.lon) * kx; val ay = (a.lat - p.lat) * ky
+            val bx = (b.lon - p.lon) * kx; val by = (b.lat - p.lat) * ky
+            val dx = bx - ax; val dy = by - ay
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else (-(ax * dx + ay * dy) / len2).coerceIn(0.0, 1.0)
+            val cx = ax + t * dx; val cy = ay + t * dy
+            val d = kotlin.math.sqrt(cx * cx + cy * cy)
+            if (d < best) best = d
+        }
+        if (best <= maxDistM) near++
+    }
+    return near >= kotlin.math.ceil(samples.size * 0.6).toInt()
+}
 
 /** Krótkie podsumowanie trasy: liczba ostrych zakrętów i udział krętych odcinków. */
 fun curveSummaryShort(r: RouteResult): String {

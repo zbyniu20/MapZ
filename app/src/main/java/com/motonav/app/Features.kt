@@ -34,7 +34,9 @@ private val OVERPASS_SERVERS = listOf(
     "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter"
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+    "https://z.overpass-api.de/api/interpreter"
 )
 
 private fun overpass(query: String): JSONObject {
@@ -71,12 +73,43 @@ private fun overpassOne(url: String, query: String, client: OkHttpClient = fastC
         .post(FormBody.Builder().add("data", query).build())
         .build()
     client.newCall(request).execute().use { r ->
-        if (!r.isSuccessful) error("Baza map chwilowo niedostępna (kod ${r.code})")
-        return JSONObject(r.body?.string() ?: "{}")
+        if (!r.isSuccessful) error("kod ${r.code}")
+        val json = JSONObject(r.body?.string() ?: "{}")
+        // Przeciążony serwer Overpass odpowiada „200 OK” z pustą listą i uwagą (remark) o błędzie lub przekroczeniu czasu.
+        // To NIE jest wynik „brak stacji”, więc traktujemy to jak błąd i czekamy na inny serwer.
+        val count = json.optJSONArray("elements")?.length() ?: 0
+        val remark = json.optString("remark", "")
+        if (!json.has("elements") || (count == 0 && remark.isNotEmpty())) {
+            error(if (remark.isNotEmpty()) "serwer przeciążony" else "pusta odpowiedź")
+        }
+        return json
     }
 }
 
-/** Pytamy wszystkie serwery naraz i bierzemy pierwszą poprawną odpowiedź (najwyżej ok. 10 s). */
+/** Krótka nazwa serwera Overpass do komunikatu o błędzie. */
+private fun overpassHostLabel(url: String): String = when {
+    "lz4." in url -> "lz4"
+    "//z.overpass" in url -> "z"
+    "overpass-api.de" in url -> "de"
+    "kumi" in url -> "kumi"
+    "private.coffee" in url -> "coffee"
+    "mail.ru" in url -> "mail.ru"
+    else -> url.substringAfter("//").substringBefore("/")
+}
+
+/** Krótki, czytelny opis błędu jednego serwera. */
+private fun overpassShortError(e: Throwable): String = when {
+    e is java.net.UnknownHostException -> "brak DNS"
+    e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException -> "timeout"
+    e is javax.net.ssl.SSLException -> "SSL"
+    e is java.net.ConnectException -> "połączenie"
+    else -> (e.message ?: e.javaClass.simpleName).replace('\n', ' ').take(30)
+}
+
+/**
+ * Pytamy wszystkie serwery naraz i bierzemy pierwszą poprawną odpowiedź (najwyżej ok. [timeoutS] + 2 s).
+ * Gdy żaden nie odpowie poprawnie, błąd zawiera status każdego serwera osobno, np. „de: timeout, kumi: 429”.
+ */
 internal fun overpassFast(query: String, timeoutS: Long = 10): JSONObject {
     val client = if (timeoutS <= 10) fastClient else Net.base.newBuilder()
         .connectTimeout(6, TimeUnit.SECONDS)
@@ -84,9 +117,29 @@ internal fun overpassFast(query: String, timeoutS: Long = 10): JSONObject {
         .callTimeout(timeoutS + 1, TimeUnit.SECONDS)
         .build()
     val pool = Executors.newFixedThreadPool(OVERPASS_SERVERS.size)
+    val completion = java.util.concurrent.ExecutorCompletionService<JSONObject>(pool)
+    val labels = HashMap<java.util.concurrent.Future<JSONObject>, String>()
     try {
-        val tasks = OVERPASS_SERVERS.map { url -> Callable { overpassOne(url, query, client) } }
-        return pool.invokeAny(tasks, timeoutS + 2, TimeUnit.SECONDS)
+        for (url in OVERPASS_SERVERS) {
+            labels[completion.submit(Callable { overpassOne(url, query, client) })] = overpassHostLabel(url)
+        }
+        val errors = ArrayList<String>()
+        val deadline = System.nanoTime() + (timeoutS + 2) * 1_000_000_000L
+        var finished = 0
+        while (finished < labels.size) {
+            val left = deadline - System.nanoTime()
+            if (left <= 0L) break
+            val f = completion.poll(left, TimeUnit.NANOSECONDS) ?: break
+            finished++
+            try {
+                return f.get()
+            } catch (e: java.util.concurrent.ExecutionException) {
+                errors.add("${labels[f]}: ${overpassShortError(e.cause ?: e)}")
+            }
+        }
+        val silent = labels.filter { !it.key.isDone }.values
+        if (silent.isNotEmpty()) errors.add("${silent.joinToString("/")}: brak odpowiedzi")
+        throw IllegalStateException("Overpass: " + errors.joinToString(", "))
     } finally {
         pool.shutdownNow()
     }
@@ -109,23 +162,28 @@ private fun distToSegment(p: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
 // 1. Kategorie miejsc w pobliżu
 // =====================================================================
 
-enum class PoiCategory(val label: String, val icon: String, val filters: List<String>, val radiusM: Int) {
-    FUEL("Stacje", "⛽", listOf("nw[\"amenity\"=\"fuel\"]"), 6000),
-    FOOD("Restauracje", "🍽", listOf("nw[\"amenity\"~\"^(restaurant|fast_food)$\"]"), 5000),
-    CAFE("Kawiarnie", "☕", listOf("nw[\"amenity\"=\"cafe\"]"), 5000),
+/**
+ * [filters] to zapytanie dla Overpass (zapas), [photonTags] to filtry „klucz:wartość” dla Photona (główne źródło,
+ * bo publiczne serwery Overpass są często niedostępne). Photon nie umie filtrować po dwóch tagach naraz,
+ * więc np. zwykłe parkingi z miejscami dla motocykli znajdzie tylko Overpass albo kafelki mapy.
+ */
+enum class PoiCategory(val label: String, val icon: String, val filters: List<String>, val radiusM: Int, val photonTags: List<String> = emptyList()) {
+    FUEL("Stacje", "⛽", listOf("nw[\"amenity\"=\"fuel\"]"), 6000, listOf("amenity:fuel")),
+    FOOD("Restauracje", "🍽", listOf("nw[\"amenity\"~\"^(restaurant|fast_food)$\"]"), 5000, listOf("amenity:restaurant", "amenity:fast_food")),
+    CAFE("Kawiarnie", "☕", listOf("nw[\"amenity\"=\"cafe\"]"), 5000, listOf("amenity:cafe")),
     // Parkingi tylko dla motocykli albo zwykłe parkingi z oznaczonymi miejscami dla motocykli
     MOTO_PARKING("Parkingi moto", "🅿", listOf(
         "nw[\"amenity\"=\"motorcycle_parking\"]",
         "nw[\"amenity\"=\"parking\"][\"motorcycle\"~\"^(yes|designated)$\"]",
         "nw[\"capacity:motorcycle\"]"
-    ), 15000),
+    ), 15000, listOf("amenity:motorcycle_parking")),
     // Sklepy i serwisy motocyklowe (także warsztaty ogólne, które obsługują motocykle)
     GARAGE("Warsztaty", "🔧", listOf(
         "nw[\"shop\"~\"^(motorcycle|motorcycle_repair)$\"]",
         "nw[\"craft\"=\"motorcycle_repair\"]",
         "nw[\"service:vehicle:motorcycle\"=\"yes\"]",
         "nw[\"shop\"=\"car_repair\"][\"motorcycle\"=\"yes\"]"
-    ), 25000);
+    ), 25000, listOf("shop:motorcycle", "shop:motorcycle_repair", "craft:motorcycle_repair"));
 
     /** Czy miejsce z kafelków mapy (warstwa „poi”: class / subclass) należy do tej kategorii. */
     fun matchesTile(cls: String, sub: String): Boolean = when (this) {
@@ -164,17 +222,79 @@ object PoiSearch {
         return dedupe(found, center).take(25)
     }
 
-    /** Funkcja blokująca: miejsca z OpenStreetMap (adresy, godziny), do 6 km, z pamięcią na 15 minut. */
+    /**
+     * Funkcja blokująca: miejsca z OpenStreetMap w promieniu kategorii, z pamięcią na 15 minut.
+     * 1) Photon (komoot): szybki i dostępny (jak przy stacjach na trasie);
+     * 2) gdy Photon zawiedzie albo nic nie znajdzie: Overpass (pełniejsze dane, ale serwery bywają niedostępne).
+     * Błąd tylko wtedy, gdy nie odpowie żadne źródło; komunikat zawiera przyczynę każdego z nich.
+     */
     fun nearby(center: GeoPoint, category: PoiCategory): List<Place> {
         val key = "${category.name}-${(center.lat * 50).toInt()}-${(center.lon * 50).toInt()}"
         synchronized(cache) {
             cache[key]?.let { (t, list) -> if (System.currentTimeMillis() - t < 15 * 60_000L) return list }
         }
-        val around = String.format(Locale.US, "(around:%d,%.6f,%.6f)", category.radiusM, center.lat, center.lon)
-        val q = "[out:json][timeout:8];(" + category.filters.joinToString("") { "$it$around;" } + ");out center tags 60;"
-        val list = dedupe(parse(overpassFast(q), category), center).take(25)
-        synchronized(cache) { cache[key] = System.currentTimeMillis() to list }
-        return list
+        var photonError: Exception? = null
+        var list: List<Place>? = null
+        try {
+            list = dedupe(nearbyPhoton(center, category), center).take(25)
+        } catch (e: Exception) {
+            photonError = e
+        }
+        if (list.isNullOrEmpty()) {
+            try {
+                val around = String.format(Locale.US, "(around:%d,%.6f,%.6f)", category.radiusM, center.lat, center.lon)
+                val q = "[out:json][timeout:8];(" + category.filters.joinToString("") { "$it$around;" } + ");out center tags 60;"
+                // Gdy Photon działał (tylko pusty wynik), Overpass dostaje krótszy czas: to już tylko uzupełnienie
+                list = dedupe(parse(overpassFast(q, timeoutS = if (list == null) 10 else 6), category), center).take(25)
+            } catch (e: Exception) {
+                if (list == null) {
+                    val photonText = "Photon: " + (photonError?.let { overpassShortError(it) } ?: "błąd")
+                    throw IllegalStateException(photonText + "; " + (e.message ?: "Overpass: błąd"), e)
+                }
+            }
+        }
+        val result = list ?: emptyList()
+        synchronized(cache) { cache[key] = System.currentTimeMillis() to result }
+        return result
+    }
+
+    private val photonPoiClient = Net.base.newBuilder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    /** Miejsca z Photona (reverse z filtrem osm_tag) w promieniu kategorii: nazwa, ulica, miasto. */
+    private fun nearbyPhoton(center: GeoPoint, category: PoiCategory): List<Place> {
+        if (category.photonTags.isEmpty()) error("brak filtra")
+        FuelSearch.photonThrottle()
+        val b = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
+            .addQueryParameter("lon", String.format(Locale.US, "%.5f", center.lon))
+            .addQueryParameter("lat", String.format(Locale.US, "%.5f", center.lat))
+            .addQueryParameter("radius", (category.radiusM / 1000).coerceAtLeast(1).toString())
+            .addQueryParameter("limit", "40")
+        for (tag in category.photonTags) b.addQueryParameter("osm_tag", tag)
+        val request = Request.Builder().url(b.build()).header("User-Agent", "MapZ/1.0 (prywatna aplikacja)").build()
+        photonPoiClient.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) error("kod ${r.code}")
+            val features = JSONObject(r.body?.string() ?: "{}").optJSONArray("features") ?: error("pusta odpowiedź")
+            val out = ArrayList<Place>()
+            for (i in 0 until features.length()) {
+                val f = features.getJSONObject(i)
+                val c = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                if (c.length() < 2) continue
+                val point = GeoPoint(c.getDouble(1), c.getDouble(0))
+                if (Geo.distance(center, point) > category.radiusM * 1.1) continue
+                val props = f.optJSONObject("properties") ?: JSONObject()
+                val name = props.optString("name", "").trim().ifBlank { category.label }
+                val street = listOf(props.optString("street", ""), props.optString("housenumber", ""))
+                    .filter { it.isNotBlank() }.joinToString(" ")
+                val city = props.optString("city", "").ifBlank { props.optString("locality", "") }
+                val detail = listOf(street, city).filter { it.isNotBlank() }.joinToString(" · ")
+                out.add(Place(name, detail, point, city))
+            }
+            return out
+        }
     }
 
     /** Połączenie wyników: z OSM (pełniejsze dane) i z mapy, bez powtórzeń, od najbliższych. */

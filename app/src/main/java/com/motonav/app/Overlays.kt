@@ -14,6 +14,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
@@ -607,6 +609,8 @@ fun DirectionsSheet(
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Poziomo zawsze zwarty widok: czas, dystans i Start (bez szczegółów i bez przycisku zwijania)
     val compact = collapsed || landscapeNow
+    var showManeuvers by remember { mutableStateOf(false) }   // lista manewrów trasy (do sprawdzania, którędy prowadzi trasa)
+    if (showManeuvers && route != null) ManeuverListDialog(route) { showManeuvers = false }
     BottomPanel {
         if (route != null && !landscapeNow) {
             Text(
@@ -726,6 +730,10 @@ fun DirectionsSheet(
                     border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
+                OutlinedButton(onClick = { showManeuvers = true }, shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Manewry", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -843,6 +851,7 @@ fun FuelDialog(
         title = "Stacje na trasie",
         onDismiss = onDismiss,
         scroll = false,   // lista stacji sama się przewija
+        dismissOnClickOutside = !loading,   // w czasie szukania przypadkowe stuknięcie obok nie zamyka okna
         actions = { CockpitGhostButton("Zamknij", onDismiss, Modifier.weight(1f)) }
     ) {
         when {
@@ -869,6 +878,102 @@ fun FuelDialog(
                             Text("Dodaj", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent)
                         }
                         CockpitDivider()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Mały, dyskretny pasek stacji paliw (zamiast dużego okna, które zasłaniało mapę).
+ * Szukanie: jedna wąska linijka z kółkiem. Wynik: rząd kart przewijany w bok (nazwa, odległość, „+”);
+ * stuknięcie w kartę dodaje stację do trasy. Stacje są też zaznaczone na mapie, więc mapa zostaje widoczna.
+ * Pasek nie zamyka się od stuknięcia w mapę, tylko przyciskiem ✕.
+ */
+@Composable
+fun FuelStrip(
+    stations: List<FuelStation>,
+    loading: Boolean,
+    error: String?,
+    alongM: Double,
+    onPick: (FuelStation) -> Unit,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ahead = stations.filter { it.distanceFromStartM >= alongM - 200 }.take(12)
+    val failed = ahead.isEmpty() && !loading && error != null
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Cockpit.Panel.copy(alpha = 0.95f),
+        contentColor = Cockpit.Text,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        shadowElevation = 10.dp,
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.cockpitDepth(22.dp).padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                val headline = when {
+                    ahead.isNotEmpty() -> "⛽ STACJE NA TRASIE · ${ahead.size}"
+                    loading -> "⛽ SZUKAM STACJI…"
+                    failed -> "⛽ BRAK POŁĄCZENIA Z SERWERAMI MAP"
+                    else -> "⛽ BRAK STACJI PRZY TRASIE"
+                }
+                Text(headline, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
+                    color = if (failed) Cockpit.Danger else Cockpit.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+                if (loading && ahead.isEmpty()) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
+                        color = Cockpit.Accent, trackColor = Color.Transparent
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Surface(onClick = onDismiss, shape = RoundedCornerShape(50), color = Color.Transparent,
+                    modifier = Modifier.size(44.dp)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("✕", fontSize = 18.sp, color = Cockpit.TextDim)
+                    }
+                }
+            }
+            if (failed) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 10.dp)) {
+                    Text(error ?: "", fontSize = 12.sp, color = Cockpit.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(10.dp))
+                    Surface(onClick = onRetry, shape = RoundedCornerShape(50), color = Color(0xFF1D2127),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
+                        Text("Ponów", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp))
+                    }
+                }
+            } else if (ahead.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 10.dp)) {
+                    items(ahead) { st ->
+                        val source = remember { MutableInteractionSource() }
+                        Surface(
+                            onClick = { onPick(st) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFF1D2127),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                            interactionSource = source,
+                            modifier = Modifier.width(158.dp).pressScale(source, 0.97f)
+                        ) {
+                            Row(
+                                modifier = Modifier.heightIn(min = 56.dp).padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(st.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("za " + formatDistanceShort((st.distanceFromStartM - alongM).coerceAtLeast(0.0)),
+                                        fontSize = 13.sp, color = Cockpit.TextDim)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("+", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent)
+                            }
+                        }
                     }
                 }
             }
@@ -925,7 +1030,8 @@ fun NavigationOverlay(
     onPanelHeight: (Int) -> Unit = {},
     classic: Boolean = false,
     simSpeedKmh: Int = 60,
-    onSimSpeed: (Int) -> Unit = {}
+    onSimSpeed: (Int) -> Unit = {},
+    stopLabel: String? = null
 ) {
     if (classic) {
         ClassicNavigationOverlay(
@@ -952,7 +1058,8 @@ fun NavigationOverlay(
         curveSeries = curveSeries, altitudeM = altitudeM,
         lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
         onPanelHeight = onPanelHeight,
-        simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed
+        simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
+        stopLabel = stopLabel
     )
 }
 
@@ -1025,6 +1132,46 @@ fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: ()
                     modifier = Modifier.heightIn(min = 52.dp)) { Text("Wyczyść", color = Cockpit.Text) }
                 Spacer(Modifier.weight(1f))
                 CockpitStartButton(onDone, enabled = count >= 2, label = "Gotowe", icon = null)
+            }
+        }
+    }
+}
+
+/**
+ * Lista wszystkich manewrów trasy: numer, kilometr trasy, tekst, kod znaku (z serwera) i współrzędne.
+ * Służy do sprawdzenia, gdzie trasa zjeżdża z autostrady, zawraca albo robi dziwne rondo.
+ */
+@Composable
+fun ManeuverListDialog(route: RouteResult, onDismiss: () -> Unit) {
+    // Kilometr trasy, na którym zaczyna się każdy manewr: suma długości odcinków poprzednich manewrów
+    val atM = remember(route) {
+        val out = ArrayList<Double>()
+        var acc = 0.0
+        for (ins in route.instructions) { out.add(acc); acc += ins.distanceM }
+        out
+    }
+    CockpitDialog(
+        kicker = "TRASA",
+        title = "Manewry (${route.instructions.size})",
+        onDismiss = onDismiss,
+        scroll = false,
+        actions = { CockpitGhostButton("Zamknij", onDismiss, Modifier.weight(1f)) }
+    ) {
+        LazyColumn(modifier = Modifier.heightIn(max = 460.dp)) {
+            items(route.instructions.size) { i ->
+                val ins = route.instructions[i]
+                val pt = route.points.getOrNull(ins.startIndex)
+                Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                        "${i + 1}. ${String.format(java.util.Locale.US, "%.2f", atM[i] / 1000.0)} km · ${ins.text}",
+                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text
+                    )
+                    Text(
+                        "znak ${ins.sign} · odcinek ${formatDistanceShort(ins.distanceM)}" +
+                                (if (pt != null) " · " + String.format(java.util.Locale.US, "%.5f, %.5f", pt.lat, pt.lon) else ""),
+                        fontSize = 12.sp, color = Cockpit.TextDim
+                    )
+                }
             }
         }
     }

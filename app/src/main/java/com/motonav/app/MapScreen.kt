@@ -180,9 +180,19 @@ fun MapScreen(mapView: MapView) {
     var planFuelLoading by remember { mutableStateOf(false) }
     var planFuelError by remember { mutableStateOf<String?>(null) }
     val planFuelGen = remember { IntArray(1) }   // numer wersji planu: odrzuca spóźnione wyniki stacji
+    // Podgląd wariantów: wybrana trasa gruba, pozostałe rodzaje (Najszybsza, Kręta, Bardzo kręta) cienkimi
+    // liniami w swoich kolorach z dymkami czasu; stuknięcie w linię lub dymek wybiera wariant.
+    // Wszystkie trzy rodzaje liczą się naraz (wybrany pierwszy w kolejce).
+    val showVariantPreview = true
+    val planProfiles = listOf("auto", "kreta", "bardzo")
+    val planPending = remember { HashMap<String, kotlinx.coroutines.Deferred<RouteResult>>() }   // liczone w tle
+    var planFitKey by remember { mutableStateOf("") }
+    val planCache = remember { HashMap<String, RouteResult>() }   // trasy już wyznaczone dla bieżącego planu, po rodzaju
+    var planCacheKey by remember { mutableStateOf("") }            // punkty + opcje, dla których cache jest ważny
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
+    var drawnPts by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }  // punkty ostatniej ręcznie narysowanej trasy (kierunek jazdy z kolejności punktów)
     var drawMode by remember { mutableStateOf(false) }                      // własna trasa: stuknięcia dodają punkty
     // Kategorie w pobliżu
     var poiCategory by remember { mutableStateOf<PoiCategory?>(null) }
@@ -671,7 +681,7 @@ fun MapScreen(mapView: MapView) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (poiCategory == cat && local.isEmpty()) poiError = "Brak połączenia z bazą miejsc. Spróbuj ponownie za chwilę."
+                if (poiCategory == cat && local.isEmpty()) poiError = fuelErrorText(e)
             } finally {
                 if (poiCategory == cat) poiLoading = false
             }
@@ -750,7 +760,7 @@ fun MapScreen(mapView: MapView) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (gen == planFuelGen[0]) planFuelError = "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę."
+                if (gen == planFuelGen[0]) planFuelError = fuelErrorText(e)
             } finally {
                 if (gen == planFuelGen[0]) planFuelLoading = false
             }
@@ -851,6 +861,7 @@ fun MapScreen(mapView: MapView) {
                     val onRoad = snapToVisibleRoad(m, point, with(density) { 28.dp.toPx() })
                         ?: GeoPoint(point.latitude, point.longitude)
                     waypoints.add(Waypoint(onRoad, if (n == 0) "Start" else "Punkt ${n + 1}"))
+                    drawnPts = waypoints.map { it.point }
                     return@addOnMapClickListener true
                 }
                 // Tryb przesuwania punktu: nowe miejsce to miejsce stuknięcia
@@ -861,7 +872,7 @@ fun MapScreen(mapView: MapView) {
                     movingIndex = null
                     return@addOnMapClickListener true
                 }
-                if (waypoints.isNotEmpty() && routes.size > 1) {
+                if (showVariantPreview && waypoints.isNotEmpty() && routes.size > 1) {
                     val screenPoint = m.projection.toScreenLocation(point)
                     val r = with(density) { 24.dp.toPx() }
                     val rect = RectF(screenPoint.x - r, screenPoint.y - r, screenPoint.x + r, screenPoint.y + r)
@@ -904,7 +915,7 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(topPanelPx, bottomPanelPx, orientationNow, profile) {
         if (nav.navigating || routes.isEmpty()) return@LaunchedEffect
         delay(150)
-        fitToRoutes(routes.values)
+        fitToRoutes(listOfNotNull(route))
     }
 
     // Wybór trasy: północ zawsze na górze (bez obracania i pochylania mapy palcami)
@@ -1017,10 +1028,12 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Liczenie tras przy planowaniu: trzy rodzaje naraz
-    LaunchedEffect(waypoints.toList(), settings.avoid) {
+    // Liczenie trasy przy planowaniu: wszystkie trzy rodzaje (auto / kreta / bardzo) naraz, ale wybrany pokazujemy
+    // jak tylko będzie gotowy. Zmiana rodzaju nie przerywa liczenia pozostałych (czekamy na już trwające zapytanie).
+    LaunchedEffect(waypoints.toList(), settings.avoid, profile) {
         if (nav.navigating) return@LaunchedEffect
         errorText = null
+        loading = false             // poprzednie liczenie mogło zostać przerwane zmianą rodzaju trasy
         planFuelGen[0]++            // trwające szukanie stacji dla starego planu jest już nieaktualne
         planFuel = emptyList()
         planFuelError = null
@@ -1029,6 +1042,10 @@ fun MapScreen(mapView: MapView) {
         weather = emptyList()
         if (waypoints.size < 2) {
             routes = emptyMap()
+            planPending.values.forEach { it.cancel() }
+            planPending.clear()
+            planCache.clear()
+            planCacheKey = ""
             return@LaunchedEffect
         }
         // Dokładny ślad z GPX: nie przeliczamy, jedziemy dokładnie nim
@@ -1036,33 +1053,75 @@ fun MapScreen(mapView: MapView) {
             routes = mapOf(profile to it)
             return@LaunchedEffect
         }
-        loading = true
         val pts = waypoints.map { it.point }
         val avoid = settings.avoid
-        try {
-            val results = coroutineScope {
-                val jobs = PROFILES.split(",").map { prof ->
-                    prof to async(Dispatchers.IO) { runCatching { RouteApi.route(pts, prof, avoid) } }
+        // Zmiana punktów lub opcji unieważnia wszystkie zapamiętane trasy tego planu
+        // Ręcznie narysowana trasa: kierunek jazdy w każdym punkcie = kierunek do następnego punktu (dla ostatniego: od poprzedniego).
+        // Dzięki temu start na autostradzie nie trafia na przeciwną jezdnię.
+        val headings: List<Double>? = if (pts.size >= 2 && pts.size == drawnPts.size &&
+            pts.indices.all { pts[it].lat == drawnPts[it].lat && pts[it].lon == drawnPts[it].lon }) {
+            pts.indices.map { i ->
+                if (i < pts.size - 1) Geo.bearing(pts[i], pts[i + 1]) else Geo.bearing(pts[i - 1], pts[i])
+            }
+        } else null
+        val key = pts.joinToString(";") { String.format(java.util.Locale.US, "%.5f,%.5f", it.lat, it.lon) } + "|" + avoid +
+                (if (headings != null) "|h" else "")
+        if (key != planCacheKey) {
+            planPending.values.forEach { it.cancel() }
+            planPending.clear()
+            planCache.clear()
+            planCacheKey = key
+        }
+        // Uruchamiamy brakujące rodzaje (wybrany jako pierwszy); wyniki pozostałych trafiają do pamięci, gdy tylko będą gotowe
+        for (p in listOf(profile) + planProfiles.filter { it != profile }) {
+            if (planCache.containsKey(p) || planPending.containsKey(p)) continue
+            val d = scope.async(Dispatchers.IO) { RouteApi.route(pts, p, avoid, headings = headings) }
+            planPending[p] = d
+            if (p != profile) {
+                scope.launch {
+                    try {
+                        val r = d.await()
+                        if (planCacheKey == key) {
+                            planCache[p] = r
+                            routes = planCache.toMap()
+                        }
+                    } catch (e: CancellationException) {
+                        // plan się zmienił: wynik niepotrzebny
+                    } catch (e: Exception) {
+                        // ten rodzaj się nie udał: spróbujemy ponownie, gdy użytkownik go wybierze
+                    } finally {
+                        if (planPending[p] === d) planPending.remove(p)
+                    }
                 }
-                jobs.associate { (prof, job) -> prof to job.await() }
             }
-            val ok = results.mapNotNull { (k, v) -> v.getOrNull()?.let { k to it } }.toMap()
-            routes = ok
-            if (ok.isEmpty()) {
-                errorText = results.values.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
-                    ?: "Nie udało się wyznaczyć trasy"
-                pendingStart = false
-            } else {
-                fitToRoutes(ok.values)   // na ekranie wszystkie warianty naraz
+        }
+        // Wybrany rodzaj już policzony: pokazujemy od razu
+        if (planCache.containsKey(profile)) {
+            routes = planCache.toMap()
+            return@LaunchedEffect
+        }
+        val mine = planPending[profile] ?: return@LaunchedEffect
+        loading = true
+        try {
+            val r = mine.await()
+            if (planCacheKey == key) {
+                planCache[profile] = r
+                routes = planCache.toMap()
+                if (planFitKey != key) {          // kamera dopasowuje się raz na plan, nie przy każdym przełączeniu rodzaju
+                    planFitKey = key
+                    fitToRoutes(listOf(r))
+                }
             }
+            if (planPending[profile] === mine) planPending.remove(profile)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            routes = emptyMap()
+            if (planPending[profile] === mine) planPending.remove(profile)
+            routes = planCache.toMap()
             errorText = e.message ?: "Nie udało się wyznaczyć trasy"
             pendingStart = false
         } finally {
-            loading = false
+            if (isActive) loading = false
         }
     }
 
@@ -1217,7 +1276,8 @@ fun MapScreen(mapView: MapView) {
     // Dymek z nazwą następnej ulicy przy miejscu skrętu (jak w Mapach Google)
     val nextInstr = nav.progress?.nextInstruction
     val nextStreet = nextInstr?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
-        ?.let { splitInstruction(it.text) }?.let { (lead, street) -> if (lead != null) street else null }
+        ?.let { parseInstruction(it.text).road }
+        ?.let { r -> if (r.startsWith("Zjazd ")) (if (" · " in r) r.substringAfter(" · ") else null) else r }
     val nextPoint = nav.turnArrows.firstOrNull()?.first
     LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle) {
         val st = mapStyle ?: return@LaunchedEffect
@@ -1285,7 +1345,7 @@ fun MapScreen(mapView: MapView) {
 
     // Rysowanie: trasa, alternatywy, punkty, pinezka, stacje, fotoradary
     val shownRoute = if (nav.navigating) nav.route else route
-    val altRoutes = if (nav.navigating) emptyMap() else routes.filterKeys { it != profile }
+    val altRoutes = if (nav.navigating || !showVariantPreview) emptyMap() else routes.filterKeys { it != profile }
     val fuelOnMap = if (!settings.showFuel) emptyList() else if (nav.navigating) nav.fuel else planFuel
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
@@ -1297,12 +1357,23 @@ fun MapScreen(mapView: MapView) {
             )
         )
         // Linia trasy (ROUTE_SOURCE) jest ustawiana niżej, razem z gradientem i animacją rysowania
+        // Cienkie linie pozostałych wariantów, każdy w swoim kolorze (kolor czytany z właściwości „color”)
+        (style.getLayer(ALT_LAYER) as? LineLayer)?.setProperties(
+            PropertyFactory.lineColor(Expression.get("color")),
+            PropertyFactory.lineWidth(2.6f),
+            PropertyFactory.lineOpacity(0.92f),
+            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+        )
         style.getSourceAs<GeoJsonSource>(ALT_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(altRoutes.mapNotNull { (prof, r) ->
                 if (r.points.size < 2) null
                 else Feature.fromGeometry(
                     LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) })
-                ).also { it.addStringProperty("profile", prof) }
+                ).also {
+                    it.addStringProperty("profile", prof)
+                    it.addStringProperty("color", variantLineColor(prof))
+                }
             })
         )
         style.getSourceAs<GeoJsonSource>(FUEL_SOURCE)?.setGeoJson(
@@ -1327,13 +1398,13 @@ fun MapScreen(mapView: MapView) {
     // Dymki z czasem przy wariantach trasy (jak w Mapach Google): stuknięcie w dymek wybiera wariant
     var routeLabelPoints by remember { mutableStateOf<Map<String, GeoPoint>>(emptyMap()) }
     LaunchedEffect(routes) {
-        routeLabelPoints = if (routes.size < 2) emptyMap()
+        routeLabelPoints = if (!showVariantPreview || routes.size < 2) emptyMap()
         else withContext(Dispatchers.Default) { RouteBubbles.labelPoints(routes) }
     }
     LaunchedEffect(mapStyle, routes, profile, routeLabelPoints, nav.navigating, effectiveStyle, classicNav) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(ROUTE_LABEL_SOURCE) ?: return@LaunchedEffect
-        if (nav.navigating || routes.size < 2) {
+        if (nav.navigating || !showVariantPreview || routes.size < 2) {
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
             return@LaunchedEffect
         }
@@ -1431,9 +1502,14 @@ fun MapScreen(mapView: MapView) {
             else -> cruiseZoom
         }
         // Zoom jak w Mapach Google: zależny od prędkości i zbliżania się do manewru
-        val zoomForRoad = googleStyleZoom(nav.speedKmh, nav.progress?.speedLimitKmh,
-            nav.progress?.distanceToNextM ?: 1e9, nav.progress?.distanceToCurveM ?: 1e9)
-        val zoom = minOf(20.5, zoomForRoad)
+        // (stara googleStyleZoom zostaje w projekcie, ale nie jest już używana)
+        val zoomForRoad = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, minOf(toNext, toCurve))
+        // Dopasowanie skali do Map Google na tej samej trasie (porównanie zrzutów na A7 przy 100 km/h:
+        // MapZ pokazywał ok. 1,5-2x mniejszy obszar). Ujemna wartość = mapa dalej. Do strojenia: -0.5 ... -1.0
+        // Teraz zoom zależy od rodzaju drogi (roadClassZoom), więc dodatkowa korekta jest zerowa.
+        // Pokrętło: -0.3 = mapa trochę dalej, +0.3 = trochę bliżej (wszystkie drogi naraz).
+        val navZoomOffset = 0.0
+        val zoom = (zoomForRoad + navZoomOffset).coerceIn(13.5, 20.5)
         val tilt = if (nav.navigating) 45.0 else 0.0   // widok 3D w nawigacji, jak w Mapach Google
         follower.setTarget(
             NavSession.snapToRoute(loc).let { snap ->
@@ -1581,6 +1657,13 @@ fun MapScreen(mapView: MapView) {
                                 onAcceptAlt = { NavSession.acceptAlternative() },
                                 onDismissAlt = { NavSession.dismissAlternative() },
                                 onPanelHeight = { navPanelPx = it },
+                                // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
+                                stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
+                                    ?.let { idx -> nav.route?.points?.getOrNull(idx) }
+                                    ?.let { pt ->
+                                        nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
+                                            ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
+                                    },
                                 classic = classicNav,
                                 simSpeedKmh = nav.simSpeedKmh,
                                 onSimSpeed = { NavSession.setSimSpeed(it) }
@@ -1831,16 +1914,23 @@ fun MapScreen(mapView: MapView) {
 
                     }
 
-                    // Okno stacji: także w czasie jazdy (stację można dodać w każdej chwili)
+                    // Pasek stacji: mały i nisko, nad dolnymi panelami, żeby nie zasłaniał mapy (także w czasie jazdy)
                     if (showFuel) {
-                        FuelDialog(
+                        val lowerPanelDp = with(density) { (if (nav.navigating) navPanelPx else bottomPanelPx).toDp() }
+                        FuelStrip(
                             stations = if (nav.navigating) nav.fuel else planFuel,
                             loading = if (nav.navigating) nav.fuelLoading else planFuelLoading,
                             error = if (nav.navigating) nav.fuelError else planFuelError,
                             alongM = if (nav.navigating) nav.progress?.alongM ?: 0.0 else 0.0,
                             onPick = { addFuelStop(it) },
                             onRetry = { findFuel(force = true) },
-                            onDismiss = { showFuel = false }
+                            onDismiss = { showFuel = false },
+                            modifier = if (landPlan)
+                                Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                                    .width((cfgPlan.screenWidthDp * 0.44f).dp).padding(end = 96.dp, bottom = 10.dp)
+                            else
+                                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                    .fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = lowerPanelDp + 18.dp)
                         )
                     }
                 }
@@ -2016,4 +2106,60 @@ fun MapScreen(mapView: MapView) {
             }
         }
     }
+}
+
+/**
+ * Zoom nawigacji zależny od rodzaju drogi i prędkości, jak w Mapach Google:
+ * autostrada = mapa daleko, miasto = blisko, a przy wolnej jeździe lub postoju jeszcze bliżej.
+ * Rodzaj drogi poznajemy po limicie prędkości (autostrada 100-130, droga N 80-90, miasto 50, osiedle 30).
+ * Bez limitu przyjmujemy prędkość jazdy. Wartości są płynnie interpolowane (bez skoków).
+ */
+private fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double): Double {
+    // Tabela: limit (km/h) -> zoom przy normalnej jeździe po prostej
+    val table = listOf(
+        30.0 to 17.7,    // osiedle, strefa 30
+        50.0 to 17.2,    // miasto
+        70.0 to 16.7,    // droga podmiejska
+        80.0 to 16.4,    // droga N / lokalna szybka
+        100.0 to 15.7,   // droga ekspresowa
+        120.0 to 15.0,   // autostrada
+        130.0 to 14.8
+    )
+    val v = (limitKmh?.takeIf { it > 0 } ?: speedKmh?.takeIf { it > 0 } ?: 50).toDouble()
+    var base = when {
+        v <= table.first().first -> table.first().second
+        v >= table.last().first -> table.last().second
+        else -> {
+            var out = table.last().second
+            for (i in 0 until table.size - 1) {
+                val (v0, z0) = table[i]
+                val (v1, z1) = table[i + 1]
+                if (v <= v1) { out = z0 + (z1 - z0) * (v - v0) / (v1 - v0); break }
+            }
+            out
+        }
+    }
+    // Wolna jazda lub postój: mapa bliżej (do +0.3 przy 0 km/h, zanika przy 30 km/h), jak w Google
+    val speed = (speedKmh ?: 50).coerceAtLeast(0).toDouble()
+    base += ((30.0 - speed) / 30.0).coerceIn(0.0, 1.0) * 0.3
+    // Zbliżanie do manewru: im bliżej, tym większe przybliżenie (płynnie, do 18.0 tuż przed skrętem)
+    val top = 18.0
+    val mid = 16.9
+    val near = when {
+        nearestEventM < 120 -> top
+        nearestEventM < 400 -> top - (nearestEventM - 120) / (400 - 120) * (top - mid)
+        nearestEventM < 900 -> mid - (nearestEventM - 400) / (900 - 400) * (mid - base).coerceAtLeast(0.0)
+        else -> base
+    }
+    return minOf(maxOf(base, near), top + 0.2)
+}
+
+/**
+ * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
+ * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
+ */
+private fun variantLineColor(profile: String): String = when (profile) {
+    "kreta" -> "#FF8A3D"
+    "bardzo" -> "#B57BFF"
+    else -> "#7F8C9E"
 }

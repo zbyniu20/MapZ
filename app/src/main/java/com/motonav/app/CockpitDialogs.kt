@@ -68,9 +68,13 @@ fun CockpitDialog(
     actions: @Composable RowScope.() -> Unit,
     kicker: String? = null,
     scroll: Boolean = true,
+    dismissOnClickOutside: Boolean = true,   // false: stuknięcie obok okna go nie zamyka (np. w czasie szukania)
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = dismissOnClickOutside)
+    ) {
         val enter = remember { Animatable(0f) }
         LaunchedEffect(Unit) { enter.animateTo(1f, tween(220)) }
         val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp

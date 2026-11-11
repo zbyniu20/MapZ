@@ -38,9 +38,21 @@ object RouteApi {
         profile: String,
         avoid: AvoidOptions = AvoidOptions(),
         blocked: List<GeoPoint> = emptyList(),  // zamknięte drogi do ominięcia (z TomToma)
-        used: List<GeoPoint> = emptyList()      // drogi już przejechane: trasa ma unikać powrotu nimi
+        used: List<GeoPoint> = emptyList(),     // drogi już przejechane: trasa ma unikać powrotu nimi
+        headings: List<Double>? = null          // kierunek jazdy w każdym punkcie (stopnie); dla ręcznie rysowanych tras
     ): RouteResult {
         require(waypoints.size >= 2) { "Potrzebne są co najmniej 2 punkty" }
+        // Ręcznie narysowana trasa na autostradzie: stuknięcie może trafić na przeciwną jezdnię. Podajemy serwerowi
+        // kierunek jazdy (od punktu do następnego), żeby start i meta leżały na właściwej jezdni.
+        // Gdy serwer nie przyjmie kierunków, liczymy zwykłą trasę (jak dotąd).
+        if (headings != null && headings.size == waypoints.size) {
+            val extrasBefore = extrasSupported
+            try {
+                return routeOnce(waypoints, profile, avoid, blocked, emptyList(), headings)
+            } catch (e: Exception) {
+                extrasSupported = extrasBefore
+            }
+        }
         val first = routeWithUsed(waypoints, profile, avoid, blocked, used)
         if (waypoints.size < 3) return first
         // Jedno zapytanie przez wszystkie punkty potrafi wrócić z punktu pośredniego tą samą drogą, którą tam
@@ -60,12 +72,13 @@ object RouteApi {
         profile: String,
         avoid: AvoidOptions,
         blocked: List<GeoPoint>,
-        used: List<GeoPoint>
+        used: List<GeoPoint>,
+        headings: List<Double>? = null
     ): RouteResult = try {
-        sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used) }
+        sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used, headings) }
     } catch (e: Exception) {
         // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
-        if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used) } else throw e
+        if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used, headings) } else throw e
     }
 
     /** Jak [routeOnce], ale gdy serwer nie przyjmie reguł dla przejechanych dróg, liczy trasę bez nich. */
@@ -281,7 +294,8 @@ object RouteApi {
         avoid: AvoidOptions,
         blocked: List<GeoPoint> = emptyList(),
         extras: Boolean = true,
-        used: List<GeoPoint> = emptyList()
+        used: List<GeoPoint> = emptyList(),
+        headings: List<Double>? = null
     ): JSONObject {
         val points = JSONArray()
         waypoints.forEach { points.put(JSONArray().put(it.lon).put(it.lat)) }
@@ -292,7 +306,13 @@ object RouteApi {
             .put("points_encoded", false)
             .put("locale", "pl")
             .put("instructions", true)
-            .put("details", JSONArray().put("max_speed"))
+            .put("details", detailsArray())
+        if (headings != null && headings.size == waypoints.size) {
+            // Kierunki wymagają trybu elastycznego (bez CH); heading_penalty: kara za start pod prąd (sekundy)
+            body.put("ch.disable", true)
+            body.put("headings", JSONArray().also { a -> headings.forEach { h -> a.put(h) } })
+            body.put("heading_penalty", 600)
+        }
 
         val priority = JSONArray()
         // "Kręta": mocniej niż na serwerze omijamy proste odcinki i drogi szybkiego ruchu
@@ -390,7 +410,31 @@ object RouteApi {
     @Volatile
     private var extrasSupported = true
 
+    /** Czy prosić serwer o klasę drogi i flagę „łącznik” (do rozpoznawania zjazdów). Wyłączane, gdy serwer ich nie zna. */
+    @Volatile
+    private var linkDetailSupported = true
+
+    private fun detailsArray(): JSONArray {
+        val d = JSONArray().put("max_speed")
+        if (linkDetailSupported) d.put("road_class").put("road_class_link")
+        return d
+    }
+
     private fun sendWithFallback(build: (Boolean) -> JSONObject): RouteResult {
+        try {
+            return sendWithFallbackOnce(build)
+        } catch (e: IllegalStateException) {
+            // Serwer nie zna szczegółu road_class_link: ponawiamy bez niego (zjazdy rozpoznajemy wtedy po tekście)
+            val m = (e.message ?: "").lowercase()
+            if (linkDetailSupported && ("road_class_link" in m || "detail" in m)) {
+                linkDetailSupported = false
+                return sendWithFallbackOnce(build)
+            }
+            throw e
+        }
+    }
+
+    private fun sendWithFallbackOnce(build: (Boolean) -> JSONObject): RouteResult {
         if (extrasSupported) {
             try {
                 return send(build(true))
@@ -465,18 +509,33 @@ object RouteApi {
                 GeoPoint(lat = c.getDouble(1), lon = c.getDouble(0))
             }
 
-            // Manewry
+            // Klasa drogi i flaga „łącznik” dla każdego punktu trasy (null, gdy serwer ich nie zwrócił)
+            val detailsJson = path.optJSONObject("details")
+            val linkFlags = linkFlags(detailsJson?.optJSONArray("road_class_link"), routePoints.size)
+            val classNames = classNames(detailsJson?.optJSONArray("road_class"), routePoints.size)
+
+            // Manewry: krótkie teksty jak w Mapach Google (patrz conciseText)
             val instructionsJson = path.optJSONArray("instructions")
-            val instructions = if (instructionsJson == null) emptyList() else
-                (0 until instructionsJson.length()).map { i ->
-                    val ins = instructionsJson.getJSONObject(i)
-                    Instruction(
-                        text = ins.optString("text", ""),
-                        sign = ins.optInt("sign", 0),
-                        distanceM = ins.optDouble("distance", 0.0),
-                        startIndex = ins.getJSONArray("interval").getInt(0)
-                    )
-                }
+            val insList = if (instructionsJson == null) emptyList() else
+                (0 until instructionsJson.length()).map { instructionsJson.getJSONObject(it) }
+            // Zjazdy z autostrady: numer zjazdu doczytujemy z OSM (GraphHopper go nie podaje)
+            val exitList = insList.filter { isExitInstruction(it, it.optInt("sign", 0), linkFlags, classNames) }
+            val exitPoints = exitList.mapNotNull { ins ->
+                val si = ins.getJSONArray("interval").getInt(0)
+                routePoints.getOrNull(si)?.let { si to it }
+            }.take(10)
+            val instructions = insList.map { ins ->
+                val insSign = ins.optInt("sign", 0)
+                val si = ins.getJSONArray("interval").getInt(0)
+                val isExit = exitList.any { it === ins }
+                Instruction(
+                    text = conciseText(ins, insSign, isExit) ?: ins.optString("text", ""),
+                    sign = insSign,
+                    distanceM = ins.optDouble("distance", 0.0),
+                    startIndex = si
+                )
+            }
+            attachExitNumbers(instructions, exitPoints)
 
             // Ograniczenia prędkości: [[od, do, km/h], ...]
             val limitsJson = path.optJSONObject("details")?.optJSONArray("max_speed")
@@ -500,6 +559,208 @@ object RouteApi {
                 speedLimits = limits
             )
         }
+    }
+
+    /** Dla każdego punktu trasy: czy odcinek zaczynający się w tym punkcie jest łącznikiem (rampą). */
+    private fun linkFlags(arr: JSONArray?, n: Int): BooleanArray? {
+        if (arr == null) return null
+        val out = BooleanArray(n)
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONArray(i) ?: continue
+            if (!item.optBoolean(2, false)) continue
+            val from = item.optInt(0, 0).coerceAtLeast(0)
+            val to = minOf(item.optInt(1, 0), n)
+            for (k in from until to) out[k] = true
+        }
+        return out
+    }
+
+    /** Dla każdego punktu trasy: klasa drogi odcinka zaczynającego się w tym punkcie (np. "motorway"). */
+    private fun classNames(arr: JSONArray?, n: Int): Array<String?>? {
+        if (arr == null) return null
+        val out = arrayOfNulls<String>(n)
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONArray(i) ?: continue
+            val name = item.optString(2, "").lowercase()
+            val from = item.optInt(0, 0).coerceAtLeast(0)
+            val to = minOf(item.optInt(1, 0), n)
+            for (k in from until to) out[k] = name
+        }
+        return out
+    }
+
+    /**
+     * Zjazd z autostrady lub drogi ekspresowej. GraphHopper opisuje go jak zwykłe rozwidlenie
+     * („Trzymaj się prawej strony na A7 i jedź N99…”). Rozpoznajemy zjazd na trzy sposoby:
+     * 1) po danych drogi: po drodze klasy motorway/trunk zaczyna się łącznik (to działa dla KAŻDEGO zjazdu,
+     *    niezależnie od tego, jak oznaczono go w OSM);
+     * 2) serwer podał pole motorway_junction;
+     * 3) tylko gdy serwer nie zwrócił danych drogi: pusta nazwa ulicy i znaki kierunkowe przy „keep left/right”.
+     * Wtedy tekst brzmi: „Zjedź zjazdem w prawo na N99 w kierunku Den Helder, Den Oever”.
+     * Zmieniamy tylko tekst (karta manewru i komenda głosowa); rodzaj manewru (strzałka) zostaje bez zmian.
+     * Tekst ma „ na ” tylko raz, więc splitInstruction dzieli go poprawnie: „Zjedź zjazdem w prawo” | „N99 w kierunku…”.
+     */
+    private fun exitText(ins: JSONObject, sign: Int, link: BooleanArray?, cls: Array<String?>?): String? {
+        val sideSigns = setOf(Sign.KEEP_LEFT, Sign.KEEP_RIGHT, Sign.SLIGHT_LEFT, Sign.SLIGHT_RIGHT, Sign.LEFT, Sign.RIGHT)
+        if (sign !in sideSigns) return null
+        val dest = ins.optString("street_destination", "").trim()
+        val destRef = ins.optString("street_destination_ref", "").trim()
+        val name = ins.optString("street_name", "").trim()
+        val keep = sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
+        val start = ins.optJSONArray("interval")?.optInt(0, 0) ?: 0
+        val hasRoadData = link != null && cls != null
+        // Po drodze szybkiej (autostrada / ekspresowa) zaczyna się łącznik
+        val byRoadData = hasRoadData && start > 0 && start < link!!.size && link[start] && !link[start - 1] &&
+                (cls!![start - 1] == "motorway" || cls[start - 1] == "trunk")
+        val byText = ins.has("motorway_junction") || (!hasRoadData && keep && name.isEmpty() && dest.isNotEmpty())
+        if (!byRoadData && !byText) return null
+        val side = if (sign < 0) "w lewo" else "w prawo"
+        val target = if (destRef.isNotEmpty()) destRef else name
+        val sb = StringBuilder("Zjedź zjazdem ").append(side)
+        if (target.isNotEmpty()) sb.append(" na ").append(target)
+        if (dest.isNotEmpty()) sb.append(" w kierunku ").append(dest)
+        return sb.toString()
+    }
+
+
+    // ------------------------------------------------------------------
+    // Krótkie instrukcje jak w Mapach Google
+    // Format tekstu: „<polecenie> na <droga lub ulica> › <kierunek>”.
+    // Polecenie służy głosowi („Za 300 metrów skręć w prawo”), karta pokazuje drogę (numer lub ulicę)
+    // i kierunek mniejszym tekstem; strzałka mówi, w którą stronę. Patrz parseInstruction (GmNav.kt).
+    // ------------------------------------------------------------------
+
+    private val exitRefCache = java.util.concurrent.ConcurrentHashMap<String, String>()   // „52.1234,5.1234” -> numer zjazdu („” = brak numeru w OSM)
+    private val exitLookupLock = Any()
+    @Volatile private var exitLookupBlockedUntil = 0L
+
+    /** Czy to zjazd z autostrady lub drogi ekspresowej (te same trzy kryteria co w exitText). */
+    private fun isExitInstruction(ins: JSONObject, sign: Int, link: BooleanArray?, cls: Array<String?>?): Boolean {
+        val sideSigns = setOf(Sign.KEEP_LEFT, Sign.KEEP_RIGHT, Sign.SLIGHT_LEFT, Sign.SLIGHT_RIGHT, Sign.LEFT, Sign.RIGHT)
+        if (sign !in sideSigns) return false
+        val dest = ins.optString("street_destination", "").trim()
+        val name = ins.optString("street_name", "").trim()
+        val keep = sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
+        val start = ins.optJSONArray("interval")?.optInt(0, 0) ?: 0
+        val hasRoadData = link != null && cls != null
+        val byRoadData = hasRoadData && start > 0 && start < link!!.size && link[start] && !link[start - 1] &&
+                (cls!![start - 1] == "motorway" || cls[start - 1] == "trunk")
+        val byText = ins.has("motorway_junction") || (!hasRoadData && keep && name.isEmpty() && dest.isNotEmpty())
+        return byRoadData || byText
+    }
+
+    private fun exitKey(p: GeoPoint) = String.format(java.util.Locale.US, "%.4f,%.4f", p.lat, p.lon)
+
+    /**
+     * Numery zjazdów trafiają do instrukcji bez czekania: te znane z pamięci od razu, resztę doczytuje wątek w tle
+     * (trasa jest gotowa natychmiast, numer pojawia się na karcie, gdy Overpass odpowie).
+     */
+    private fun attachExitNumbers(instructions: List<Instruction>, exits: List<Pair<Int, GeoPoint>>) {
+        if (exits.isEmpty()) return
+        fun setExit(si: Int, no: String) { instructions.filter { it.startIndex == si }.forEach { it.exitNo = no } }
+        val toFind = ArrayList<Pair<Int, GeoPoint>>()
+        for ((si, p) in exits) {
+            val v = exitRefCache[exitKey(p)]
+            if (v == null) toFind.add(si to p) else if (v.isNotEmpty()) setExit(si, v)
+        }
+        if (toFind.isEmpty()) return
+        kotlin.concurrent.thread(isDaemon = true, name = "exit-numbers") {
+            try { for ((si, no) in lookupExitNumbers(toFind)) setExit(si, no) } catch (e: Exception) { }
+        }
+    }
+
+    /**
+     * Numery zjazdów z OSM (węzły highway=motorway_junction z tagiem ref), jednym zapytaniem na całą trasę.
+     * Wyniki są zapamiętywane. Gdy Overpass nie odpowiada, na minutę rezygnujemy (trasa nie czeka),
+     * a karta pokaże zjazd bez numeru. Zapytania z kilku rodzajów tras idą jedno po drugim, więc powtórzenia trafiają w pamięć.
+     */
+    private fun lookupExitNumbers(exits: List<Pair<Int, GeoPoint>>): Map<Int, String> {
+        if (exits.isEmpty()) return emptyMap()
+        return synchronized(exitLookupLock) {
+            val out = HashMap<Int, String>()
+            val missing = ArrayList<Pair<Int, GeoPoint>>()
+            fun key(p: GeoPoint) = exitKey(p)
+            for ((idx, p) in exits) {
+                val v = exitRefCache[key(p)]
+                if (v == null) missing.add(idx to p) else if (v.isNotEmpty()) out[idx] = v
+            }
+            if (missing.isEmpty() || System.currentTimeMillis() < exitLookupBlockedUntil) return@synchronized out
+            try {
+                val q = StringBuilder("[out:json][timeout:6];(")
+                for ((_, p) in missing) {
+                    q.append(String.format(java.util.Locale.US,
+                        "node(around:300,%.6f,%.6f)[\"highway\"=\"motorway_junction\"];", p.lat, p.lon))
+                }
+                q.append(");out body;")
+                val json = overpassFast(q.toString(), timeoutS = 6)
+                val els = json.optJSONArray("elements") ?: JSONArray()
+                val nodes = ArrayList<Triple<Double, Double, String>>()
+                for (i in 0 until els.length()) {
+                    val e = els.getJSONObject(i)
+                    val ref = e.optJSONObject("tags")?.optString("ref", "")?.trim()?.substringBefore(';')?.trim() ?: ""
+                    if (ref.isNotEmpty() && e.has("lat") && e.has("lon")) nodes.add(Triple(e.getDouble("lat"), e.getDouble("lon"), ref))
+                }
+                for ((idx, p) in missing) {
+                    val best = nodes.minByOrNull { Geo.distance(p, GeoPoint(it.first, it.second)) }
+                    val ok = best != null && Geo.distance(p, GeoPoint(best.first, best.second)) <= 300.0
+                    val ref = if (ok) best!!.third else ""
+                    exitRefCache[key(p)] = ref
+                    if (ref.isNotEmpty()) out[idx] = ref
+                }
+            } catch (e: Exception) {
+                exitLookupBlockedUntil = System.currentTimeMillis() + 60_000
+            }
+            out
+        }
+    }
+
+    private fun firstDestination(ins: JSONObject): String =
+        ins.optString("street_destination", "").split(',', ';').firstOrNull()?.trim() ?: ""
+
+    /**
+     * Tekst manewru w stylu Map Google. Zwraca null, gdy nie znamy rodzaju manewru (wtedy zostaje tekst GraphHoppera).
+     * Droga: numer (np. N99), a gdy go nie ma, nazwa ulicy. Kierunek: pierwsza miejscowość z tablic.
+     */
+    private fun conciseText(ins: JSONObject, sign: Int, isExit: Boolean): String? {
+        val ref = ins.optString("street_ref", "").trim()
+        val name = ins.optString("street_name", "").trim()
+        val destRef = ins.optString("street_destination_ref", "").trim()
+        val dest = firstDestination(ins)
+        val road = if (ref.isNotEmpty()) ref else name
+        val left = sign < 0
+
+        val lead: String
+        var main: String? = road.ifEmpty { null }
+        var sub: String? = dest.ifEmpty { null }
+        when {
+            isExit -> {
+                val side = if (left) "w lewo" else "w prawo"
+                lead = "Zjedź zjazdem $side"
+                val target = if (destRef.isNotEmpty()) destRef else road
+                main = target.ifEmpty { null }   // numer zjazdu dokłada karta, gdy już go znamy (Instruction.exitNo)
+            }
+            sign == Sign.ROUNDABOUT -> {
+                val n = ins.optInt("exit_number", 0)
+                lead = if (n > 0) "Na rondzie wybierz $n. zjazd" else "Wjedź na rondo"
+            }
+            sign == Sign.LEFT -> lead = "Skręć w lewo"
+            sign == Sign.RIGHT -> lead = "Skręć w prawo"
+            sign == Sign.SLIGHT_LEFT -> lead = "Skręć lekko w lewo"
+            sign == Sign.SLIGHT_RIGHT -> lead = "Skręć lekko w prawo"
+            sign == Sign.SHARP_LEFT -> lead = "Skręć ostro w lewo"
+            sign == Sign.SHARP_RIGHT -> lead = "Skręć ostro w prawo"
+            sign == Sign.KEEP_LEFT -> lead = "Trzymaj się lewej strony"
+            sign == Sign.KEEP_RIGHT -> lead = "Trzymaj się prawej strony"
+            sign == Sign.U_TURN_LEFT || sign == Sign.U_TURN_RIGHT || sign == Sign.U_TURN_UNKNOWN -> {
+                lead = "Zawróć"
+                sub = null
+            }
+            else -> return null
+        }
+        val sb = StringBuilder(lead)
+        if (main != null) sb.append(" na ").append(main)
+        if (sub != null) sb.append(" › ").append(sub)
+        return sb.toString()
     }
 
     private fun rule(condition: String, multiplyBy: String) =

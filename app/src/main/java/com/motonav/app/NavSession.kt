@@ -998,13 +998,28 @@ object NavSession {
         cameraJob?.cancel()
         if (s.cameraWarnings) {
             cameraJob = scope.launch {
-                try {
-                    val cams = withContext(Dispatchers.IO) { CameraSearch.alongRoute(route) }
-                    update { it.copy(cameras = cams) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // brak bazy fotoradarów nie przeszkadza w nawigacji
+                // Dwie próby (druga po 20 s). Gdy obie zawiodą, krótki komunikat z przyczyną (znika po 10 s),
+                // żeby było wiadomo, że fotoradarów nie ma, a nie że ich po prostu brak na trasie.
+                var lastError: Exception? = null
+                for (attempt in 0 until 2) {
+                    try {
+                        val cams = withContext(Dispatchers.IO) { CameraSearch.alongRoute(route) }
+                        update { it.copy(cameras = cams) }
+                        lastError = null
+                        break
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        lastError = e
+                        if (attempt == 0) delay(20_000L)
+                    }
+                }
+                val err = lastError
+                if (err != null) {
+                    val text = "Fotoradary niedostępne: " + (err.message ?: "błąd").replace('\n', ' ').trim().take(140)
+                    update { if (it.message == null) it.copy(message = text) else it }
+                    delay(10_000L)
+                    update { if (it.message == text) it.copy(message = null) else it }
                 }
             }
         }
@@ -1056,7 +1071,7 @@ object NavSession {
             } catch (e: Exception) {
                 update {
                     it.copy(fuelLoading = false,
-                        fuelError = "Serwery map chwilowo nie odpowiadają. Spróbuj ponownie za chwilę.")
+                        fuelError = fuelErrorText(e))
                 }
             }
         }
