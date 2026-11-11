@@ -680,7 +680,7 @@ fun MapScreen(mapView: MapView) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (poiCategory == cat && local.isEmpty()) poiError = "Brak połączenia z bazą miejsc. Spróbuj ponownie za chwilę."
+                if (poiCategory == cat && local.isEmpty()) poiError = fuelErrorText(e)
             } finally {
                 if (poiCategory == cat) poiLoading = false
             }

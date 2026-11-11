@@ -171,7 +171,7 @@ object FuelSearch {
     private var lastPhotonMs = 0L
 
     /** Odstęp między zapytaniami do publicznego Photona (jego właściciel prosi o ok. 1 zapytanie na sekundę). */
-    private fun photonThrottle() {
+    internal fun photonThrottle() {
         synchronized(this) {
             val wait = lastPhotonMs + 1100L - System.currentTimeMillis()
             if (wait > 0) Thread.sleep(wait)
@@ -380,15 +380,10 @@ object CameraSearch {
                 "(node[\"highway\"=\"speed_camera\"](around:50,$coords););out body;" +
                 "relation[\"enforcement\"=\"average_speed\"](around:80,$coords);out body;>;out skel qt;"
 
-        var lastError: Exception? = null
-        for (url in OVERPASS_URLS) {
-            try {
-                return parse(query(url, query), route)
-            } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        throw lastError ?: IllegalStateException("Baza fotoradarów niedostępna")
+        // Wszystkie serwery Overpass naraz (jak przy stacjach): pierwsza poprawna odpowiedź wygrywa,
+        // a błąd zawiera stan każdego serwera, np. „de: timeout, kumi: połączenie”.
+        // Stara pętla po OVERPASS_URLS (funkcja query) zostaje nieużywana.
+        return parse(overpassFast(query, timeoutS = 20), route)
     }
 
     private fun query(url: String, query: String): JSONObject {
