@@ -18,6 +18,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -123,6 +125,15 @@ fun parseInstruction(text: String): InstructionParts {
     else InstructionParts(rest, null, sub)
 }
 
+/**
+ * Rodzaj ikony manewru: 1 = zjazd z autostrady, 0 = zwykły manewr (po początku tekstu polecenia).
+ * Wjazd na autostradę ma zwykłą strzałkę skrętu (pokazuje, w którą stronę skręcasz na rampę), a nie ikonę włączania się do ruchu.
+ */
+private fun rampKind(text: String?): Int {
+    val lead = text?.let { parseInstruction(it).lead } ?: return 0
+    return if (lead.startsWith("Zjedź zjazdem")) 1 else 0
+}
+
 /** Dzieli „350 m” na („350”, „m”). */
 private fun splitDistance(text: String): Pair<String, String> {
     val i = text.lastIndexOf(' ')
@@ -170,6 +181,8 @@ fun GmNavigationOverlay(
     val next = progress?.nextInstruction
     val then = progress?.thenInstruction
     val limit = progress?.speedLimitKmh
+    // Ręcznie narysowana trasa, a Ty jesteś jeszcze daleko od jej początku: NavSession podaje odległość w komunikacie
+    val approach = if (progress == null) errorText?.takeIf { it.startsWith("Dojedź do startu trasy") } else null
 
     // Przystanek pośredni (np. dodana stacja): licznik pokazuje czas i dystans DO NIEGO, a po wyjechaniu z niego
     // pozostałą część trasy do celu
@@ -226,7 +239,7 @@ fun GmNavigationOverlay(
                 .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CockpitTurnCard(next, then, progress, arrived, rerouting, land, rideMode, c)
+            CockpitTurnCard(next, then, progress, arrived, rerouting, land, rideMode, c, approach)
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
@@ -381,7 +394,7 @@ fun GmNavigationOverlay(
                             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
-                    if (errorText != null) {
+                    if (errorText != null && approach == null) {
                         Text(errorText, color = Cockpit.Danger, fontSize = 14.sp, textAlign = TextAlign.Center,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                     }
@@ -596,7 +609,8 @@ private fun CockpitTurnCard(
     rerouting: Boolean,
     land: Boolean,
     rideMode: Boolean,
-    c: GmPalette
+    c: GmPalette,
+    approach: String? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -621,7 +635,7 @@ private fun CockpitTurnCard(
         ) {
             val ring = if (land) 68.dp else 84.dp
             val dist = progress?.distanceToNextM ?: 0.0
-            val frac = if (arrived) 1f else (1.0 - dist.coerceAtMost(600.0) / 600.0).toFloat()
+            val frac = if (arrived) 1f else if (approach != null) 0f else (1.0 - dist.coerceAtMost(600.0) / 600.0).toFloat()
             Box(modifier = Modifier.size(ring), contentAlignment = Alignment.Center) {
                 CockpitTurnRing(
                     frac = frac,
@@ -631,17 +645,39 @@ private fun CockpitTurnCard(
                 )
                 val sign = when {
                     arrived -> Sign.FINISH
+                    approach != null -> Sign.VIA_REACHED   // pinezka: jedziesz na początek trasy
                     next != null -> next.sign
                     else -> Sign.CONTINUE
                 }
-                // Własna ikona manewru w stylu Cockpit (limonkowa trasa + drogi skrzyżowania w tle)
-                CockpitManeuverIcon(sign, if (land) 46 else 58)
+                // Własna ikona manewru w stylu Cockpit (limonkowa trasa + drogi skrzyżowania w tle);
+                // zjazd i wjazd na autostradę mają osobną ikonę (główna droga prosto, trasa odchodzi lub dołącza)
+                CockpitManeuverIcon(sign, if (land) 46 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text))
             }
             Spacer(Modifier.width(if (land) 12.dp else 16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 when {
                     arrived -> Text("Jesteś u celu", color = c.sheetText, fontSize = if (land) 28.sp else 34.sp,
                         fontWeight = FontWeight.Bold)
+                    approach != null -> {
+                        // Dojazd do startu ręcznie narysowanej trasy: duża odległość, pod nią krótkie wyjaśnienie
+                        val distText = approach.substringAfter(": ", "")
+                        if (distText.isNotBlank()) {
+                            val (num, unit) = splitDistance(distText)
+                            NavFitText(
+                                numberWithUnit(num, unit, c.sheetSub), c.sheetText,
+                                maxSize = if (land) 48.sp else if (rideMode) 68.sp else 62.sp,
+                                minSize = if (land) 34.sp else 44.sp,
+                                fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f
+                            )
+                        }
+                        NavFitText(
+                            "Dojedź do startu trasy", c.sheetText,
+                            maxSize = if (land) 26.sp else 30.sp, minSize = if (land) 17.sp else 20.sp,
+                            fontWeight = FontWeight.Bold, maxLines = if (land) 1 else 2
+                        )
+                        Text("Nawigacja ruszy na początku trasy", color = c.sheetSub, fontSize = if (land) 15.sp else 18.sp,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     progress == null -> Text("Szukam pozycji…", color = c.sheetText, fontSize = if (land) 20.sp else 24.sp)
                     else -> {
                         // Odległość do skrętu: największa liczba na ekranie
@@ -663,8 +699,14 @@ private fun CockpitTurnCard(
                         }
                         // Zjazd z autostrady: dokładamy numer zjazdu, gdy już go znamy
                         val exitNo = next?.exitNo
-                        val headline = if (exitNo != null && parts.lead?.startsWith("Zjedź zjazdem") == true)
-                            (if (parts.road != null) "Zjazd $exitNo · ${parts.road}" else "Zjazd $exitNo") else parts.headline
+                        val headline = when {
+                            exitNo != null && parts.lead?.startsWith("Zjedź zjazdem") == true ->
+                                if (parts.road != null) "Zjazd $exitNo · ${parts.road}" else "Zjazd $exitNo"
+                            // Wjazd na autostradę: „Wjedź na autostradę A7”
+                            parts.lead?.startsWith(RouteApi.ENTRY_LEAD) == true ->
+                                RouteApi.ENTRY_LEAD + (parts.road?.let { " $it" } ?: "")
+                            else -> parts.headline
+                        }
                         NavFitText(
                             headline, c.sheetText,
                             maxSize = if (land) 26.sp else 30.sp,
@@ -683,7 +725,7 @@ private fun CockpitTurnCard(
                             val tag = if (tp.lead?.startsWith("Zjedź zjazdem") == true && thenExit != null) "Zjazd $thenExit"
                             else tp.road?.takeIf { Regex("^[AENRS]\\d{1,3}[a-z]?$").matches(it) }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                CockpitManeuverIcon(then.sign, 22, c.sheetSub)
+                                CockpitManeuverIcon(then.sign, 22, c.sheetSub, kind = rampKind(then.text))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Potem · ${formatDistanceShort(progress?.thenDistanceM ?: 0.0)}" + (tag?.let { " · $it" } ?: ""),
                                     color = c.sheetSub, fontSize = if (land) 14.sp else 15.sp, fontWeight = FontWeight.Medium,
@@ -737,7 +779,7 @@ fun RecordButton(
 ) {
     if (!recording) {
         Surface(onClick = onClick, shape = CircleShape, color = buttonColor, shadowElevation = 6.dp,
-            modifier = Modifier.size(size.dp)) {
+            modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
             Box(contentAlignment = Alignment.Center) {
                 Box(Modifier.size((size * 0.38f).dp).clip(CircleShape).background(Color(0xFFD93025)))
             }
@@ -748,7 +790,8 @@ fun RecordButton(
             initialValue = 1f, targetValue = 0.25f,
             animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "recAlpha"
         )
-        Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 8.dp) {
+        Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 8.dp,
+            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Zatrzymaj nagrywanie przejazdu" }) {
             Row(
                 modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically

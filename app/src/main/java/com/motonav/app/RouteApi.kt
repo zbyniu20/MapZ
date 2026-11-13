@@ -20,6 +20,10 @@ data class AvoidOptions(
 
 object RouteApi {
 
+    /** Polecenie wjazdu na autostradę (twarda spacja po „na”, żeby parseInstruction nie rozbił go na „Wjedź” i „autostradę”). */
+    const val ENTRY_LEAD = "Wjedź na\u00A0autostradę"
+
+
     // Adres serwera jest w osobnym pliku ServerConfig.kt
 
     private val client = Net.base.newBuilder()
@@ -528,8 +532,9 @@ object RouteApi {
                 val insSign = ins.optInt("sign", 0)
                 val si = ins.getJSONArray("interval").getInt(0)
                 val isExit = exitList.any { it === ins }
+                val isEntry = !isExit && isEntryInstruction(ins, insSign, linkFlags, classNames)
                 Instruction(
-                    text = conciseText(ins, insSign, isExit) ?: ins.optString("text", ""),
+                    text = conciseText(ins, insSign, isExit, isEntry) ?: ins.optString("text", ""),
                     sign = insSign,
                     distanceM = ins.optDouble("distance", 0.0),
                     startIndex = si
@@ -649,6 +654,24 @@ object RouteApi {
         return byRoadData || byText
     }
 
+    /**
+     * Wjazd na autostradę lub drogę ekspresową: manewr boczny, po którym zaczyna się łącznik (rampa) klasy
+     * motorway/trunk, a droga przed nim nie była autostradą. Wymaga danych drogi (road_class i road_class_link);
+     * bez nich nie rozpoznajemy wjazdu i zostaje zwykły tekst manewru.
+     */
+    private fun isEntryInstruction(ins: JSONObject, sign: Int, link: BooleanArray?, cls: Array<String?>?): Boolean {
+        val sideSigns = setOf(Sign.KEEP_LEFT, Sign.KEEP_RIGHT, Sign.SLIGHT_LEFT, Sign.SLIGHT_RIGHT, Sign.LEFT, Sign.RIGHT)
+        if (sign !in sideSigns) return false
+        if (link == null || cls == null) return false
+        val start = ins.optJSONArray("interval")?.optInt(0, 0) ?: 0
+        if (start <= 0 || start >= link.size || start >= cls.size) return false
+        val prev = cls[start - 1]
+        val now = cls[start]
+        // Tylko pierwszy odcinek rampy: droga PRZED manewrem nie jest ani autostradą, ani łącznikiem.
+        // Dzięki temu etykieta nie trafia na późniejsze „włączenie się” do ruchu na rampie lub autostradzie.
+        return link[start] && !link[start - 1] && (now == "motorway" || now == "trunk") && prev != "motorway" && prev != "trunk"
+    }
+
     private fun exitKey(p: GeoPoint) = String.format(java.util.Locale.US, "%.4f,%.4f", p.lat, p.lon)
 
     /**
@@ -721,7 +744,7 @@ object RouteApi {
      * Tekst manewru w stylu Map Google. Zwraca null, gdy nie znamy rodzaju manewru (wtedy zostaje tekst GraphHoppera).
      * Droga: numer (np. N99), a gdy go nie ma, nazwa ulicy. Kierunek: pierwsza miejscowość z tablic.
      */
-    private fun conciseText(ins: JSONObject, sign: Int, isExit: Boolean): String? {
+    private fun conciseText(ins: JSONObject, sign: Int, isExit: Boolean, isEntry: Boolean = false): String? {
         val ref = ins.optString("street_ref", "").trim()
         val name = ins.optString("street_name", "").trim()
         val destRef = ins.optString("street_destination_ref", "").trim()
@@ -739,6 +762,7 @@ object RouteApi {
                 val target = if (destRef.isNotEmpty()) destRef else road
                 main = target.ifEmpty { null }   // numer zjazdu dokłada karta, gdy już go znamy (Instruction.exitNo)
             }
+            isEntry -> lead = ENTRY_LEAD   // droga (np. A7) idzie za „ na ”, a kierunek za „ › ”
             sign == Sign.ROUNDABOUT -> {
                 val n = ins.optInt("exit_number", 0)
                 lead = if (n > 0) "Na rondzie wybierz $n. zjazd" else "Wjedź na rondo"

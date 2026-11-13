@@ -104,7 +104,7 @@ import java.util.Locale
 fun MapRoundButton(
     onClick: () -> Unit,
     size: Int = 52,
-    color: Color = MaterialTheme.colorScheme.surface,
+    color: Color = Cockpit.Panel,
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
@@ -163,6 +163,40 @@ fun ChipButton(
             }
             Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                 color = if (selected) Cockpit.OnAccent else Cockpit.Text, maxLines = 1)
+        }
+    }
+}
+
+/**
+ * Przycisk z ramką w stylu Cockpit (zamiast OutlinedButton): pigułka z cienką jasną obwódką, min. 52 dp,
+ * zapada się przy dotyku. Zawartość (ikona + tekst) dziedziczy jasny kolor tekstu, a po wyłączeniu jest przygaszona.
+ */
+@Composable
+fun CockpitOutlineButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    minHeight: Dp = 52.dp,
+    content: @Composable RowScope.() -> Unit
+) {
+    val source = remember { MutableInteractionSource() }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(50),
+        color = Color.Transparent,
+        contentColor = if (enabled) Cockpit.Text else Cockpit.TextDim.copy(alpha = 0.5f),
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = if (enabled) 0.35f else 0.15f)),
+        interactionSource = source,
+        modifier = modifier.heightIn(min = minHeight).pressScale(source)
+    ) {
+        androidx.compose.material3.ProvideTextStyle(TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold)) {
+            Row(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                content = content
+            )
         }
     }
 }
@@ -305,14 +339,14 @@ fun PlaceCard(
     BottomPanel {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(place.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+                Text(place.name, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val info = listOfNotNull(
                     distanceFromMeM?.let { formatDistanceShort(it) + " stąd" },
                     place.detail.ifBlank { null }
                 ).joinToString(" · ")
                 if (info.isNotBlank()) {
-                    Text(info, style = MaterialTheme.typography.bodyMedium,
+                    Text(info, fontSize = 14.sp,
                         color = Cockpit.TextDim, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                 }
@@ -322,36 +356,26 @@ fun PlaceCard(
         Spacer(Modifier.height(14.dp))
         HScrollRow(spacing = 8.dp) {
             CockpitStartButton(onDirections, enabled = true, label = "Trasa", icon = AppIcon.Route)
-            OutlinedButton(onClick = onStart, shape = RoundedCornerShape(50),
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                modifier = Modifier.heightIn(min = 52.dp)) {
+            CockpitOutlineButton(onClick = onStart) {
                 Icon(AppIcon.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Start")
             }
             if (hasRoute) {
-                OutlinedButton(onClick = onAddStop, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier.heightIn(min = 52.dp)) {
+                CockpitOutlineButton(onClick = onAddStop) {
                     Icon(AppIcon.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Przystanek")
                 }
             }
-            OutlinedButton(onClick = onToggleFavorite, shape = RoundedCornerShape(50),
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                modifier = Modifier.heightIn(min = 52.dp)) {
+            CockpitOutlineButton(onClick = onToggleFavorite) {
                 Icon(AppIcon.Star, contentDescription = null, modifier = Modifier.size(18.dp),
-                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                    tint = if (isFavorite) Cockpit.Accent else Cockpit.Text)
                 Spacer(Modifier.width(4.dp))
                 Text(if (isFavorite) "Zapisano" else "Zapisz")
             }
-            OutlinedButton(onClick = onSetHome, shape = RoundedCornerShape(50),
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                modifier = Modifier.heightIn(min = 52.dp)) { Text("Ustaw jako dom") }
-            OutlinedButton(onClick = onSetWork, shape = RoundedCornerShape(50),
-                border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                modifier = Modifier.heightIn(min = 52.dp)) { Text("Ustaw jako pracę") }
+            CockpitOutlineButton(onClick = onSetHome) { Text("Ustaw jako dom") }
+            CockpitOutlineButton(onClick = onSetWork) { Text("Ustaw jako pracę") }
         }
     }
 }
@@ -411,15 +435,15 @@ fun DirectionsTop(
                             val isLast = i == waypoints.lastIndex
                             Surface(
                                 shape = CircleShape,
-                                color = if (isLast) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                border = if (isLast) null else BorderStroke(2.dp, MaterialTheme.colorScheme.onSurfaceVariant),
+                                color = if (isLast) Cockpit.Accent else Color.Transparent,
+                                border = if (isLast) null else BorderStroke(2.dp, Cockpit.TextDim),
                                 modifier = Modifier.size(12.dp)
                             ) {}
                             Spacer(Modifier.width(10.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = when {
-                                    movingIndex == i -> MaterialTheme.colorScheme.primaryContainer
+                                    movingIndex == i -> Cockpit.Accent.copy(alpha = 0.22f)
                                     dragIndex == i -> Color(0xFF505968).copy(alpha = 0.98f)
                                     else -> Color(0xFF3A3F47).copy(alpha = 0.92f)
                                 },
@@ -467,7 +491,7 @@ fun DirectionsTop(
                                     w.label,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontSize = 16.sp,
                                     color = Cockpit.Text
                                 )
                             }
@@ -481,8 +505,8 @@ fun DirectionsTop(
                         if (collapsedList && pos == 0) {
                             Text(
                                 "+${waypoints.size - 2} punkty pośrednie · pokaż",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                                color = Cockpit.Accent,
                                 modifier = Modifier.padding(start = 22.dp, top = 2.dp, bottom = 2.dp)
                                     .clickable { expanded = true }
                             )
@@ -490,17 +514,17 @@ fun DirectionsTop(
                     }
                     if (canDragNow) {
                         Text("Przytrzymaj punkt i przeciągnij, aby zmienić kolejność",
-                            style = MaterialTheme.typography.bodySmall, color = Cockpit.TextDim,
+                            fontSize = 13.sp, color = Cockpit.TextDim,
                             modifier = Modifier.padding(start = 22.dp, top = 2.dp))
                     }
                     if (!collapsedList && waypoints.size > 3) {
-                        Text("Zwiń punkty", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                        Text("Zwiń punkty", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = Cockpit.Accent,
                             modifier = Modifier.padding(start = 22.dp, top = 2.dp).clickable { expanded = false })
                     }
                     if (!collapsedList && waypoints.size > 5) {
-                        Text("… i jeszcze ${waypoints.size - 5}", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Text("… i jeszcze ${waypoints.size - 5}", fontSize = 13.sp,
+                            color = Cockpit.TextDim,
                             modifier = Modifier.padding(start = 22.dp))
                     }
                 }
@@ -514,7 +538,7 @@ fun DirectionsTop(
         }
         movingIndex?.let {
             Text("Stuknij na mapie, gdzie ma być punkt ${it + 1}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Accent,
                 modifier = Modifier.padding(top = 6.dp))
         }
         Spacer(Modifier.height(10.dp))
@@ -637,8 +661,7 @@ fun DirectionsSheet(
                         fontWeight = FontWeight.SemiBold, color = Cockpit.Text, maxLines = 1)
                 }
                 if (loopActive) {
-                    OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                    CockpitOutlineButton(onClick = onNewLoop, minHeight = 48.dp) {
                         Text("Inna", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.width(8.dp))
@@ -649,9 +672,10 @@ fun DirectionsSheet(
         }
         when {
             loading && route == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp,
+                    color = Cockpit.Accent, trackColor = Color.Transparent)
                 Spacer(Modifier.width(12.dp))
-                Text("Wyznaczam trasy…", style = MaterialTheme.typography.titleMedium, color = Cockpit.Text)
+                Text("Wyznaczam trasy…", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
             }
             route == null -> Text(
                 errorText ?: "Dodaj cel, aby wyznaczyć trasę.",
@@ -671,7 +695,7 @@ fun DirectionsSheet(
                 Text(notes.joinToString(" · "), fontFamily = NumberFont, fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 if (trafficNote != null) {
-                    Text(trafficNote, style = MaterialTheme.typography.bodyMedium,
+                    Text(trafficNote, fontSize = 14.sp,
                         color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
                 }
                 if (simulate) {
@@ -718,20 +742,18 @@ fun DirectionsSheet(
         if (route != null && !landscapeNow) {
             Spacer(Modifier.height(10.dp))
             HScrollRow(spacing = 8.dp) {
-                OutlinedButton(onClick = onFuel, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                CockpitOutlineButton(onClick = onFuel, minHeight = 48.dp) {
                     if (fuelLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp,
+                            color = Cockpit.Accent, trackColor = Color.Transparent)
                         Spacer(Modifier.width(6.dp))
                     }
                     Text("⛽ Stacje na trasie", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onExportGpx, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                CockpitOutlineButton(onClick = onExportGpx, minHeight = 48.dp) {
                     Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = { showManeuvers = true }, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                CockpitOutlineButton(onClick = { showManeuvers = true }, minHeight = 48.dp) {
                     Text("Manewry", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -746,12 +768,10 @@ fun DirectionsSheet(
         if (loopActive) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onNewLoop, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                CockpitOutlineButton(onClick = onNewLoop, minHeight = 48.dp) {
                     Text("🔄 Inna pętla", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
-                OutlinedButton(onClick = onSaveLoop, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)), modifier = Modifier.heightIn(min = 48.dp)) {
+                CockpitOutlineButton(onClick = onSaveLoop, minHeight = 48.dp) {
                     Text("⭐ Zapisz pętlę", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -760,12 +780,7 @@ fun DirectionsSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CockpitStartButton(onStart, enabled = route != null && !loading, modifier = Modifier.weight(2f))
             if (onSaveRoute != null && route != null) {
-                OutlinedButton(
-                    onClick = onSaveRoute,
-                    shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier.weight(1f).height(60.dp)
-                ) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+                CockpitOutlineButton(onClick = onSaveRoute, modifier = Modifier.weight(1f).height(60.dp)) { Text("Zapisz", color = Cockpit.Text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             }
         }
     }
@@ -987,8 +1002,15 @@ private fun OptionRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+        Text(label, modifier = Modifier.weight(1f), color = Cockpit.Text, fontSize = 16.sp)
+        androidx.compose.material3.Switch(
+            checked = checked, onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.Accent,
+                uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.PanelHigh,
+                uncheckedBorderColor = Cockpit.Line
+            )
+        )
     }
 }
 
@@ -1084,13 +1106,13 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
             Surface(
                 onClick = { scope.launch { state.animateScrollTo(state.value + 420) } },
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
+                color = Cockpit.Accent,
                 shadowElevation = 6.dp,
                 modifier = Modifier.align(Alignment.CenterEnd).size(32.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(AppIcon.ChevronRight, contentDescription = "Przewiń dalej",
-                        tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+                        tint = Cockpit.OnAccent, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -1113,23 +1135,19 @@ fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: ()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onCancel) { Icon(AppIcon.Back, contentDescription = "Anuluj", tint = Cockpit.Text) }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Własna trasa", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("Własna trasa", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
                     Text(
                         if (count == 0) "Stuknij mapę, żeby dodać punkt startu"
                         else "Punkty: $count · stuknij mapę, żeby dodać kolejny",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 13.sp,
                         color = Cockpit.TextDim
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onUndo, enabled = count > 0, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier.heightIn(min = 52.dp)) { Text("Cofnij", color = Cockpit.Text) }
-                OutlinedButton(onClick = onClear, enabled = count > 0, shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    modifier = Modifier.heightIn(min = 52.dp)) { Text("Wyczyść", color = Cockpit.Text) }
+                CockpitOutlineButton(onClick = onUndo, enabled = count > 0) { Text("Cofnij") }
+                CockpitOutlineButton(onClick = onClear, enabled = count > 0) { Text("Wyczyść") }
                 Spacer(Modifier.weight(1f))
                 CockpitStartButton(onDone, enabled = count >= 2, label = "Gotowe", icon = null)
             }

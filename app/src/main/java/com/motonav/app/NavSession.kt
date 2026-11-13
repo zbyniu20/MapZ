@@ -83,6 +83,7 @@ object NavSession {
     private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przeliczeniami
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
     private const val POSITION_LEAD_S = 1.2       // kompensacja opóźnienia GPS i animacji znacznika
+    private const val MANUAL_START_M = 100.0      // trasa rysowana ręcznie: tak blisko pierwszego punktu zaczyna się nawigacja
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -98,6 +99,11 @@ object NavSession {
     private val remaining = mutableListOf<GeoPoint>()   // pozostałe przystanki i cel
     private var offRouteCount = 0
     private var lastRerouteMs = 0L
+    // Ręcznie narysowana trasa: nawigacja zaczyna od pierwszego zaznaczonego punktu (nie od Twojej pozycji)
+    // i nie przelicza trasy od Twojej pozycji, dopóki nie dojedziesz do tego startu.
+    private var manualRoute = false
+    private var manualStarted = true
+    private var lastApproachText: String? = null
     private var overLimitCount = 0
     private var lastSpeedWarnMs = 0L
     private var simJob: Job? = null
@@ -384,7 +390,7 @@ object NavSession {
     // =================================================================
 
     /** Start nawigacji gotową trasą (z telefonu albo z podglądu tras w samochodzie). */
-    fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String) {
+    fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String, manualStart: Boolean = false) {
         val s = storage.loadSettings().also { settingsCache = it }
         val loc = _state.value.location
         if (!s.simulate && loc == null) {
@@ -416,7 +422,11 @@ object NavSession {
         val farFromStart = !s.simulate && loc != null && waypoints.isNotEmpty() &&
                 Geo.distance(loc, waypoints.first().point) > 150
         val points = waypoints.map { it.point }
-        remaining.addAll(if (farFromStart) points else points.drop(1))
+        // Trasa rysowana ręcznie: pierwszy punkt to start (nie cel dojazdu), więc zostaje poza listą pozostałych punktów
+        manualRoute = manualStart && waypoints.size >= 2
+        manualStarted = !manualRoute || s.simulate      // w trybie testowym symulacja rusza od razu od startu trasy
+        lastApproachText = null
+        remaining.addAll(if (farFromStart && !manualRoute) points else points.drop(1))
         recomputeViaAlongs(route)
         offRouteCount = 0
         lastRerouteMs = 0L
@@ -574,6 +584,9 @@ object NavSession {
     fun stop() {
         stopSimulation()
         engine = null
+        manualRoute = false
+        manualStarted = true
+        lastApproachText = null
         remaining.clear()
         fuelJob?.cancel()
         cameraJob?.cancel()
@@ -599,6 +612,10 @@ object NavSession {
         if (!st.navigating) return
         val route = st.route ?: return
         val from = st.location ?: return
+        if (manualRoute && !manualStarted) {
+            update { it.copy(message = "Przystanek dodasz po dojechaniu do startu trasy") }
+            return
+        }
 
         val measure = NavigationEngine(route, computeCurves = false)
         val stopAlong = measure.totalM - measure.update(point).remainingM
@@ -642,6 +659,27 @@ object NavSession {
         if (!st.navigating || st.arrived || eng == null) {
             _state.value = next
             return
+        }
+
+        // Trasa rysowana ręcznie, a Ty jesteś jeszcze daleko od jej początku: nie liczymy postępu ani nie przeliczamy trasy,
+        // tylko pokazujemy odległość do startu. Nawigacja ruszy po dojechaniu na ok. 100 m od pierwszego punktu.
+        if (manualRoute && !manualStarted) {
+            val first = st.waypoints.firstOrNull()?.point
+            val d = if (first != null) Geo.distance(p, first) else 0.0
+            if (d > MANUAL_START_M) {
+                val text = "Dojedź do startu trasy: ${formatDistanceShort(d)}"
+                val changed = text != lastApproachText
+                lastApproachText = text
+                _state.value = next.copy(progress = null, rerouting = false, message = if (changed) text else st.message)
+                return
+            }
+            manualStarted = true
+            lastApproachText = null
+            offRouteCount = 0
+            lastRerouteMs = System.currentTimeMillis()
+            planner = AnnouncementPlanner()
+            next = next.copy(message = null)
+            say("Początek trasy")
         }
 
         val pr = eng.update(p)
@@ -909,6 +947,7 @@ object NavSession {
         val st = _state.value
         if (!st.navigating || st.altOffer != null || st.rerouting) return
         if (System.currentTimeMillis() - altDismissedMs < 10 * 60_000L) return
+        if (manualRoute && !manualStarted) return
         val pr = st.progress ?: return
         val jams = list.filter { it.jam && it.delaySec >= 120 && it.alongM > pr.alongM + 300 }
         if (jams.isEmpty()) return
@@ -959,6 +998,7 @@ object NavSession {
 
     /** Zamknięta droga na trasie przed nami: wyznaczamy objazd (jak w Mapach Google). */
     private fun avoidClosuresAhead(list: List<TrafficIncident>) {
+        if (manualRoute && !manualStarted) return
         val along = _state.value.progress?.alongM ?: 0.0
         val closures = list.filter { it.closure && it.alongM > along + 200 }
         val fresh = closures.filter { c -> avoidedClosures.none { Geo.distance(it, c.point) < 100 } }

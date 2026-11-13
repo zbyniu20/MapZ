@@ -18,6 +18,16 @@ import androidx.core.content.res.ResourcesCompat
  */
 object RouteBubbles {
 
+    /**
+     * Kolor wariantu trasy (cienka linia na mapie i kropka w dymku): Najszybsza = stalowa szarość, Kręta = pomarańcz,
+     * Bardzo kręta = fiolet. Unikamy niebieskiego i limonki, bo tak rysowana jest wybrana trasa (gradient krętości).
+     */
+    fun variantHex(profile: String): String = when (profile) {
+        "kreta" -> "#FF8A3D"
+        "bardzo" -> "#B57BFF"
+        else -> "#7F8C9E"
+    }
+
     /** Miejsce dymka dla każdego wariantu: punkt trasy najdalej od pozostałych wariantów. */
     fun labelPoints(routes: Map<String, RouteResult>): Map<String, GeoPoint> {
         val sampled = routes.mapValues { (_, r) -> sample(r.points, 300) }
@@ -110,11 +120,10 @@ object RouteBubbles {
         val timeH = timePaint.fontMetrics.let { it.descent - it.ascent }
         val labelH = labelPaint.fontMetrics.let { it.descent - it.ascent }
 
-        // Kolorowa kropka przy nazwie wariantu: kolory jak na skali krętości (prosto → niebieski, kręto → limonka, bardzo → czerwony)
+        // Kolorowa kropka przy nazwie wariantu: ten sam kolor co cienka linia wariantu na mapie (variantHex),
+        // dzięki temu od razu widać, do której linii należy dymek
         val dotColor = when (profile) {
-            "auto" -> android.graphics.Color.parseColor(CURVY_COOL)
-            "kreta" -> android.graphics.Color.parseColor(CURVY_MID)
-            "bardzo" -> android.graphics.Color.parseColor(CURVY_HOT)
+            "auto", "kreta", "bardzo" -> android.graphics.Color.parseColor(variantHex(profile))
             else -> 0
         }
         val dotR = if (dotColor != 0) 3.4f * density else 0f

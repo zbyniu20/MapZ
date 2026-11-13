@@ -205,13 +205,15 @@ object MapLayers {
         )
         // Stacje paliw na trasie
         style.addSource(GeoJsonSource(FUEL_SOURCE))
-        style.addLayer(glow("fuel-glow", FUEL_SOURCE, "#1F8A4C", 18f))
+        // Kafelek z nazwą stacji (obraz „fuel-tile-<nazwa>” dodawany w MapScreen); id warstwy bez zmian,
+        // bo po nim działa stuknięcie w stację w czasie nawigacji
         style.addLayer(
-            CircleLayer("fuel-circle", FUEL_SOURCE).withProperties(
-                PropertyFactory.circleRadius(9f),
-                PropertyFactory.circleColor("#1F8A4C"),
-                PropertyFactory.circleStrokeColor("#FFFFFF"),
-                PropertyFactory.circleStrokeWidth(2.5f)
+            SymbolLayer("fuel-circle", FUEL_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.get("img")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconAllowOverlap(false),
+                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.iconPadding(2f)
             )
         )
         // Strzałka manewru na drodze (jak w Mapach Google): biały pas z ciemną obwódką i grotem

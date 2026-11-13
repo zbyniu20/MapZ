@@ -1,6 +1,12 @@
 package com.motonav.app
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,7 +61,12 @@ fun MapDrawerContent(
     onOffline: () -> Unit,
     onSettings: () -> Unit
 ) {
-    ModalDrawerSheet(drawerContainerColor = Cockpit.Panel, drawerContentColor = Cockpit.Text) {
+    ModalDrawerSheet(
+        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+        drawerContainerColor = Cockpit.Panel,
+        drawerContentColor = Cockpit.Text,
+        drawerTonalElevation = 0.dp
+    ) {
         // Przewijanie: w poziomie wszystkie pozycje menu nie mieszczą się na ekranie
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
             // Nagłówek: poświata, znak i nazwa
@@ -108,22 +119,33 @@ fun MapDrawerContent(
     }
 }
 
-/** Pozycja menu: wysoka (min. 56 dp pod rękawice), z limonkową ikoną i zaokrąglonym podświetleniem przy dotyku. */
+/**
+ * Pozycja menu: wysoka (56 dp pod rękawice), limonkowa ikona w ciemnym kółku z obwódką (jak okrągłe ikony na listach)
+ * i zapadanie się przy dotyku.
+ */
 @Composable
 private fun DrawerItem(label: String, icon: ImageVector, onClick: () -> Unit) {
-    NavigationDrawerItem(
-        label = { Text(label, fontSize = 17.sp, fontWeight = FontWeight.Medium) },
-        icon = { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) },
-        selected = false,
+    val source = remember { MutableInteractionSource() }
+    Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        colors = NavigationDrawerItemDefaults.colors(
-            unselectedContainerColor = Color.Transparent,
-            unselectedIconColor = Cockpit.Accent,
-            unselectedTextColor = Cockpit.Text
-        ),
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).height(56.dp)
-    )
+        color = Color.Transparent,
+        interactionSource = source,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth().height(56.dp).pressScale(source)
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier.size(40.dp).clip(CircleShape).background(Cockpit.PanelHigh)
+                    .border(1.dp, Cockpit.Line, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(label, fontSize = 17.sp, fontWeight = FontWeight.Medium, color = Cockpit.Text,
+                maxLines = 1, modifier = Modifier.weight(1f))
+        }
+    }
 }
 
 /** Znak MapZ: kręta droga ze świecącą linią i strzałką (ten sam kształt co na ekranie startowym). */

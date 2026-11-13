@@ -15,7 +15,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -58,6 +63,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -465,7 +473,10 @@ fun MapScreen(mapView: MapView) {
 
     fun startNavigation() {
         val r = route ?: return
-        NavSession.start(r, waypoints.toList(), profile)
+        // Trasa narysowana ręcznie: nawigacja zaczyna od pierwszego punktu, a kończy na ostatnim (nie od Twojej pozycji)
+        val manual = waypoints.size >= 2 && waypoints.size == drawnPts.size &&
+                waypoints.indices.all { waypoints[it].point.lat == drawnPts[it].lat && waypoints[it].point.lon == drawnPts[it].lon }
+        NavSession.start(r, waypoints.toList(), profile, manual)
         following = true
         selectedPlace = null
     }
@@ -1612,497 +1623,537 @@ fun MapScreen(mapView: MapView) {
         Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-            when (screen) {
-                Screen.MAP -> {
-                    AnimatedVisibility(
-                        visible = nav.navigating,
-                        enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { -it / 8 },
-                        exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 8 }
-                    ) {
+            // Przełączanie ekranów: nowy ekran wchodzi z krótkim opóźnieniem, stary znika szybko (bez „skoku”)
+            AnimatedContent(
+                targetState = screen,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = { fadeIn(tween(220, delayMillis = 50)) togetherWith fadeOut(tween(140)) },
+                label = "screenSwitch"
+            ) { shownScreen ->
+                when (shownScreen) {
+                    Screen.MAP -> {
                         Box(modifier = Modifier.fillMaxSize()) {
-                            NavigationOverlay(
-                                progress = nav.progress,
-                                arrived = nav.arrived,
-                                rerouting = nav.rerouting,
-                                simulate = nav.simulate,
-                                errorText = nav.message,
-                                muted = !nav.voiceOn,
-                                following = following,
-                                speedKmh = nav.speedKmh,
-                                hazardText = nav.hazardText,
-                                hazardKind = nav.hazardKind,
-                                hazardDistanceM = nav.hazardDistanceM,
-                                delayNote = nav.delayNote,
-                                rideMode = settings.rideMode,
-                                onMute = {
-                                    NavSession.toggleVoice()
-                                    settings = storage.loadSettings()
+                            AnimatedVisibility(
+                                visible = nav.navigating,
+                                enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { -it / 8 },
+                                exit = fadeOut(tween(220)) + slideOutVertically(tween(220)) { -it / 8 }
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    NavigationOverlay(
+                                        progress = nav.progress,
+                                        arrived = nav.arrived,
+                                        rerouting = nav.rerouting,
+                                        simulate = nav.simulate,
+                                        errorText = nav.message,
+                                        muted = !nav.voiceOn,
+                                        following = following,
+                                        speedKmh = nav.speedKmh,
+                                        hazardText = nav.hazardText,
+                                        hazardKind = nav.hazardKind,
+                                        hazardDistanceM = nav.hazardDistanceM,
+                                        delayNote = nav.delayNote,
+                                        rideMode = settings.rideMode,
+                                        onMute = {
+                                            NavSession.toggleVoice()
+                                            settings = storage.loadSettings()
+                                        },
+                                        onOverview = {
+                                            following = false
+                                            nav.route?.let { fitToRoute(it) }
+                                        },
+                                        onRecenter = { following = true },
+                                        onFuel = { findFuel() },
+                                        onStop = { stopNavigation() },
+                                        curveProfile = nav.curveProfile,
+                                        night = effectiveStyle == "dark",
+                                        recording = nav.recording,
+                                        recordedM = nav.recordedM,
+                                        onRecord = { NavSession.toggleRecording() },
+                                        curveSeries = nav.curveSeries,
+                                        altitudeM = nav.altitudeM,
+                                        lanes = nav.lanes,
+                                        altSavingMin = nav.altOffer?.savingMin,
+                                        onAcceptAlt = { NavSession.acceptAlternative() },
+                                        onDismissAlt = { NavSession.dismissAlternative() },
+                                        onPanelHeight = { navPanelPx = it },
+                                        // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
+                                        stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
+                                            ?.let { idx -> nav.route?.points?.getOrNull(idx) }
+                                            ?.let { pt ->
+                                                nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
+                                                    ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
+                                            },
+                                        classic = classicNav,
+                                        simSpeedKmh = nav.simSpeedKmh,
+                                        onSimSpeed = { NavSession.setSimSpeed(it) }
+                                    )
+                                }
+                            }
+                            AnimatedVisibility(
+                                visible = !nav.navigating,
+                                enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 8 },
+                                exit = fadeOut(tween(220))
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    // ---------- Góra ----------
+                                    // Zapisany przejazd na mapie: pasek z przyciskiem „Ukryj”
+                                    AnimatedVisibility(
+                                        visible = shownRide != null && waypoints.isEmpty() && selectedPlace == null,
+                                        enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.9f),
+                                        exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.9f),
+                                        modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
+                                            .padding(start = 12.dp, bottom = 84.dp)
+                                    ) {
+                                        val hideRideSource = remember { MutableInteractionSource() }
+                                        Surface(
+                                            onClick = { shownRide = null },
+                                            shape = RoundedCornerShape(50),
+                                            color = Cockpit.Panel,
+                                            border = BorderStroke(1.dp, Cockpit.Line),
+                                            shadowElevation = 6.dp,
+                                            interactionSource = hideRideSource,
+                                            modifier = Modifier.heightIn(min = 44.dp).pressScale(hideRideSource)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text("Przejazd na mapie · Ukryj ✕", fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
+                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                            }
+                                        }
+                                    }
+                                    // Wysokość nad poziomem morza (lewy dół, podczas oglądania mapy)
+                                    val altNow = nav.altitudeM
+                                    if (altNow != null && waypoints.isEmpty() && !drawMode && selectedPlace == null) {
+                                        Box(
+                                            modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
+                                                .padding(start = 12.dp, bottom = 40.dp)
+                                        ) {
+                                            AltitudeChip(
+                                                altNow,
+                                                Cockpit.Panel,
+                                                Cockpit.Text,
+                                                Cockpit.Line
+                                            )
+                                        }
+                                    }
+                                    Box(modifier = Modifier
+                                        .align(if (landPlan) Alignment.TopStart else Alignment.TopCenter)
+                                        .then(if (landPlan) Modifier.width(panelW) else Modifier)
+                                        .animateContentSize(tween(220))
+                                        .onSizeChanged { topPanelPx = it.height }
+                                    ) {
+                                        if (drawMode) {
+                                            DrawRouteBar(
+                                                count = waypoints.size,
+                                                onUndo = { if (waypoints.isNotEmpty()) waypoints.removeAt(waypoints.lastIndex) },
+                                                onClear = { waypoints.clear() },
+                                                onDone = { drawMode = false },
+                                                onCancel = { waypoints.clear(); drawMode = false }
+                                            )
+                                        } else if (waypoints.isEmpty()) {
+                                            BrowseTop(
+                                                hasHome = home != null,
+                                                hasWork = work != null,
+                                                onMenu = { scope.launch { drawerState.open() } },
+                                                onSearch = { openSearch(SearchPurpose.DESTINATION) },
+                                                onHome = { home?.let { directionsTo(it) } ?: openSearch(SearchPurpose.HOME) },
+                                                onWork = { work?.let { directionsTo(it) } ?: openSearch(SearchPurpose.WORK) },
+                                                onSaved = { drawerOrigin = false; screen = Screen.SAVED },
+                                                onRecent = { drawerOrigin = false; screen = Screen.RECENT_ROUTES },
+                                                onRoundTrip = { showRoundTrip = true },
+                                                onImportGpx = { importGpx() },
+                                                onDrawRoute = {
+                                                    selectedPlace = null
+                                                    waypoints.clear()
+                                                    drawMode = true
+                                                },
+                                                activeCategory = poiCategory,
+                                                onCategory = { searchCategory(it) },
+                                                recent = recentPlaces.take(3),
+                                                onRecentPlace = { showPlace(it) }
+                                            )
+                                        } else {
+                                            DirectionsTop(
+                                                waypoints = waypoints,
+                                                profile = profile,
+                                                times = routes.mapValues { it.value.timeMs },
+                                                avoidCount = listOf(settings.avoid.highways, settings.avoid.ferries,
+                                                    settings.avoid.unpaved).count { it },
+                                                onBack = { exitDirections() },
+                                                onSwap = { swapWaypoints() },
+                                                onAddStop = { openSearch(SearchPurpose.ADD_STOP) },
+                                                onRemove = { i ->
+                                                    if (i in waypoints.indices) {
+                                                        importedTrack = null
+                                                        waypoints.removeAt(i)
+                                                    }
+                                                },
+                                                onProfile = { if (importedTrack == null) profile = it },
+                                                onOptions = { showOptions = true },
+                                                movingIndex = movingIndex,
+                                                onStartMove = { i -> setPointIndex = i; openSearch(SearchPurpose.SET_POINT) },
+                                                onMove = { from, to -> moveWaypoint(from, to) }
+                                            )
+                                        }
+                                    }
+
+                                    // ---------- Dół ----------
+                                    // Okrągłe przyciski (nagrywanie, moja pozycja, „jedź”):
+                                    // pionowo nad dolnym panelem, poziomo przy prawej krawędzi ekranu
+                                    val mapButtons: @Composable () -> Unit = {
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
+                                                Cockpit.Panel)
+                                            Spacer(Modifier.height(12.dp))
+                                            MapRoundButton(onClick = { centerOnMe() }) {
+                                                Icon(AppIcon.Locate, contentDescription = "Moja pozycja",
+                                                    tint = Cockpit.Accent)
+                                            }
+                                            AnimatedVisibility(
+                                                visible = waypoints.isEmpty() && selectedPlace == null,
+                                                enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.8f),
+                                                exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.8f)
+                                            ) {
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    Spacer(Modifier.height(12.dp))
+                                                    MapRoundButton(
+                                                        onClick = { openSearch(SearchPurpose.DESTINATION) },
+                                                        size = 60,
+                                                        color = Cockpit.Accent
+                                                    ) {
+                                                        Text("➜", fontSize = 26.sp, color = Cockpit.OnAccent)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (landPlan) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .navigationBarsPadding()
+                                                .padding(end = 16.dp, bottom = 20.dp)
+                                        ) {
+                                            mapButtons()
+                                        }
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .align(if (landPlan) Alignment.BottomStart else Alignment.BottomCenter)
+                                            .then(if (landPlan) Modifier.width(panelW) else Modifier.fillMaxWidth())
+                                            .navigationBarsPadding()
+                                            .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                                            .animateContentSize(tween(220))
+                                            .onSizeChanged { bottomPanelPx = it.height },
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        // Pionowo: przy rozwiniętym panelu trasy przyciski (nagrywanie, moja pozycja) schowane,
+                                        // bo wędrowałyby w górę i zasłaniały panel z punktami
+                                        val sheetExpanded = selectedPlace == null && waypoints.isNotEmpty() &&
+                                                !sheetCollapsed && route != null
+                                        AnimatedVisibility(
+                                            visible = !landPlan && !sheetExpanded,
+                                            enter = fadeIn(tween(200)),
+                                            exit = fadeOut(tween(140))
+                                        ) {
+                                            Box(modifier = Modifier.padding(end = 8.dp, bottom = 12.dp)) {
+                                                mapButtons()
+                                            }
+                                        }
+
+                                        val place = selectedPlace
+                                        val cat = poiCategory
+                                        if (place == null && cat != null && waypoints.isEmpty() && !drawMode) {
+                                            PoiPanel(
+                                                category = cat,
+                                                places = poiResults.toList(),
+                                                loading = poiLoading,
+                                                error = poiError,
+                                                from = nav.location,
+                                                onPick = { p -> rememberPlace(p); showPlace(p) },
+                                                onClose = { closeCategory() }
+                                            )
+                                        } else if (place != null) {
+                                            PlaceCard(
+                                                place = place,
+                                                distanceFromMeM = nav.location?.let { Geo.distance(it, place.point) },
+                                                isFavorite = isFavorite(place),
+                                                hasRoute = waypoints.isNotEmpty(),
+                                                onDirections = { directionsTo(place) },
+                                                onStart = {
+                                                    directionsTo(place)
+                                                    pendingStart = true
+                                                },
+                                                onAddStop = { addStop(place) },
+                                                onToggleFavorite = { toggleFavorite(place) },
+                                                onSetHome = { setHome(place) },
+                                                onSetWork = { setWork(place) },
+                                                onClose = { selectedPlace = null }
+                                            )
+                                        } else if (waypoints.isNotEmpty()) {
+                                            DirectionsSheet(
+                                                collapsed = sheetCollapsed,
+                                                onToggleCollapse = { sheetCollapsed = !sheetCollapsed },
+                                                route = route,
+                                                profile = profile,
+                                                loading = loading,
+                                                errorText = errorText,
+                                                simulate = settings.simulate,
+                                                avoid = settings.avoid,
+                                                weather = weather,
+                                                fuelLoading = planFuelLoading,
+                                                trafficNote = trafficNote(planIncidents),
+                                                onFuel = { findFuel() },
+                                                onExportGpx = { exportGpx() },
+                                                onStart = { startNavigation() },
+                                                comparison = comparisonText,
+                                                extra = { RouteExtras(routeCurv, routeElevation, onSave = { showSaveRoute = true }) },
+                                                onSaveRoute = { showSaveRoute = true },
+                                                loopActive = loopInfo != null,
+                                                onNewLoop = { loopInfo?.let { (km, c) -> planRoundTrip(km, c, waypoints.firstOrNull()?.point) } },
+                                                onSaveLoop = {
+                                                    val r = route
+                                                    val info = loopInfo
+                                                    if (r != null && info != null) {
+                                                        val saved = SavedRoute(
+                                                            name = "Pętla ${info.first} km · ${profileLabel(info.second)}",
+                                                            waypoints = waypoints.toList(),
+                                                            profile = profile,
+                                                            distanceM = r.distanceM,
+                                                            timeMs = r.timeMs,
+                                                            savedAt = System.currentTimeMillis()
+                                                        )
+                                                        val list = storage.addLoop(saved)
+                                                        loops.clear()
+                                                        loops.addAll(list)
+                                                        errorText = "Pętla zapisana w „Zapisane”"
+                                                    }
+                                                }
+                                            )
+                                        } else if (errorText != null || nav.message != null) {
+                                            BottomPanel {
+                                                Text(errorText ?: nav.message ?: "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                                    color = Cockpit.Danger)
+                                            }
+                                        }
+                                    }
+
+                                    if (showOptions) {
+                                        RouteOptionsDialog(
+                                            avoid = settings.avoid,
+                                            onChange = { updateSettings(settings.copy(avoid = it)) },
+                                            onDismiss = { showOptions = false }
+                                        )
+                                    }
+                                    if (showRoundTrip) {
+                                        RoundTripDialog(
+                                            loading = roundTripLoading,
+                                            onPlan = { km, curvy -> planRoundTrip(km, curvy) },
+                                            onDismiss = { if (!roundTripLoading) showRoundTrip = false }
+                                        )
+                                    }
+                                }
+
+                            }
+
+                            // Pasek stacji: mały i nisko, nad dolnymi panelami, żeby nie zasłaniał mapy (także w czasie jazdy)
+                            // Wjeżdża i znika płynnie; układ (położenie, szerokość) jest na kontenerze animacji
+                            val lowerPanelDp = with(density) { (if (nav.navigating) navPanelPx else bottomPanelPx).toDp() }
+                            AnimatedVisibility(
+                                visible = showFuel,
+                                enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
+                                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+                                modifier = if (landPlan)
+                                    Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
+                                        .width((cfgPlan.screenWidthDp * 0.44f).dp).padding(end = 96.dp, bottom = 10.dp)
+                                else
+                                    Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                                        .fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = lowerPanelDp + 18.dp)
+                            ) {
+                                FuelStrip(
+                                    stations = if (nav.navigating) nav.fuel else planFuel,
+                                    loading = if (nav.navigating) nav.fuelLoading else planFuelLoading,
+                                    error = if (nav.navigating) nav.fuelError else planFuelError,
+                                    alongM = if (nav.navigating) nav.progress?.alongM ?: 0.0 else 0.0,
+                                    onPick = { addFuelStop(it) },
+                                    onRetry = { findFuel(force = true) },
+                                    onDismiss = { showFuel = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    Screen.SEARCH -> SearchScreen(
+                        tomtomKey = settings.tomtomKey,
+                        purpose = searchPurpose,
+                        near = nav.location ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) },
+                        home = home,
+                        work = work,
+                        recentPlaces = recentPlaces,
+                        onPick = { place ->
+                            when (searchPurpose) {
+                                SearchPurpose.DESTINATION -> {
+                                    rememberPlace(place)
+                                    showPlace(place)
+                                }
+                                SearchPurpose.ADD_STOP -> {
+                                    rememberPlace(place)
+                                    addStop(place)
+                                }
+                                SearchPurpose.HOME -> {
+                                    setHome(place)
+                                    screen = Screen.MAP
+                                }
+                                SearchPurpose.WORK -> {
+                                    setWork(place)
+                                    screen = Screen.MAP
+                                }
+                                SearchPurpose.SET_POINT -> {
+                                    rememberPlace(place)
+                                    setPointIndex?.let { i ->
+                                        if (i in waypoints.indices) waypoints[i] = Waypoint(place.point, place.name)
+                                    }
+                                    setPointIndex = null
+                                    screen = Screen.MAP
+                                }
+                            }
+                        },
+                        onAddStop = { place ->
+                            rememberPlace(place)
+                            addStop(place)
+                        },
+                        onBack = { screen = Screen.MAP }
+                    )
+
+                    Screen.SAVED -> SavedPlacesScreen(
+                        home = home,
+                        work = work,
+                        favorites = favorites,
+                        loops = loops,
+                        onOpenLoop = { loadSavedRoute(it) },
+                        onRemoveLoop = { r ->
+                            val list = storage.removeLoop(r.savedAt)
+                            loops.clear()
+                            loops.addAll(list)
+                        },
+                        onOpen = { showPlace(it) },
+                        onSetHome = { openSearch(SearchPurpose.HOME) },
+                        onSetWork = { openSearch(SearchPurpose.WORK) },
+                        onRemoveHome = { home = null; storage.saveHome(null) },
+                        onRemoveWork = { work = null; storage.saveWork(null) },
+                        onRemoveFavorite = { p ->
+                            favorites.remove(p)
+                            storage.saveFavorites(favorites.toList())
+                        },
+                        onBack = { backFromMenuScreen() }
+                    )
+
+                    Screen.RECENT_ROUTES -> RecentRoutesScreen(
+                        routes = recentRoutes,
+                        onPick = { loadSavedRoute(it) },
+                        onClear = { storage.clearRecentRoutes(); recentRoutes.clear() },
+                        onBack = { backFromMenuScreen() }
+                    )
+
+                    Screen.RECENT_PLACES -> RecentPlacesScreen(
+                        places = recentPlaces,
+                        onPick = { showPlace(it) },
+                        onClear = { storage.clearRecentPlaces(); recentPlaces.clear() },
+                        onBack = { backFromMenuScreen() }
+                    )
+
+                    Screen.LIBRARY -> LibraryScreen(
+                        routes = library.toList(),
+                        onOpen = { r -> loadSavedRoute(r) },
+                        onStart = { r ->
+                            screen = Screen.MAP
+                            NavSession.startSaved(r)
+                        },
+                        onDelete = { r ->
+                            val list = storage.removeFromLibrary(r.savedAt)
+                            library.clear()
+                            library.addAll(list)
+                        },
+                        onBack = { backFromMenuScreen() }
+                    )
+
+                    Screen.RIDES -> RidesScreen(
+                        rides = rides,
+                        loading = ridesLoading,
+                        onOpen = { ride ->
+                            openRide = ride
+                            screen = Screen.RIDE_DETAIL
+                        },
+                        onBack = { backFromMenuScreen() }
+                    )
+
+                    Screen.RIDE_DETAIL -> {
+                        val ride = openRide
+                        if (ride == null) {
+                            LaunchedEffect(Unit) { screen = Screen.RIDES }
+                        } else {
+                            RideDetailScreen(
+                                ride = ride,
+                                onShowOnMap = {
+                                    shownRide = simplifyShape(ride.points.map { GeoPoint(it.lat, it.lon) }, 600)
+                                    screen = Screen.MAP
                                 },
-                                onOverview = {
-                                    following = false
-                                    nav.route?.let { fitToRoute(it) }
+                                onExport = {
+                                    pendingRideExport = ride
+                                    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US)
+                                        .format(java.util.Date(ride.points.firstOrNull()?.t ?: 0L))
+                                    rideExportLauncher.launch("MapZ-przejazd-$stamp.gpx")
                                 },
-                                onRecenter = { following = true },
-                                onFuel = { findFuel() },
-                                onStop = { stopNavigation() },
-                                curveProfile = nav.curveProfile,
-                                night = effectiveStyle == "dark",
-                                recording = nav.recording,
-                                recordedM = nav.recordedM,
-                                onRecord = { NavSession.toggleRecording() },
-                                curveSeries = nav.curveSeries,
-                                altitudeM = nav.altitudeM,
-                                lanes = nav.lanes,
-                                altSavingMin = nav.altOffer?.savingMin,
-                                onAcceptAlt = { NavSession.acceptAlternative() },
-                                onDismissAlt = { NavSession.dismissAlternative() },
-                                onPanelHeight = { navPanelPx = it },
-                                // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
-                                stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
-                                    ?.let { idx -> nav.route?.points?.getOrNull(idx) }
-                                    ?.let { pt ->
-                                        nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
-                                            ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
-                                    },
-                                classic = classicNav,
-                                simSpeedKmh = nav.simSpeedKmh,
-                                onSimSpeed = { NavSession.setSimSpeed(it) }
+                                onShare = {
+                                    if (!RideShare.share(context, ride)) errorText = "Nie udało się przygotować obrazu przejazdu"
+                                },
+                                onDelete = {
+                                    RideStore.delete(context, ride.id)
+                                    rides = rides.filterNot { it.id == ride.id }
+                                    openRide = null
+                                    screen = Screen.RIDES
+                                },
+                                onBack = { screen = Screen.RIDES }
                             )
                         }
                     }
-                    AnimatedVisibility(
-                        visible = !nav.navigating,
-                        enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 8 },
-                        exit = fadeOut(tween(220))
-                    ) {
-                        Box(modifier = Modifier.fillMaxSize()) {
-                            // ---------- Góra ----------
-                            // Zapisany przejazd na mapie: pasek z przyciskiem „Ukryj”
-                            if (shownRide != null && waypoints.isEmpty() && selectedPlace == null) {
-                                Surface(
-                                    onClick = { shownRide = null },
-                                    shape = RoundedCornerShape(50),
-                                    color = MaterialTheme.colorScheme.surface,
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
-                                        .padding(start = 12.dp, bottom = 84.dp)
-                                ) {
-                                    Text("Przejazd na mapie · Ukryj ✕", style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
-                                }
-                            }
-                            // Wysokość nad poziomem morza (lewy dół, podczas oglądania mapy)
-                            val altNow = nav.altitudeM
-                            if (altNow != null && waypoints.isEmpty() && !drawMode && selectedPlace == null) {
-                                Box(
-                                    modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
-                                        .padding(start = 12.dp, bottom = 40.dp)
-                                ) {
-                                    AltitudeChip(
-                                        altNow,
-                                        MaterialTheme.colorScheme.surface,
-                                        MaterialTheme.colorScheme.onSurface,
-                                        MaterialTheme.colorScheme.outline
-                                    )
-                                }
-                            }
-                            Box(modifier = Modifier
-                                .align(if (landPlan) Alignment.TopStart else Alignment.TopCenter)
-                                .then(if (landPlan) Modifier.width(panelW) else Modifier)
-                                .onSizeChanged { topPanelPx = it.height }
-                            ) {
-                                if (drawMode) {
-                                    DrawRouteBar(
-                                        count = waypoints.size,
-                                        onUndo = { if (waypoints.isNotEmpty()) waypoints.removeAt(waypoints.lastIndex) },
-                                        onClear = { waypoints.clear() },
-                                        onDone = { drawMode = false },
-                                        onCancel = { waypoints.clear(); drawMode = false }
-                                    )
-                                } else if (waypoints.isEmpty()) {
-                                    BrowseTop(
-                                        hasHome = home != null,
-                                        hasWork = work != null,
-                                        onMenu = { scope.launch { drawerState.open() } },
-                                        onSearch = { openSearch(SearchPurpose.DESTINATION) },
-                                        onHome = { home?.let { directionsTo(it) } ?: openSearch(SearchPurpose.HOME) },
-                                        onWork = { work?.let { directionsTo(it) } ?: openSearch(SearchPurpose.WORK) },
-                                        onSaved = { drawerOrigin = false; screen = Screen.SAVED },
-                                        onRecent = { drawerOrigin = false; screen = Screen.RECENT_ROUTES },
-                                        onRoundTrip = { showRoundTrip = true },
-                                        onImportGpx = { importGpx() },
-                                        onDrawRoute = {
-                                            selectedPlace = null
-                                            waypoints.clear()
-                                            drawMode = true
-                                        },
-                                        activeCategory = poiCategory,
-                                        onCategory = { searchCategory(it) },
-                                        recent = recentPlaces.take(3),
-                                        onRecentPlace = { showPlace(it) }
-                                    )
-                                } else {
-                                    DirectionsTop(
-                                        waypoints = waypoints,
-                                        profile = profile,
-                                        times = routes.mapValues { it.value.timeMs },
-                                        avoidCount = listOf(settings.avoid.highways, settings.avoid.ferries,
-                                            settings.avoid.unpaved).count { it },
-                                        onBack = { exitDirections() },
-                                        onSwap = { swapWaypoints() },
-                                        onAddStop = { openSearch(SearchPurpose.ADD_STOP) },
-                                        onRemove = { i ->
-                                            if (i in waypoints.indices) {
-                                                importedTrack = null
-                                                waypoints.removeAt(i)
-                                            }
-                                        },
-                                        onProfile = { if (importedTrack == null) profile = it },
-                                        onOptions = { showOptions = true },
-                                        movingIndex = movingIndex,
-                                        onStartMove = { i -> setPointIndex = i; openSearch(SearchPurpose.SET_POINT) },
-                                        onMove = { from, to -> moveWaypoint(from, to) }
-                                    )
-                                }
-                            }
 
-                            // ---------- Dół ----------
-                            // Okrągłe przyciski (nagrywanie, moja pozycja, „jedź”):
-                            // pionowo nad dolnym panelem, poziomo przy prawej krawędzi ekranu
-                            val mapButtons: @Composable () -> Unit = {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
-                                        MaterialTheme.colorScheme.surface)
-                                    Spacer(Modifier.height(12.dp))
-                                    MapRoundButton(onClick = { centerOnMe() }) {
-                                        Icon(AppIcon.Locate, contentDescription = "Moja pozycja",
-                                            tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                    if (waypoints.isEmpty() && selectedPlace == null) {
-                                        Spacer(Modifier.height(12.dp))
-                                        MapRoundButton(
-                                            onClick = { openSearch(SearchPurpose.DESTINATION) },
-                                            size = 60,
-                                            color = MaterialTheme.colorScheme.primary
-                                        ) {
-                                            Text("➜", fontSize = 26.sp, color = Color.White)
-                                        }
-                                    }
+                    Screen.OFFLINE -> OfflineMapsScreen(
+                        controller = offline,
+                        hasRoute = route != null,
+                        onDownloadVisible = {
+                            map?.projection?.visibleRegion?.latLngBounds?.let { bounds ->
+                                val stamp = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.forLanguageTag("pl-PL"))
+                                    .format(java.util.Date())
+                                offline.download("Obszar $stamp", bounds, 14.0, settings.mapStyle)
+                            }
+                        },
+                        onDownloadRoute = {
+                            route?.let { r ->
+                                if (r.points.size >= 2) {
+                                    val bounds = LatLngBounds.Builder()
+                                        .includes(r.points.map { LatLng(it.lat, it.lon) }).build()
+                                    offline.download("Trasa: ${waypoints.lastOrNull()?.label ?: ""}", bounds, 14.0, settings.mapStyle)
                                 }
                             }
-                            if (landPlan) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .navigationBarsPadding()
-                                        .padding(end = 16.dp, bottom = 20.dp)
-                                ) {
-                                    mapButtons()
-                                }
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .align(if (landPlan) Alignment.BottomStart else Alignment.BottomCenter)
-                                    .then(if (landPlan) Modifier.width(panelW) else Modifier.fillMaxWidth())
-                                    .navigationBarsPadding()
-                                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                                    .onSizeChanged { bottomPanelPx = it.height },
-                                horizontalAlignment = Alignment.End
-                            ) {
-                                // Pionowo: przy rozwiniętym panelu trasy przyciski (nagrywanie, moja pozycja) schowane,
-                                // bo wędrowałyby w górę i zasłaniały panel z punktami
-                                val sheetExpanded = selectedPlace == null && waypoints.isNotEmpty() &&
-                                        !sheetCollapsed && route != null
-                                if (!landPlan && !sheetExpanded) {
-                                    Box(modifier = Modifier.padding(end = 8.dp, bottom = 12.dp)) {
-                                        mapButtons()
-                                    }
-                                }
+                        },
+                        onDownloadNetherlands = {
+                            offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, settings.mapStyle)
+                        },
+                        onBack = { backFromMenuScreen() }
+                    )
 
-                                val place = selectedPlace
-                                val cat = poiCategory
-                                if (place == null && cat != null && waypoints.isEmpty() && !drawMode) {
-                                    PoiPanel(
-                                        category = cat,
-                                        places = poiResults.toList(),
-                                        loading = poiLoading,
-                                        error = poiError,
-                                        from = nav.location,
-                                        onPick = { p -> rememberPlace(p); showPlace(p) },
-                                        onClose = { closeCategory() }
-                                    )
-                                } else if (place != null) {
-                                    PlaceCard(
-                                        place = place,
-                                        distanceFromMeM = nav.location?.let { Geo.distance(it, place.point) },
-                                        isFavorite = isFavorite(place),
-                                        hasRoute = waypoints.isNotEmpty(),
-                                        onDirections = { directionsTo(place) },
-                                        onStart = {
-                                            directionsTo(place)
-                                            pendingStart = true
-                                        },
-                                        onAddStop = { addStop(place) },
-                                        onToggleFavorite = { toggleFavorite(place) },
-                                        onSetHome = { setHome(place) },
-                                        onSetWork = { setWork(place) },
-                                        onClose = { selectedPlace = null }
-                                    )
-                                } else if (waypoints.isNotEmpty()) {
-                                    DirectionsSheet(
-                                        collapsed = sheetCollapsed,
-                                        onToggleCollapse = { sheetCollapsed = !sheetCollapsed },
-                                        route = route,
-                                        profile = profile,
-                                        loading = loading,
-                                        errorText = errorText,
-                                        simulate = settings.simulate,
-                                        avoid = settings.avoid,
-                                        weather = weather,
-                                        fuelLoading = planFuelLoading,
-                                        trafficNote = trafficNote(planIncidents),
-                                        onFuel = { findFuel() },
-                                        onExportGpx = { exportGpx() },
-                                        onStart = { startNavigation() },
-                                        comparison = comparisonText,
-                                        extra = { RouteExtras(routeCurv, routeElevation, onSave = { showSaveRoute = true }) },
-                                        onSaveRoute = { showSaveRoute = true },
-                                        loopActive = loopInfo != null,
-                                        onNewLoop = { loopInfo?.let { (km, c) -> planRoundTrip(km, c, waypoints.firstOrNull()?.point) } },
-                                        onSaveLoop = {
-                                            val r = route
-                                            val info = loopInfo
-                                            if (r != null && info != null) {
-                                                val saved = SavedRoute(
-                                                    name = "Pętla ${info.first} km · ${profileLabel(info.second)}",
-                                                    waypoints = waypoints.toList(),
-                                                    profile = profile,
-                                                    distanceM = r.distanceM,
-                                                    timeMs = r.timeMs,
-                                                    savedAt = System.currentTimeMillis()
-                                                )
-                                                val list = storage.addLoop(saved)
-                                                loops.clear()
-                                                loops.addAll(list)
-                                                errorText = "Pętla zapisana w „Zapisane”"
-                                            }
-                                        }
-                                    )
-                                } else if (errorText != null || nav.message != null) {
-                                    BottomPanel {
-                                        Text(errorText ?: nav.message ?: "", color = MaterialTheme.colorScheme.error)
-                                    }
-                                }
-                            }
-
-                            if (showOptions) {
-                                RouteOptionsDialog(
-                                    avoid = settings.avoid,
-                                    onChange = { updateSettings(settings.copy(avoid = it)) },
-                                    onDismiss = { showOptions = false }
-                                )
-                            }
-                            if (showRoundTrip) {
-                                RoundTripDialog(
-                                    loading = roundTripLoading,
-                                    onPlan = { km, curvy -> planRoundTrip(km, curvy) },
-                                    onDismiss = { if (!roundTripLoading) showRoundTrip = false }
-                                )
-                            }
-                        }
-
-                    }
-
-                    // Pasek stacji: mały i nisko, nad dolnymi panelami, żeby nie zasłaniał mapy (także w czasie jazdy)
-                    if (showFuel) {
-                        val lowerPanelDp = with(density) { (if (nav.navigating) navPanelPx else bottomPanelPx).toDp() }
-                        FuelStrip(
-                            stations = if (nav.navigating) nav.fuel else planFuel,
-                            loading = if (nav.navigating) nav.fuelLoading else planFuelLoading,
-                            error = if (nav.navigating) nav.fuelError else planFuelError,
-                            alongM = if (nav.navigating) nav.progress?.alongM ?: 0.0 else 0.0,
-                            onPick = { addFuelStop(it) },
-                            onRetry = { findFuel(force = true) },
-                            onDismiss = { showFuel = false },
-                            modifier = if (landPlan)
-                                Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                                    .width((cfgPlan.screenWidthDp * 0.44f).dp).padding(end = 96.dp, bottom = 10.dp)
-                            else
-                                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
-                                    .fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = lowerPanelDp + 18.dp)
-                        )
-                    }
+                    Screen.SETTINGS -> SettingsScreen(
+                        settings = settings,
+                        voiceOptions = remember(shownScreen) { NavSession.voiceOptions() },
+                        onTestVoice = { NavSession.testVoice(it) },
+                        onSettingsChange = { updateSettings(it) },
+                        onClearRoutes = { storage.clearRecentRoutes(); recentRoutes.clear() },
+                        onClearPlaces = { storage.clearRecentPlaces(); recentPlaces.clear() },
+                        onBack = { backFromMenuScreen() }
+                    )
                 }
-
-                Screen.SEARCH -> SearchScreen(
-                    purpose = searchPurpose,
-                    near = nav.location ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) },
-                    home = home,
-                    work = work,
-                    recentPlaces = recentPlaces,
-                    onPick = { place ->
-                        when (searchPurpose) {
-                            SearchPurpose.DESTINATION -> {
-                                rememberPlace(place)
-                                showPlace(place)
-                            }
-                            SearchPurpose.ADD_STOP -> {
-                                rememberPlace(place)
-                                addStop(place)
-                            }
-                            SearchPurpose.HOME -> {
-                                setHome(place)
-                                screen = Screen.MAP
-                            }
-                            SearchPurpose.WORK -> {
-                                setWork(place)
-                                screen = Screen.MAP
-                            }
-                            SearchPurpose.SET_POINT -> {
-                                rememberPlace(place)
-                                setPointIndex?.let { i ->
-                                    if (i in waypoints.indices) waypoints[i] = Waypoint(place.point, place.name)
-                                }
-                                setPointIndex = null
-                                screen = Screen.MAP
-                            }
-                        }
-                    },
-                    onAddStop = { place ->
-                        rememberPlace(place)
-                        addStop(place)
-                    },
-                    onBack = { screen = Screen.MAP }
-                )
-
-                Screen.SAVED -> SavedPlacesScreen(
-                    home = home,
-                    work = work,
-                    favorites = favorites,
-                    loops = loops,
-                    onOpenLoop = { loadSavedRoute(it) },
-                    onRemoveLoop = { r ->
-                        val list = storage.removeLoop(r.savedAt)
-                        loops.clear()
-                        loops.addAll(list)
-                    },
-                    onOpen = { showPlace(it) },
-                    onSetHome = { openSearch(SearchPurpose.HOME) },
-                    onSetWork = { openSearch(SearchPurpose.WORK) },
-                    onRemoveHome = { home = null; storage.saveHome(null) },
-                    onRemoveWork = { work = null; storage.saveWork(null) },
-                    onRemoveFavorite = { p ->
-                        favorites.remove(p)
-                        storage.saveFavorites(favorites.toList())
-                    },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.RECENT_ROUTES -> RecentRoutesScreen(
-                    routes = recentRoutes,
-                    onPick = { loadSavedRoute(it) },
-                    onClear = { storage.clearRecentRoutes(); recentRoutes.clear() },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.RECENT_PLACES -> RecentPlacesScreen(
-                    places = recentPlaces,
-                    onPick = { showPlace(it) },
-                    onClear = { storage.clearRecentPlaces(); recentPlaces.clear() },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.LIBRARY -> LibraryScreen(
-                    routes = library.toList(),
-                    onOpen = { r -> loadSavedRoute(r) },
-                    onStart = { r ->
-                        screen = Screen.MAP
-                        NavSession.startSaved(r)
-                    },
-                    onDelete = { r ->
-                        val list = storage.removeFromLibrary(r.savedAt)
-                        library.clear()
-                        library.addAll(list)
-                    },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.RIDES -> RidesScreen(
-                    rides = rides,
-                    loading = ridesLoading,
-                    onOpen = { ride ->
-                        openRide = ride
-                        screen = Screen.RIDE_DETAIL
-                    },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.RIDE_DETAIL -> {
-                    val ride = openRide
-                    if (ride == null) {
-                        LaunchedEffect(Unit) { screen = Screen.RIDES }
-                    } else {
-                        RideDetailScreen(
-                            ride = ride,
-                            onShowOnMap = {
-                                shownRide = simplifyShape(ride.points.map { GeoPoint(it.lat, it.lon) }, 600)
-                                screen = Screen.MAP
-                            },
-                            onExport = {
-                                pendingRideExport = ride
-                                val stamp = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US)
-                                    .format(java.util.Date(ride.points.firstOrNull()?.t ?: 0L))
-                                rideExportLauncher.launch("MapZ-przejazd-$stamp.gpx")
-                            },
-                            onShare = {
-                                if (!RideShare.share(context, ride)) errorText = "Nie udało się przygotować obrazu przejazdu"
-                            },
-                            onDelete = {
-                                RideStore.delete(context, ride.id)
-                                rides = rides.filterNot { it.id == ride.id }
-                                openRide = null
-                                screen = Screen.RIDES
-                            },
-                            onBack = { screen = Screen.RIDES }
-                        )
-                    }
-                }
-
-                Screen.OFFLINE -> OfflineMapsScreen(
-                    controller = offline,
-                    hasRoute = route != null,
-                    onDownloadVisible = {
-                        map?.projection?.visibleRegion?.latLngBounds?.let { bounds ->
-                            val stamp = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.forLanguageTag("pl-PL"))
-                                .format(java.util.Date())
-                            offline.download("Obszar $stamp", bounds, 14.0, settings.mapStyle)
-                        }
-                    },
-                    onDownloadRoute = {
-                        route?.let { r ->
-                            if (r.points.size >= 2) {
-                                val bounds = LatLngBounds.Builder()
-                                    .includes(r.points.map { LatLng(it.lat, it.lon) }).build()
-                                offline.download("Trasa: ${waypoints.lastOrNull()?.label ?: ""}", bounds, 14.0, settings.mapStyle)
-                            }
-                        }
-                    },
-                    onDownloadNetherlands = {
-                        offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, settings.mapStyle)
-                    },
-                    onBack = { backFromMenuScreen() }
-                )
-
-                Screen.SETTINGS -> SettingsScreen(
-                    settings = settings,
-                    voiceOptions = remember(screen) { NavSession.voiceOptions() },
-                    onTestVoice = { NavSession.testVoice(it) },
-                    onSettingsChange = { updateSettings(it) },
-                    onClearRoutes = { storage.clearRecentRoutes(); recentRoutes.clear() },
-                    onClearPlaces = { storage.clearRecentPlaces(); recentPlaces.clear() },
-                    onBack = { backFromMenuScreen() }
-                )
             }
         }
     }
@@ -2158,8 +2209,4 @@ private fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double)
  * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
  * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
  */
-private fun variantLineColor(profile: String): String = when (profile) {
-    "kreta" -> "#FF8A3D"
-    "bardzo" -> "#B57BFF"
-    else -> "#7F8C9E"
-}
+private fun variantLineColor(profile: String): String = RouteBubbles.variantHex(profile)   // te same kolory ma kropka w dymku

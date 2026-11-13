@@ -49,10 +49,32 @@ object CockpitManeuverIcons {
         else -> null
     }
 
-    fun bitmap(sign: Int, sizePx: Int, color: Int): Bitmap =
-        cache.getOrPut("$sign-$sizePx-$color") { draw(sign, sizePx, color) }
+    /** Zjazd z autostrady (kind = 1) i wjazd na nią (kind = 2): główna droga biegnie prosto, a trasa odchodzi od niej lub dołącza do niej. */
+    private fun rampShape(kind: Int, left: Boolean): Shape {
+        val right = if (kind == 1)
+            Shape("M 0.34 0.94 L 0.34 0.66 Q 0.34 0.50 0.46 0.38 L 0.62 0.20", listOf("M 0.34 0.66 L 0.34 0.06"), null)
+        else
+            Shape("M 0.72 0.94 L 0.72 0.74 Q 0.72 0.54 0.56 0.40 L 0.40 0.20", listOf("M 0.30 0.94 L 0.30 0.06"), null)
+        return if (left) Shape(mirror(right.route), right.context.map { mirror(it) }, null) else right
+    }
 
-    private fun draw(sign: Int, sizePx: Int, color: Int): Bitmap {
+    /** Odbicie zapisu ścieżki w poziomie (x → 1 − x): liczby w zapisie to na przemian x i y. */
+    private fun mirror(d: String): String {
+        var isX = true
+        return d.trim().split(Regex("\\s+")).joinToString(" ") { tok ->
+            val v = tok.toFloatOrNull()
+            if (v == null) tok else {
+                val out = if (isX) (1f - v) else v
+                isX = !isX
+                out.toString()
+            }
+        }
+    }
+
+    fun bitmap(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap =
+        cache.getOrPut("$sign-$sizePx-$color-$kind") { draw(sign, sizePx, color, kind) }
+
+    private fun draw(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = sizePx.toFloat()
@@ -80,7 +102,7 @@ object CockpitManeuverIcons {
             Sign.FINISH -> drawFinish(c, s, color, route)
             Sign.VIA_REACHED -> drawVia(c, s, color, route)
             else -> {
-                val shape = shapeFor(sign) ?: shapeFor(Sign.CONTINUE)!!
+                val shape = (if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE)!!
                 shape.ring?.let { r ->
                     val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f }
                     c.drawCircle(r[0] * s, r[1] * s, r[2] * s, ringPaint)
@@ -193,15 +215,15 @@ object CockpitManeuverIcons {
 
 /** Ikona manewru w stylu Cockpit (domyślnie w kolorze limonki). */
 @Composable
-fun CockpitManeuverIcon(sign: Int, sizeDp: Int, color: Color = Cockpit.Accent) {
+fun CockpitManeuverIcon(sign: Int, sizeDp: Int, color: Color = Cockpit.Accent, kind: Int = 0) {
     val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }
     val argb = android.graphics.Color.argb(
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
     )
-    val bmp = remember(sign, px, argb) { CockpitManeuverIcons.bitmap(sign, px, argb).asImageBitmap() }
+    val bmp = remember(sign, px, argb, kind) { CockpitManeuverIcons.bitmap(sign, px, argb, kind).asImageBitmap() }
     // Przy zmianie manewru ikona „wskakuje” na sprężynie (skala czytana tylko przy rysowaniu)
-    val pop = remember(sign) { Animatable(0.78f) }
-    LaunchedEffect(sign) { pop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f)) }
+    val pop = remember(sign, kind) { Animatable(0.78f) }
+    LaunchedEffect(sign, kind) { pop.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 400f)) }
     Image(
         bitmap = bmp, contentDescription = null,
         modifier = Modifier.size(sizeDp.dp).graphicsLayer {

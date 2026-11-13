@@ -133,10 +133,13 @@ fun PoiPanel(
             IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.Text) }
         }
         when {
-            loading && places.isEmpty() -> CockpitProgressRow("Szukam w pobliżu…")
+            loading && places.isEmpty() -> Column {
+                CockpitProgressRow("Szukam w pobliżu…")
+                CockpitSkeletonRows(3, withIcon = false)
+            }
             error != null -> Text(error, fontSize = 15.sp, color = Cockpit.Danger, modifier = Modifier.padding(vertical = 8.dp))
-            places.isEmpty() -> Text("Nic nie znaleziono w promieniu 10 km.", fontSize = 15.sp,
-                color = Cockpit.TextDim, modifier = Modifier.padding(vertical = 8.dp))
+            places.isEmpty() -> CockpitEmptyState(AppIcon.Search, "Nic w pobliżu",
+                "Nic nie znaleziono w promieniu 10 km.", compact = true)
             else -> LazyColumn(modifier = Modifier.heightIn(max = 260.dp)) {
                 if (loading) {
                     item {
@@ -533,8 +536,8 @@ fun LibraryScreen(
             }
         }
         if (shown.isEmpty()) {
-            Text("Brak zapisanych tras. W podglądzie trasy stuknij „Zapisz w Moich trasach”.",
-                fontSize = 15.sp, color = Cockpit.TextDim, modifier = Modifier.padding(24.dp))
+            CockpitEmptyState(AppIcon.Route, "Brak zapisanych tras",
+                "W podglądzie trasy stuknij „Zapisz w Moich trasach”.")
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
@@ -571,9 +574,9 @@ fun RidesScreen(rides: List<Ride>, loading: Boolean, onOpen: (Ride) -> Unit, onB
     Column(modifier = Modifier.fillMaxSize().background(Cockpit.Ground)) {
         FeatureTopBar("Przejazdy", onBack)
         when {
-            loading -> CockpitProgressRow("Wczytuję przejazdy…", Modifier.padding(24.dp))
-            rides.isEmpty() -> Text("Brak nagranych przejazdów. Stuknij czerwony przycisk nagrywania na mapie.",
-                fontSize = 15.sp, color = Cockpit.TextDim, modifier = Modifier.padding(24.dp))
+            loading -> CockpitSkeletonRows(4)
+            rides.isEmpty() -> CockpitEmptyState(AppIcon.Play, "Brak nagranych przejazdów",
+                "Stuknij czerwony przycisk nagrywania na mapie.")
         }
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),

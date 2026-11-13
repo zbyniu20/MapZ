@@ -97,7 +97,7 @@ fun ScreenScaffold(
     action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+    Surface(modifier = Modifier.fillMaxSize().enterMotion(), color = Cockpit.Ground) {
         Column(modifier = Modifier.statusBarsPadding().navigationBarsPadding()) {
             Row(
                 modifier = Modifier.fillMaxWidth()
@@ -108,16 +108,18 @@ fun ScreenScaffold(
                             topLeft = Offset(0f, size.height - h), size = Size(size.width, h)
                         )
                     }
-                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(AppIcon.Back, contentDescription = "Wstecz")
-                }
+                BackButton(onBack)
+                Spacer(Modifier.width(12.dp))
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Cockpit.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
                 action?.invoke()
@@ -126,6 +128,83 @@ fun ScreenScaffold(
         }
     }
 }
+
+/**
+ * Wiersz-karta w stylu Cockpit: panel z obwódką i głębią, zapada się przy dotyku, min. 64 dp wysokości.
+ * Bez [onClick] to zwykła karta (bez reakcji na dotyk).
+ */
+@Composable
+private fun CardRow(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val outer = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+    val inner: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.cockpitDepth(18.dp).heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick, enabled = enabled,
+            shape = RoundedCornerShape(18.dp), color = Cockpit.Panel,
+            border = BorderStroke(1.dp, Cockpit.Line),
+            interactionSource = source,
+            modifier = outer.pressScale(source)
+        ) { inner() }
+    } else {
+        Surface(
+            shape = RoundedCornerShape(18.dp), color = Cockpit.Panel,
+            border = BorderStroke(1.dp, Cockpit.Line),
+            modifier = outer
+        ) { inner() }
+    }
+}
+
+/** Tekstowy przycisk w stylu Cockpit: pigułka, min. 48 dp wysokości, zapada się przy dotyku. */
+@Composable
+private fun ScreenTextButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    color: Color = Cockpit.Accent
+) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .pressScale(source)
+            .clip(RoundedCornerShape(50))
+            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            color = if (enabled) color else Cockpit.TextDim.copy(alpha = 0.6f),
+            fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
+        )
+    }
+}
+
+/** Kolory pól tekstowych w stylu Cockpit (grafitowe tło, limonkowa obwódka po wybraniu). */
+@Composable
+private fun screenFieldColors() = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Cockpit.Text, unfocusedTextColor = Cockpit.Text,
+    focusedBorderColor = Cockpit.Accent, unfocusedBorderColor = Cockpit.Line,
+    focusedLabelColor = Cockpit.Accent, unfocusedLabelColor = Cockpit.TextDim,
+    cursorColor = Cockpit.Accent,
+    focusedContainerColor = Cockpit.Panel, unfocusedContainerColor = Cockpit.Panel,
+    focusedPlaceholderColor = Cockpit.TextDim, unfocusedPlaceholderColor = Cockpit.TextDim,
+    focusedLeadingIconColor = Cockpit.Accent, unfocusedLeadingIconColor = Cockpit.Accent,
+    focusedTrailingIconColor = Cockpit.TextDim, unfocusedTrailingIconColor = Cockpit.TextDim
+)
 
 /** Zaokrąglony przycisk-przełącznik, np. "Najszybsza" / "Kręta": ten sam wygląd co skróty na mapie. */
 @Composable
@@ -138,7 +217,7 @@ fun ProfilePill(label: String, selected: Boolean, onClick: () -> Unit) {
 fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
     Surface(
         shape = CircleShape,
-        color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        color = if (highlighted) Cockpit.Accent.copy(alpha = 0.18f) else Cockpit.PanelHigh,
         modifier = Modifier.size(44.dp).drawBehind {
             if (highlighted) drawCircle(Cockpit.Accent.copy(alpha = 0.22f), size.minDimension / 2f + 4.dp.toPx())
         }
@@ -147,7 +226,7 @@ fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (highlighted) Cockpit.Accent else Cockpit.TextDim,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -163,14 +242,7 @@ fun PlaceRow(
     onClick: () -> Unit,
     onAdd: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CardRow(onClick = onClick) {
         RoundIcon(icon, highlighted)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -201,14 +273,7 @@ fun SuggestionRow(
     onSelect: () -> Unit,
     onAdd: (() -> Unit)? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onFill)
-            .heightIn(min = 64.dp)
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CardRow(onClick = onFill) {
         RoundIcon(AppIcon.Pin)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -223,7 +288,7 @@ fun SuggestionRow(
                 )
             }
         }
-        TextButton(onClick = onSelect) { Text("Wybierz") }
+        ScreenTextButton("Wybierz", onSelect)
         if (onAdd != null) {
             IconButton(onClick = onAdd) {
                 Icon(AppIcon.Add, contentDescription = "Dodaj jako przystanek", tint = Cockpit.Accent)
@@ -242,21 +307,23 @@ private fun SectionTitle(text: String) {
         Spacer(Modifier.width(8.dp))
         Text(
             text.uppercase(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
+            fontSize = 12.sp,
+            color = Cockpit.Accent,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.2.sp
+            letterSpacing = 1.4.sp
         )
     }
 }
 
 @Composable
-private fun EmptyInfo(text: String) {
-    Text(
-        text,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(24.dp)
-    )
+private fun EmptyInfo(
+    text: String,
+    icon: ImageVector = AppIcon.Search,
+    title: String = "",
+    compact: Boolean = false,
+    error: Boolean = false
+) {
+    CockpitEmptyState(icon = icon, title = title, text = text, compact = compact, error = error)
 }
 
 // =====================================================================
@@ -274,7 +341,8 @@ fun SearchScreen(
     recentPlaces: List<Place>,
     onPick: (Place) -> Unit,
     onAddStop: (Place) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    tomtomKey: String = ""
 ) {
     // Pole tekstowe z pozycją kursora (żeby po stuknięciu w podpowiedź kursor stanął przy nazwie ulicy)
     var field by remember { mutableStateOf(TextFieldValue("")) }
@@ -299,7 +367,7 @@ fun SearchScreen(
         delay(350)
         searching = true
         try {
-            results = withContext(Dispatchers.IO) { PlaceSearch.search(q, near) }
+            results = CombinedSearch.search(q, near, tomtomKey)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -325,7 +393,8 @@ fun SearchScreen(
             leadingIcon = { Icon(AppIcon.Search, contentDescription = null) },
             trailingIcon = {
                 if (searching) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp,
+                        color = Cockpit.Accent, trackColor = Color.Transparent)
                 } else if (query.isNotEmpty()) {
                     IconButton(onClick = { field = TextFieldValue("") }) {
                         Icon(AppIcon.Close, contentDescription = "Wyczyść")
@@ -334,6 +403,7 @@ fun SearchScreen(
             },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
+            colors = screenFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             // "Szukaj" na klawiaturze wybiera pierwszą podpowiedź
             keyboardActions = KeyboardActions(onSearch = {
@@ -379,7 +449,7 @@ fun SearchScreen(
                 }
                 item { SectionTitle("Ostatnio wyszukiwane") }
                 if (recentPlaces.isEmpty()) {
-                    item { EmptyInfo("Tu pojawią się miejsca, których szukałeś.") }
+                    item { EmptyInfo("Tu pojawią się miejsca, których szukałeś.", AppIcon.History, "Brak historii", compact = true) }
                 } else {
                     items(recentPlaces) { p ->
                         PlaceRow(p, AppIcon.History,
@@ -387,9 +457,11 @@ fun SearchScreen(
                     }
                 }
             } else {
-                error?.let { e -> item { EmptyInfo("Błąd: $e") } }
+                error?.let { e -> item { EmptyInfo(e, AppIcon.Search, "Błąd wyszukiwania", error = true) } }
+                // Zanim przyjdą wyniki: szkielet listy zamiast pustego ekranu
+                if (searching && results.isEmpty() && error == null) item { CockpitSkeletonRows(4) }
                 if (!searching && error == null && results.isEmpty()) {
-                    item { EmptyInfo("Nic nie znaleziono. Spróbuj wpisać inaczej.") }
+                    item { EmptyInfo("Spróbuj wpisać inaczej.", AppIcon.Search, "Nic nie znaleziono") }
                 }
                 if (results.isNotEmpty()) {
                     item {
@@ -430,20 +502,14 @@ fun RecentRoutesScreen(
     ScreenScaffold(
         title = "Ostatnie trasy",
         onBack = onBack,
-        action = { if (routes.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+        action = { if (routes.isNotEmpty()) ScreenTextButton("Wyczyść", onClear, color = Cockpit.Danger) }
     ) {
         if (routes.isEmpty()) {
-            EmptyInfo("Nie masz jeszcze żadnych tras. Trasa zapisuje się tutaj, gdy uruchomisz nawigację.")
+            EmptyInfo("Trasa zapisuje się tutaj, gdy uruchomisz nawigację.", AppIcon.Route, "Brak tras")
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(routes) { r ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(r) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    CardRow(onClick = { onPick(r) }) {
                         RoundIcon(AppIcon.Pin, highlighted = r.profile == "kreta")
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -457,7 +523,6 @@ fun RecentRoutesScreen(
                             )
                         }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
         }
@@ -478,10 +543,10 @@ fun RecentPlacesScreen(
     ScreenScaffold(
         title = "Ostatnie miejsca",
         onBack = onBack,
-        action = { if (places.isNotEmpty()) TextButton(onClick = onClear) { Text("Wyczyść") } }
+        action = { if (places.isNotEmpty()) ScreenTextButton("Wyczyść", onClear, color = Cockpit.Danger) }
     ) {
         if (places.isEmpty()) {
-            EmptyInfo("Nie szukałeś jeszcze żadnych miejsc.")
+            EmptyInfo("Miejsca, których szukasz, pojawią się tutaj.", AppIcon.History, "Brak miejsc")
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(places) { p ->
@@ -523,14 +588,10 @@ fun SavedPlacesScreen(
             }
             item { SectionTitle("Pętle") }
             if (loops.isEmpty()) {
-                item { EmptyInfo("Zapisane pętle pojawią się tutaj. Zaplanuj pętlę i stuknij „Zapisz pętlę”.") }
+                item { EmptyInfo("Zaplanuj pętlę i stuknij „Zapisz pętlę”.", AppIcon.Loop, "Brak zapisanych pętli", compact = true) }
             } else {
                 items(loops) { r ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenLoop(r) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    CardRow(onClick = { onOpenLoop(r) }) {
                         RoundIcon(AppIcon.Loop, highlighted = true)
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -542,14 +603,14 @@ fun SavedPlacesScreen(
                         }
                         IconButton(onClick = { onRemoveLoop(r) }) {
                             Icon(AppIcon.Delete, contentDescription = "Usuń pętlę",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                tint = Cockpit.TextDim)
                         }
                     }
                 }
             }
             item { SectionTitle("Ulubione") }
             if (favorites.isEmpty()) {
-                item { EmptyInfo("Wyszukaj miejsce i stuknij „Zapisz”, żeby dodać je do ulubionych.") }
+                item { EmptyInfo("Wyszukaj miejsce i stuknij „Zapisz”, żeby dodać je do ulubionych.", AppIcon.Star, "Brak ulubionych", compact = true) }
             } else {
                 items(favorites) { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -558,7 +619,7 @@ fun SavedPlacesScreen(
                         }
                         IconButton(onClick = { onRemoveFavorite(p) }) {
                             Icon(AppIcon.Delete, contentDescription = "Usuń z ulubionych",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                tint = Cockpit.TextDim)
                         }
                     }
                 }
@@ -576,13 +637,7 @@ private fun SavedSlot(
     onSet: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { if (place != null) onOpen(place) else onSet() }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CardRow(onClick = { if (place != null) onOpen(place) else onSet() }) {
         RoundIcon(icon, highlighted = place != null)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -594,11 +649,11 @@ private fun SavedSlot(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
-        TextButton(onClick = onSet) { Text(if (place == null) "Ustaw" else "Zmień") }
+        ScreenTextButton(if (place == null) "Ustaw" else "Zmień", onSet)
         if (place != null) {
             IconButton(onClick = onRemove) {
                 Icon(AppIcon.Delete, contentDescription = "Usuń",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    tint = Cockpit.TextDim)
             }
         }
     }
@@ -742,13 +797,15 @@ fun SettingsScreen(
                 onValueChange = { keyText = it.trim() },
                 label = { Text("Klucz TomTom") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = screenFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
             Row(modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(
-                    onClick = { onSettingsChange(settings.copy(tomtomKey = keyText)) },
+                ScreenTextButton(
+                    "Zapisz klucz", { onSettingsChange(settings.copy(tomtomKey = keyText)) },
                     enabled = keyText != settings.tomtomKey
-                ) { Text("Zapisz klucz") }
+                )
                 if (settings.tomtomKey.isNotBlank()) {
                     Text(
                         "✓ klucz zapisany",
@@ -772,13 +829,15 @@ fun SettingsScreen(
                 onValueChange = { serverKeyText = it.trim() },
                 label = { Text("Hasło serwera (opcjonalne)") },
                 singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = screenFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
-            TextButton(
-                onClick = { onSettingsChange(settings.copy(serverKey = serverKeyText)) },
+            ScreenTextButton(
+                "Zapisz hasło", { onSettingsChange(settings.copy(serverKey = serverKeyText)) },
                 enabled = serverKeyText != settings.serverKey,
                 modifier = Modifier.padding(horizontal = 8.dp)
-            ) { Text("Zapisz hasło") }
+            )
 
             SectionTitle("Głos")
             Text(
@@ -798,18 +857,31 @@ fun SettingsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    OutlinedButton(
+                    val voiceSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Surface(
                         onClick = { voiceMenu = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(16.dp),
+                        color = Cockpit.Panel,
+                        border = BorderStroke(1.dp, Cockpit.Line),
+                        interactionSource = voiceSource,
+                        modifier = Modifier.fillMaxWidth().pressScale(voiceSource)
                     ) {
-                        Text(currentVoice, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("▾")
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(currentVoice, modifier = Modifier.weight(1f), maxLines = 1,
+                                overflow = TextOverflow.Ellipsis, color = Cockpit.Text, fontSize = 16.sp)
+                            Text("▾", color = Cockpit.Accent, fontSize = 16.sp)
+                        }
                     }
-                    DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
+                    DropdownMenu(
+                        expanded = voiceMenu, onDismissRequest = { voiceMenu = false },
+                        modifier = Modifier.background(Cockpit.PanelHigh)
+                    ) {
                         allVoices.forEach { (name, label) ->
                             DropdownMenuItem(
-                                text = { Text(label) },
+                                text = { Text(label, color = Cockpit.Text) },
                                 onClick = {
                                     onSettingsChange(settings.copy(voiceName = name))
                                     voiceMenu = false
@@ -819,7 +891,7 @@ fun SettingsScreen(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                TextButton(onClick = { onTestVoice(settings.voiceName) }) { Text("Testuj") }
+                ScreenTextButton("Testuj", { onTestVoice(settings.voiceName) })
             }
 
             SectionTitle("Wygląd nawigacji")
@@ -867,13 +939,13 @@ fun SettingsScreen(
 
             SectionTitle("Historia")
             Column(modifier = Modifier.padding(horizontal = 8.dp)) {
-                TextButton(onClick = onClearRoutes) { Text("Wyczyść ostatnie trasy") }
-                TextButton(onClick = onClearPlaces) { Text("Wyczyść historię wyszukiwania") }
+                ScreenTextButton("Wyczyść ostatnie trasy", onClearRoutes, color = Cockpit.Danger)
+                ScreenTextButton("Wyczyść historię wyszukiwania", onClearPlaces, color = Cockpit.Danger)
             }
 
             SectionTitle("O aplikacji")
             Text(
-                "MapZ · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon · Trasy: GraphHopper",
+                "MapZ · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon + TomTom · Trasy: GraphHopper",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp)
@@ -895,24 +967,16 @@ private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onT
             colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onTest) { Text("Posłuchaj", color = Cockpit.Accent, fontWeight = FontWeight.SemiBold) }
+        ScreenTextButton("Posłuchaj", onTest)
     }
 }
 
 @Composable
 private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onChange(!checked) }
-            .heightIn(min = 68.dp)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CardRow(onClick = { onChange(!checked) }) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
+            Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
         }
         Switch(
             checked = checked, onCheckedChange = onChange,
@@ -973,26 +1037,30 @@ fun OfflineMapsScreen(
             // Trwające pobieranie
             controller.downloadingName?.let { name ->
                 Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(20.dp),
+                    color = Cockpit.Panel,
+                    border = BorderStroke(1.dp, Cockpit.Accent.copy(alpha = 0.45f)),
                     modifier = Modifier.padding(16.dp).fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Pobieram: $name", style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Spacer(Modifier.height(8.dp))
+                    Column(modifier = Modifier.cockpitDepth(20.dp).padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Pobieram: $name", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                color = Cockpit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f))
+                            Text("${controller.downloadPercent}%", fontFamily = NumberFont, fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold, color = Cockpit.Accent)
+                        }
+                        Spacer(Modifier.height(10.dp))
                         androidx.compose.material3.LinearProgressIndicator(
                             progress = { controller.downloadPercent / 100f },
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                            color = Cockpit.Accent, trackColor = Cockpit.PanelHigh
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text("${controller.downloadPercent}%", style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 }
             }
             controller.message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary,
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Cockpit.Accent,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
 
@@ -1018,13 +1086,10 @@ fun OfflineMapsScreen(
 
             SectionTitle("Pobrane mapy")
             if (controller.areas.isEmpty()) {
-                EmptyInfo("Nie masz jeszcze pobranych map.")
+                EmptyInfo("Nie masz jeszcze pobranych map.", AppIcon.Pin, "Brak map", compact = true)
             } else {
                 controller.areas.forEach { area ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    CardRow {
                         RoundIcon(AppIcon.Pin, highlighted = area.complete)
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -1038,7 +1103,7 @@ fun OfflineMapsScreen(
                         }
                         IconButton(onClick = { controller.delete(area.id) }) {
                             Icon(AppIcon.Delete, contentDescription = "Usuń",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                tint = Cockpit.TextDim)
                         }
                     }
                 }
@@ -1049,26 +1114,19 @@ fun OfflineMapsScreen(
 
 @Composable
 private fun OfflineOption(title: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    CardRow(onClick = onClick, enabled = enabled) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                color = if (enabled) Cockpit.Text else Cockpit.TextDim)
+            Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
         }
         Surface(
             shape = RoundedCornerShape(50),
             color = if (enabled) Cockpit.Accent.copy(alpha = 0.16f) else Color.Transparent,
-            border = BorderStroke(1.dp, if (enabled) Cockpit.Accent.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline)
+            border = BorderStroke(1.dp, if (enabled) Cockpit.Accent.copy(alpha = 0.7f) else Cockpit.Line)
         ) {
-            Text("Pobierz", color = if (enabled) Cockpit.Accent else MaterialTheme.colorScheme.outline,
-                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+            Text("Pobierz", color = if (enabled) Cockpit.Accent else Cockpit.TextDim,
+                fontSize = 14.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
     }
