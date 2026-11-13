@@ -87,18 +87,25 @@ fun RecentTiles(recent: List<Place>, onPick: (Place) -> Unit) {
     if (recent.isEmpty()) return
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
         recent.take(3).forEach { p ->
+            val source = remember(p) { MutableInteractionSource() }
             Surface(
                 onClick = { onPick(p) },
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
+                color = Cockpit.Panel,
+                border = BorderStroke(1.dp, Cockpit.Line),
                 shadowElevation = 3.dp,
-                modifier = Modifier.weight(1f)
+                interactionSource = source,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressScale(source)
             ) {
-                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.cockpitDepth(16.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(AppIcon.History, contentDescription = null, modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary)
+                        tint = Cockpit.Accent)
                     Spacer(Modifier.width(6.dp))
-                    Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -310,10 +317,10 @@ fun SaveRouteDialog(defaultName: String, folders: List<String>, onSave: (String,
 /** Miniatura kształtu trasy. */
 @Composable
 fun RouteThumbnail(shape: List<GeoPoint>, modifier: Modifier = Modifier) {
-    val line = MaterialTheme.colorScheme.primary
+    val line = Cockpit.Accent
     Box(
         modifier = modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(Cockpit.PanelHigh),
         contentAlignment = Alignment.Center
     ) {
         if (shape.size < 2) {
@@ -334,8 +341,8 @@ fun RouteThumbnail(shape: List<GeoPoint>, modifier: Modifier = Modifier) {
                 val path = Path()
                 shape.indices.forEach { i -> val o = px(i); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
                 drawPath(path, line, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                drawCircle(Color(0xFF188038), radius = 3.dp.toPx(), center = px(0))
-                drawCircle(Color(0xFFD93025), radius = 3.dp.toPx(), center = px(shape.lastIndex))
+                drawCircle(Color.White, radius = 3.dp.toPx(), center = px(0))
+                drawCircle(Cockpit.Danger, radius = 3.dp.toPx(), center = px(shape.lastIndex))
             }
         }
     }
@@ -397,6 +404,41 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     }
 }
 
+/** Tekstowy przycisk w stylu Cockpit (pigułka, min. 52 dp wysokości, zapada się przy dotyku). */
+@Composable
+private fun FeatureTextButton(label: String, color: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .pressScale(source)
+            .clip(RoundedCornerShape(50))
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = color, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+/** Główny przycisk w stylu Cockpit: limonkowa pigułka z ciemnym napisem, min. 52 dp. */
+@Composable
+private fun FeatureAccentButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .pressScale(source)
+            .clip(RoundedCornerShape(50))
+            .background(Cockpit.Accent)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 22.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Cockpit.OnAccent, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
 /** Propozycja szybszej trasy (korek na obecnej): duża liczba zaoszczędzonych minut i duże przyciski. */
 @Composable
 fun AltRouteCard(savingMin: Int, background: Color, textColor: Color, onAccept: () -> Unit, onDismiss: () -> Unit) {
@@ -422,14 +464,8 @@ fun AltRouteCard(savingMin: Int, background: Color, textColor: Color, onAccept: 
                 }
                 Text("Omija korek", color = textColor.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1)
             }
-            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 52.dp)) {
-                Text("Ignoruj", color = textColor, fontSize = 16.sp)
-            }
-            Button(
-                onClick = onAccept, shape = RoundedCornerShape(50), modifier = Modifier.heightIn(min = 52.dp),
-                colors = if (dark) ButtonDefaults.buttonColors(containerColor = Cockpit.Accent, contentColor = Cockpit.OnAccent)
-                else ButtonDefaults.buttonColors()
-            ) { Text("Zmień", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            FeatureTextButton("Ignoruj", textColor, onDismiss)
+            FeatureAccentButton("Zmień", onAccept)
         }
     }
 }
@@ -587,7 +623,7 @@ fun RideDetailScreen(
                 Text(dateText(ride.points.firstOrNull()?.t ?: 0L), fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     color = Cockpit.Text)
             }
-            TextButton(onClick = onDelete) { Text("Usuń", color = Cockpit.Danger) }
+            FeatureTextButton("Usuń", Cockpit.Danger, onDelete)
         }
 
         // Plan przejazdu jak plan toru, kolorowany krętością
@@ -681,12 +717,12 @@ fun RideDetailScreen(
 private fun StatRow(l1: String, v1: String, l2: String, v2: String) {
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(l1, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(v1, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(l1, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
+            Text(v1, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(l2, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(v2, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(l2, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
+            Text(v2, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
         }
     }
 }
