@@ -857,7 +857,21 @@ fun MapScreen(mapView: MapView) {
                 if (!drawMode && poiResults.isNotEmpty()) {
                     val sp = m.projection.toScreenLocation(point)
                     val rr = with(density) { 24.dp.toPx() }
-                    val hit = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), "poi-circle").firstOrNull()
+                    val area = RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr)
+                    // Stuknięcie w grupę miejsc: przybliż mapę o 2 poziomy w jej środek, żeby się rozpadła
+                    val cluster = m.queryRenderedFeatures(area, MapLayers.POI_CLUSTER_LAYER).firstOrNull()
+                    val cg = cluster?.geometry() as? Point
+                    if (cg != null) {
+                        m.animateCamera(
+                            CameraUpdateFactory.newLatLngZoom(
+                                LatLng(cg.latitude(), cg.longitude()),
+                                (m.cameraPosition.zoom + 2.0).coerceAtMost(17.0)
+                            ),
+                            350
+                        )
+                        return@addOnMapClickListener true
+                    }
+                    val hit = m.queryRenderedFeatures(area, "poi-circle").firstOrNull()
                     val idx = hit?.getNumberProperty("idx")?.toInt()
                     if (idx != null && idx in poiResults.indices) {
                         val p = poiResults[idx]

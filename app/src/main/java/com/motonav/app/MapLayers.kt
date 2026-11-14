@@ -39,6 +39,8 @@ object MapLayers {
     const val FUEL_SOURCE = "fuel-src"
     const val INCIDENT_SOURCE = "incident-src"
     const val POI_SOURCE = "poi-src"
+    const val POI_CLUSTER_LAYER = "poi-cluster"
+    const val POI_CLUSTER_MAX_ZOOM = 14
     const val RIDE_SOURCE = "ride-src"
     const val CAMERA_SOURCE = "camera-src"
     const val ROUTE_LABEL_SOURCE = "route-label-src"
@@ -181,15 +183,52 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
-        // Miejsca z kategorii (niebieskie kółka)
-        style.addSource(GeoJsonSource(POI_SOURCE))
-        style.addLayer(glow("poi-glow", POI_SOURCE, "#A8DD24", 18f))
+        // Miejsca z kategorii (limonkowe kółka). Bliskie miejsca łączą się w grupy z liczbą
+        // (klastrowanie MapLibre); powyżej zoomu POI_CLUSTER_MAX_ZOOM każde miejsce jest osobno.
+        style.addSource(
+            GeoJsonSource(
+                POI_SOURCE,
+                GeoJsonOptions()
+                    .withCluster(true)
+                    .withClusterRadius(50)
+                    .withClusterMaxZoom(POI_CLUSTER_MAX_ZOOM)
+            )
+        )
+        val isCluster = Expression.has("point_count")
+        style.addLayer(glow("poi-glow", POI_SOURCE, "#A8DD24", 18f).withFilter(Expression.not(isCluster)))
         style.addLayer(
-            CircleLayer("poi-circle", POI_SOURCE).withProperties(
+            CircleLayer("poi-circle", POI_SOURCE).withFilter(Expression.not(isCluster)).withProperties(
                 PropertyFactory.circleRadius(9f),
                 PropertyFactory.circleColor("#A8DD24"),
                 PropertyFactory.circleStrokeColor("#141A06"),
                 PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        // Grupa miejsc: większe kółko (rośnie z liczbą miejsc) w ciemnym stylu Cockpit z limonkową obwódką
+        style.addLayer(
+            CircleLayer(POI_CLUSTER_LAYER, POI_SOURCE).withFilter(isCluster).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal(16f),
+                        Expression.stop(10, 20f),
+                        Expression.stop(30, 25f)
+                    )
+                ),
+                PropertyFactory.circleColor("#141A06"),
+                PropertyFactory.circleStrokeColor("#A8DD24"),
+                PropertyFactory.circleStrokeWidth(3f)
+            )
+        )
+        // Liczba miejsc w grupie. Gdy czcionki nie ma w stylu mapy, liczba się nie pokaże (samo kółko zostaje).
+        style.addLayer(
+            SymbolLayer("poi-cluster-count", POI_SOURCE).withFilter(isCluster).withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(13f),
+                PropertyFactory.textColor("#A8DD24"),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true)
             )
         )
         // Utrudnienia (TomTom): czerwone kółka
