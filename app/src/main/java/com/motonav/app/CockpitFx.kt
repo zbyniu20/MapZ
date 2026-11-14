@@ -176,7 +176,7 @@ fun CockpitTurnRing(frac: Float, urgent: Boolean, stroke: Dp, modifier: Modifier
         val tl = Offset(sw / 2f, sw / 2f)
         val sz = Size(size.width - sw, size.height - sw)
         // Tor z rowkiem pośrodku
-        drawArc(Color(0xFF2A2F37), 0f, 360f, false, tl, sz, style = Stroke(sw))
+        drawArc(Cockpit.Inset, 0f, 360f, false, tl, sz, style = Stroke(sw))
         drawArc(Color.Black.copy(alpha = 0.35f), 0f, 360f, false, tl, sz, style = Stroke(sw * 0.3f))
         if (f > 0.002f) {
             val sweep = 360f * f
@@ -224,7 +224,7 @@ fun CockpitSpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifier
             return Offset(cx + radius * cos(a).toFloat(), cy + radius * sin(a).toFloat())
         }
         // Tor z rowkiem pośrodku
-        drawArc(Color(0xFF262B33), 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        drawArc(Cockpit.Inset, 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         drawArc(Color.Black.copy(alpha = 0.30f), 150f, 240f, false, topLeft, arcSize,
             style = Stroke(stroke * 0.3f, cap = StrokeCap.Round))
 
@@ -265,7 +265,7 @@ fun CockpitSpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifier
         var t = 20f
         while (t < scale) {
             val a = 150f + sweepFor(t)
-            drawLine(Color(0xFF12151A).copy(alpha = 0.85f), polar(a, r - stroke * 0.5f), polar(a, r + stroke * 0.5f),
+            drawLine(Cockpit.Panel.copy(alpha = 0.85f), polar(a, r - stroke * 0.5f), polar(a, r + stroke * 0.5f),
                 strokeWidth = 1.5.dp.toPx())
             t += 20f
         }

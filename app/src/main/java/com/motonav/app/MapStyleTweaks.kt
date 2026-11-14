@@ -43,14 +43,16 @@ object MapStyleTweaks {
         label = "#3A3F46", halo = "#FFFFFF", waterLabel = "#4A6F8A"
     )
 
-    // Noc: prawie czarny grafit, spokojne drogi, bez kolorowego „szumu” (trasa ma się wyróżniać)
+    // Noc w stylu nocnych Map Google: wyraźny granat (nie czarny ani szary), ciemniejsza niebieska woda,
+    // turkusowo-zielone parki, niebieskie drogi i ciepłe, bursztynowe autostrady, które odcinają się od granatu.
+    // Etykiety jaśniejsze niż w Google, bo na motocyklu czyta się je z daleka.
     private val NIGHT = Palette(
-        background = "#0E1115",
-        water = "#0C1722", waterway = "#10202E",
-        landcover = "#121A17", building = "#171B21",
-        major = "#3A4049", mid = "#2E343D", minor = "#23282F",
-        casing = "#0A0C0F",
-        label = "#A9AFB8", halo = "#0E1115", waterLabel = "#5F7C99"
+        background = "#27406B",
+        water = "#14305F", waterway = "#1A3A6E",
+        landcover = "#25596B", building = "#37507F",
+        major = "#8F7F5C", mid = "#4D69A3", minor = "#3B5588",
+        casing = "#1B2D4F",
+        label = "#C3CEE6", halo = "#27406B", waterLabel = "#7F9CCB"
     )
 
     // Klasyczny wygląd (jak Mapy Google)
@@ -119,6 +121,15 @@ object MapStyleTweaks {
                             PropertyFactory.fillColor(p.building),
                             PropertyFactory.fillOpacity(0.6f)   // mniej szumu w tle
                         )
+                        // Bazowy styl nocny ma własne, prawie czarne wypełnienia terenu (zabudowa, lotniska, molo).
+                        // Na jaśniejszym tle byłyby czarnymi plamami, więc malujemy je kolorami naszej palety.
+                        "landuse" -> if (styleName == "dark") layer.setProperties(
+                            PropertyFactory.fillColor(if (layer.id.contains("park")) p.landcover else p.background)
+                        )
+                        "aeroway" -> if (styleName == "dark") layer.setProperties(PropertyFactory.fillColor(p.building))
+                        "transportation" -> if (styleName == "dark" && layer.id.contains("pier")) {
+                            layer.setProperties(PropertyFactory.fillColor(p.minor))
+                        }
                     }
 
                     is LineLayer -> {

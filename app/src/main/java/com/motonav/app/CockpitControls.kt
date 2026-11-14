@@ -79,7 +79,7 @@ fun CockpitStartButton(
                         cornerRadius = CornerRadius(r)
                     )
                 } else {
-                    drawRoundRect(Color(0xFF2A2F37), cornerRadius = CornerRadius(r))
+                    drawRoundRect(Cockpit.Inset, cornerRadius = CornerRadius(r))
                 }
             }
     ) {

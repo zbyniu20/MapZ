@@ -385,7 +385,7 @@ object MapLayers {
         style.addLayer(
             SymbolLayer(ME_ARROW_LAYER, ME_SOURCE).withProperties(
                 PropertyFactory.iconImage("me-puck"),
-                PropertyFactory.iconSize(1.05f),
+                PropertyFactory.iconSize(1.35f),
                 // Kierunek jazdy z właściwości „b” punktu (ustawianej razem z pozycją w każdej klatce)
                 PropertyFactory.iconRotate(Expression.toNumber(Expression.get("b"))),
                 PropertyFactory.iconAllowOverlap(true),

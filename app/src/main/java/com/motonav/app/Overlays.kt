@@ -695,8 +695,12 @@ fun DirectionsSheet(
                 Text(notes.joinToString(" · "), fontFamily = NumberFont, fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 if (trafficNote != null) {
-                    Text(trafficNote, fontSize = 14.sp,
-                        color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(AppIcon.Car, contentDescription = null, tint = Color(0xFFFF8A50), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(trafficNote, fontSize = 14.sp,
+                            color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 if (simulate) {
                     Text("Tryb testowy: symulacja jazdy", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -712,7 +716,7 @@ fun DirectionsSheet(
             Spacer(Modifier.height(10.dp))
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = Color(0xFF2A2F37),
+                color = Cockpit.Inset,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -721,8 +725,12 @@ fun DirectionsSheet(
                         weather.forEach { w ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(w.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PanelSubText)
-                                Text("${WeatherService.icon(w.rainChance)} ${w.temperatureC}°",
-                                    fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(WeatherService.icon(w.rainChance), contentDescription = null,
+                                        tint = Cockpit.Accent, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("${w.temperatureC}°", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
+                                }
                                 Text("deszcz ${w.rainChance}% · ${w.windKmh} km/h",
                                     fontSize = 13.sp, fontWeight = FontWeight.Medium, color = PanelSubText)
                             }
@@ -748,7 +756,9 @@ fun DirectionsSheet(
                             color = Cockpit.Accent, trackColor = Color.Transparent)
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("⛽ Stacje na trasie", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(AppIcon.Fuel, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Stacje na trasie", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 CockpitOutlineButton(onClick = onExportGpx, minHeight = 48.dp) {
                     Text("Eksport GPX", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -769,10 +779,14 @@ fun DirectionsSheet(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CockpitOutlineButton(onClick = onNewLoop, minHeight = 48.dp) {
-                    Text("🔄 Inna pętla", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
+                    Icon(AppIcon.Loop, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Inna pętla", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
                 CockpitOutlineButton(onClick = onSaveLoop, minHeight = 48.dp) {
-                    Text("⭐ Zapisz pętlę", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
+                    Icon(AppIcon.Star, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Zapisz pętlę", color = Cockpit.Text, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -881,7 +895,7 @@ fun FuelDialog(
                 items(ahead) { st ->
                     Column {
                         CockpitRow(onClick = { onPick(st) }) {
-                            CockpitBadge("⛽")
+                            CockpitBadge(AppIcon.Fuel)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(st.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
@@ -930,11 +944,14 @@ fun FuelStrip(
         Column(modifier = Modifier.cockpitDepth(22.dp).padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 val headline = when {
-                    ahead.isNotEmpty() -> "⛽ STACJE NA TRASIE · ${ahead.size}"
-                    loading -> "⛽ SZUKAM STACJI…"
-                    failed -> "⛽ BRAK POŁĄCZENIA Z SERWERAMI MAP"
-                    else -> "⛽ BRAK STACJI PRZY TRASIE"
+                    ahead.isNotEmpty() -> "STACJE NA TRASIE · ${ahead.size}"
+                    loading -> "SZUKAM STACJI…"
+                    failed -> "BRAK POŁĄCZENIA Z SERWERAMI MAP"
+                    else -> "BRAK STACJI PRZY TRASIE"
                 }
+                Icon(AppIcon.Fuel, contentDescription = null, modifier = Modifier.size(16.dp),
+                    tint = if (failed) Cockpit.Danger else Cockpit.Accent)
+                Spacer(Modifier.width(6.dp))
                 Text(headline, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
                     color = if (failed) Cockpit.Danger else Cockpit.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f))
@@ -948,7 +965,7 @@ fun FuelStrip(
                 Surface(onClick = onDismiss, shape = RoundedCornerShape(50), color = Color.Transparent,
                     modifier = Modifier.size(44.dp)) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("✕", fontSize = 18.sp, color = Cockpit.TextDim)
+                        Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.TextDim, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -957,7 +974,7 @@ fun FuelStrip(
                     Text(error ?: "", fontSize = 12.sp, color = Cockpit.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
-                    Surface(onClick = onRetry, shape = RoundedCornerShape(50), color = Color(0xFF1D2127),
+                    Surface(onClick = onRetry, shape = RoundedCornerShape(50), color = Cockpit.PanelHigh,
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
                         Text("Ponów", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp))
@@ -970,7 +987,7 @@ fun FuelStrip(
                         Surface(
                             onClick = { onPick(st) },
                             shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFF1D2127),
+                            color = Cockpit.PanelHigh,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                             interactionSource = source,
                             modifier = Modifier.width(158.dp).pressScale(source, 0.97f)
@@ -1055,34 +1072,40 @@ fun NavigationOverlay(
     onSimSpeed: (Int) -> Unit = {},
     stopLabel: String? = null
 ) {
-    if (classic) {
-        ClassicNavigationOverlay(
-            progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
-            errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
-            hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
-            onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
-            onStop = onStop, delayNote = delayNote, rideMode = rideMode,
-            curveProfile = curveProfile, night = night,
-            recording = recording, recordedM = recordedM, onRecord = onRecord,
-            curveSeries = curveSeries, altitudeM = altitudeM,
-            lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
-        )
-        return
+    // Cyfry tabelaryczne ("tnum"): wszystkie cyfry mają tę samą szerokość, więc prędkość, dystans i czas dojazdu
+    // nie "pływają" przy zmianie wartości (obie czcionki, Barlow Condensed i Inter, mają tę funkcję)
+    androidx.compose.material3.ProvideTextStyle(
+        androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontFeatureSettings = "tnum"))
+    ) {
+        if (classic) {
+            ClassicNavigationOverlay(
+                progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
+                errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
+                hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
+                onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
+                onStop = onStop, delayNote = delayNote, rideMode = rideMode,
+                curveProfile = curveProfile, night = night,
+                recording = recording, recordedM = recordedM, onRecord = onRecord,
+                curveSeries = curveSeries, altitudeM = altitudeM,
+                lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
+            )
+        } else {
+            GmNavigationOverlay(
+                progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
+                errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
+                hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
+                onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
+                onStop = onStop, delayNote = delayNote, rideMode = rideMode,
+                curveProfile = curveProfile, night = night,
+                recording = recording, recordedM = recordedM, onRecord = onRecord,
+                curveSeries = curveSeries, altitudeM = altitudeM,
+                lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
+                onPanelHeight = onPanelHeight,
+                simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
+                stopLabel = stopLabel
+            )
+        }
     }
-    GmNavigationOverlay(
-        progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
-        errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
-        hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
-        onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
-        onStop = onStop, delayNote = delayNote, rideMode = rideMode,
-        curveProfile = curveProfile, night = night,
-        recording = recording, recordedM = recordedM, onRecord = onRecord,
-        curveSeries = curveSeries, altitudeM = altitudeM,
-        lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
-        onPanelHeight = onPanelHeight,
-        simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
-        stopLabel = stopLabel
-    )
 }
 
 /**

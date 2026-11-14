@@ -12,7 +12,7 @@ import android.graphics.Typeface
 import androidx.core.content.res.ResourcesCompat
 
 /**
- * Kafelek stacji paliw na mapie (NOWY plik): grafitowa pigułka z zieloną odznaką ⛽ i nazwą stacji,
+ * Kafelek stacji paliw na mapie: grafitowa pigułka z zieloną odznaką (dystrybutor) i nazwą stacji,
  * z ogonkiem wskazującym miejsce stacji. Styl jak dymki wariantów tras (RouteBubbles).
  */
 object FuelTile {
@@ -31,11 +31,6 @@ object FuelTile {
             textSize = 13f * density
             typeface = font
         }
-        val emojiPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = 12f * density
-            textAlign = Paint.Align.CENTER
-        }
-
         val padH = 7f * density
         val padV = 5f * density
         val badgeD = 24f * density
@@ -82,13 +77,27 @@ object FuelTile {
         }
         c.drawRoundRect(box, radius, radius, gloss)
 
-        // Zielona odznaka z ⛽
+        // Zielona odznaka z dystrybutorem paliwa (rysowanym, bez emoji)
         val cy = box.centerY()
         val bx = box.left + padH + badgeD / 2f
-        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1F8A4C.toInt(); style = Paint.Style.FILL }
+        val green = 0xFF1F8A4C.toInt()
+        val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = green; style = Paint.Style.FILL }
         c.drawCircle(bx, cy, badgeD / 2f, badge)
-        val ey = cy - (emojiPaint.fontMetrics.ascent + emojiPaint.fontMetrics.descent) / 2f
-        c.drawText("⛽", bx, ey, emojiPaint)
+        val u = badgeD / 24f
+        val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.FILL }
+        c.drawRoundRect(RectF(bx - 4.5f * u, cy - 6.5f * u, bx + 2.5f * u, cy + 6f * u), 1.2f * u, 1.2f * u, white)
+        c.drawRect(RectF(bx - 5.5f * u, cy + 6f * u, bx + 3.5f * u, cy + 7.5f * u), white)
+        c.drawRect(RectF(bx - 3f * u, cy - 5f * u, bx + 1f * u, cy - 1.5f * u), badge)
+        val hose = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); style = Paint.Style.STROKE
+            strokeWidth = 1.4f * u; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        }
+        val hosePath = Path().apply {
+            moveTo(bx + 2.5f * u, cy - 3f * u)
+            lineTo(bx + 5.5f * u, cy - 3f * u)
+            lineTo(bx + 5.5f * u, cy + 3.5f * u)
+        }
+        c.drawPath(hosePath, hose)
 
         // Nazwa stacji
         val ty = cy - (textPaint.fontMetrics.ascent + textPaint.fontMetrics.descent) / 2f

@@ -982,7 +982,7 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
             checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.Accent, checkedBorderColor = Cockpit.Accent,
-                uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Color(0xFF2A2F37),
+                uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.Inset,
                 uncheckedBorderColor = Color.White.copy(alpha = 0.18f)
             )
         )

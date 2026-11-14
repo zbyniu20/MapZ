@@ -40,7 +40,17 @@ object PlaceSearch {
             if (!response.isSuccessful) error("Wyszukiwarka niedostępna (kod ${response.code})")
             val json = JSONObject(response.body?.string() ?: "{}")
             val features = json.optJSONArray("features") ?: return emptyList()
-            return (0 until features.length()).mapNotNull { i -> parse(features.getJSONObject(i)) }
+            val all = (0 until features.length()).map { features.getJSONObject(it) }
+
+            // Granica administracyjna gminy ma "środek" liczony z całego obszaru, więc dla gmin z wodą
+            // (np. Den Helder) wypada na morzu. Jeśli jest też prawdziwa miejscowość o tej samej nazwie,
+            // pomijamy granicę, a zostaje punkt w mieście.
+            fun key(f: JSONObject) = f.optJSONObject("properties")?.optString("osm_key", "") ?: ""
+            fun nameOf(f: JSONObject) = (f.optJSONObject("properties")?.optString("name", "") ?: "").trim().lowercase()
+            val placeNames = all.filter { key(it) == "place" }.map { nameOf(it) }.filter { it.isNotBlank() }.toSet()
+            val kept = all.filterNot { key(it) == "boundary" && nameOf(it) in placeNames }
+
+            return kept.mapNotNull { parse(it) }
         }
     }
 

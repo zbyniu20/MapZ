@@ -28,9 +28,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import org.maplibre.android.style.expressions.Expression
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -186,6 +188,8 @@ fun MapScreen(mapView: MapView) {
     // --- Dodatki przy planowaniu: stacje (podgląd), pogoda, pętle ---
     var planFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
     var planFuelLoading by remember { mutableStateOf(false) }
+    var viewFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }   // stacje z kafelków mapy w widocznym obszarze
+    var cameraIdleTick by remember { mutableStateOf(0) }                          // zmienia się po każdym zatrzymaniu mapy
     var planFuelError by remember { mutableStateOf<String?>(null) }
     val planFuelGen = remember { IntArray(1) }   // numer wersji planu: odrzuca spóźnione wyniki stacji
     // Podgląd wariantów: wybrana trasa gruba, pozostałe rodzaje (Najszybsza, Kręta, Bardzo kręta) cienkimi
@@ -853,6 +857,19 @@ fun MapScreen(mapView: MapView) {
                     }
                     return@addOnMapClickListener false
                 }
+                // Stuknięcie w kafelek stacji paliw (poza nawigacją): karta miejsca z przyciskami "Trasa" i "Start",
+                // czyli stację można od razu ustawić jako cel
+                if (!drawMode && movingIndex == null && waypoints.isEmpty()) {
+                    val sp = m.projection.toScreenLocation(point)
+                    val rr = with(density) { 28.dp.toPx() }
+                    val fuelHit = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), "fuel-circle").firstOrNull()
+                    val fg = fuelHit?.geometry() as? Point
+                    if (fuelHit != null && fg != null) {
+                        val stationName = fuelHit.getStringProperty("name")?.takeIf { it.isNotBlank() } ?: "Stacja paliw"
+                        showPlace(Place(stationName, "Stacja paliw", GeoPoint(fg.latitude(), fg.longitude())))
+                        return@addOnMapClickListener true
+                    }
+                }
                 // Stuknięcie w miejsce z kategorii: karta miejsca
                 if (!drawMode && poiResults.isNotEmpty()) {
                     val sp = m.projection.toScreenLocation(point)
@@ -925,6 +942,8 @@ fun MapScreen(mapView: MapView) {
                     following = false
                 }
             }
+            // Po zatrzymaniu mapy odświeżamy stacje widoczne w kadrze (efekt niżej, z krótkim opóźnieniem)
+            m.addOnCameraIdleListener { cameraIdleTick++ }
             map = m
         }
     }
@@ -1205,7 +1224,7 @@ fun MapScreen(mapView: MapView) {
     // Znacznik pozycji: w nawigacji duży, poza nawigacją delikatnie mniejszy
     LaunchedEffect(mapStyle, nav.navigating, settings.navStyle) {
         mapStyle?.getLayer(ME_ARROW_LAYER)?.setProperties(
-            PropertyFactory.iconSize(if (nav.navigating) 1.05f else 0.8f)
+            PropertyFactory.iconSize(if (nav.navigating) 1.35f else 1.05f)
         )
         // Stożek światła przed pojazdem: tylko w nawigacji i tylko w wyglądzie Cockpit
         val beamOn = nav.navigating && settings.navStyle != "classic"
@@ -1371,7 +1390,34 @@ fun MapScreen(mapView: MapView) {
     // Rysowanie: trasa, alternatywy, punkty, pinezka, stacje, fotoradary
     val shownRoute = if (nav.navigating) nav.route else route
     val altRoutes = if (nav.navigating || !showVariantPreview) emptyMap() else routes.filterKeys { it != profile }
-    val fuelOnMap = if (!settings.showFuel) emptyList() else if (nav.navigating) nav.fuel else planFuel
+    // Stacje widoczne cały czas: poza nawigacją pokazujemy też stacje z kafelków mapy w kadrze (bez trasy też)
+    val viewFuelOn = settings.showFuel && !nav.navigating
+    LaunchedEffect(cameraIdleTick, mapStyle, viewFuelOn) {
+        val st = mapStyle
+        val m = map
+        if (!viewFuelOn || st == null || m == null) {
+            if (viewFuel.isNotEmpty()) viewFuel = emptyList()
+            return@LaunchedEffect
+        }
+        // Kafelki mogą jeszcze się doczytywać: druga próba po chwili, gdy pierwsza nic nie znalazła
+        for (waitMs in longArrayOf(300L, 1200L)) {
+            delay(waitMs)
+            if (m.cameraPosition.zoom < 12.0) {
+                if (viewFuel.isNotEmpty()) viewFuel = emptyList()
+                return@LaunchedEffect
+            }
+            val found = PoiSearch.fuelInView(st, m.projection.visibleRegion.latLngBounds)
+            viewFuel = found
+            if (found.isNotEmpty()) return@LaunchedEffect
+        }
+    }
+    val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, planFuel, viewFuel) {
+        when {
+            !settings.showFuel -> emptyList()
+            nav.navigating -> nav.fuel
+            else -> planFuel + viewFuel.filter { v -> planFuel.none { Geo.distance(it.point, v.point) < 60.0 } }
+        }
+    }
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
     LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap) {
@@ -1401,9 +1447,16 @@ fun MapScreen(mapView: MapView) {
                 }
             })
         )
+        val fuelDens = context.resources.displayMetrics.density
         style.getSourceAs<GeoJsonSource>(FUEL_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(fuelOnMap.map { st ->
-                Feature.fromGeometry(Point.fromLngLat(st.point.lon, st.point.lat)).also { f -> f.addStringProperty("name", st.name) }
+                // Kafelek z nazwą stacji: obraz robimy raz na nazwę (po zmianie stylu mapy dodajemy go ponownie)
+                val img = "fuel-tile-${st.name}"
+                if (style.getImage(img) == null) style.addImage(img, FuelTile.bitmap(context, st.name, fuelDens))
+                Feature.fromGeometry(Point.fromLngLat(st.point.lon, st.point.lat)).also { f ->
+                    f.addStringProperty("name", st.name)
+                    f.addStringProperty("img", img)
+                }
             })
         )
         val incidentsOnMap = if (!settings.showTraffic) emptyList() else if (nav.navigating) nav.incidents else planIncidents
@@ -1728,10 +1781,15 @@ fun MapScreen(mapView: MapView) {
                                             interactionSource = hideRideSource,
                                             modifier = Modifier.heightIn(min = 44.dp).pressScale(hideRideSource)
                                         ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text("Przejazd na mapie · Ukryj ✕", fontSize = 14.sp,
-                                                    fontWeight = FontWeight.SemiBold, color = Cockpit.Text,
-                                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+                                            ) {
+                                                Text("Przejazd na mapie · Ukryj", fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
+                                                Spacer(Modifier.width(6.dp))
+                                                Icon(AppIcon.Close, contentDescription = null,
+                                                    tint = Cockpit.TextDim, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }
@@ -1835,7 +1893,8 @@ fun MapScreen(mapView: MapView) {
                                                         size = 60,
                                                         color = Cockpit.Accent
                                                     ) {
-                                                        Text("➜", fontSize = 26.sp, color = Cockpit.OnAccent)
+                                                        Icon(AppIcon.Navigate, contentDescription = "Dokąd jedziemy?",
+                                                            tint = Cockpit.OnAccent, modifier = Modifier.size(28.dp))
                                                     }
                                                 }
                                             }

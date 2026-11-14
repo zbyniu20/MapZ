@@ -33,9 +33,13 @@ object Cockpit {
     val Accent = Color(0xFFA8DD24)
     val AccentSoft = Color(0xFFC3EC6B)
     val OnAccent = Color(0xFF141A06)
+    // Skala powierzchni, od najgłębszej do najwyższej (każda rola ma jeden kolor w całej aplikacji):
+    // Sunken < Ground < Panel < PanelHigh < Inset
+    val Sunken = Color(0xFF0B0D10)       // najgłębsze: zakładka pod kartą, obrys krzywizny
     val Ground = Color(0xFF0E1115)       // tło
     val Panel = Color(0xFF15181D)        // karty i panele
-    val PanelHigh = Color(0xFF1E2228)    // pola, wyróżnione elementy
+    val PanelHigh = Color(0xFF1E2228)    // pola, wyróżnione i wypukłe elementy (odznaki, chipy)
+    val Inset = Color(0xFF2A2F37)        // wgłębione: tory suwaków, wyłączone elementy, łuki wskaźników
     val Line = Color(0xFF2C3138)         // obwódki
     val Text = Color(0xFFF2F3F5)
     val TextDim = Color(0xFFA9AFB8)

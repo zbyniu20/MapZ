@@ -344,10 +344,10 @@ object WeatherService {
         }
     }
 
-    fun icon(rainChance: Int): String = when {
-        rainChance >= 60 -> "🌧"
-        rainChance >= 30 -> "🌦"
-        else -> "☀"
+    fun icon(rainChance: Int): androidx.compose.ui.graphics.vector.ImageVector = when {
+        rainChance >= 60 -> AppIcon.Rain
+        rainChance >= 30 -> AppIcon.Cloud
+        else -> AppIcon.Sun
     }
 }
 

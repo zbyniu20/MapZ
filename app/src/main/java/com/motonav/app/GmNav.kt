@@ -80,20 +80,21 @@ data class GmPalette(
 )
 
 object GmColors {
-    // Panele zawsze grafitowe (jak wyświetlacz motocykla); w dzień trochę jaśniejsze, z cieniem na jasnej mapie
+    // Panele zawsze grafitowe (jak wyświetlacz motocykla); w dzień trochę jaśniejsze (PanelHigh), w nocy Panel,
+    // z cieniem na jasnej mapie. Kolory ze wspólnej skali powierzchni Cockpit.
     val Light = GmPalette(
-        sheet = Color(0xFF1C1F24), sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
+        sheet = Cockpit.PanelHigh, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.AccentSoft,
-        button = Color(0xFF1C1F24), buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
-        card = Color(0xFF1C1F24), cardTab = Color(0xFF14171B), cardSub = Cockpit.TextDim,
-        speedBg = Color(0xFF1C1F24), speedText = Cockpit.Text
+        button = Cockpit.PanelHigh, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        card = Cockpit.PanelHigh, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
+        speedBg = Cockpit.PanelHigh, speedText = Cockpit.Text
     )
     val Dark = GmPalette(
-        sheet = Color(0xFF12151A), sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
+        sheet = Cockpit.Panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.AccentSoft,
-        button = Color(0xFF12151A), buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
-        card = Color(0xFF12151A), cardTab = Color(0xFF0B0D10), cardSub = Cockpit.TextDim,
-        speedBg = Color(0xFF12151A), speedText = Cockpit.Text
+        button = Cockpit.Panel, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        card = Cockpit.Panel, cardTab = Cockpit.Sunken, cardSub = Cockpit.TextDim,
+        speedBg = Cockpit.Panel, speedText = Cockpit.Text
     )
 }
 
@@ -573,7 +574,7 @@ private fun SpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifie
         val arcSize = Size(r * 2, r * 2)
         val scale = if ((speedKmh ?: 0) > 150) 220.0 else 160.0
         fun sweepFor(v: Double) = (240.0 * (v / scale).coerceIn(0.0, 1.0)).toFloat()
-        drawArc(Color(0xFF262B33), 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+        drawArc(Cockpit.Inset, 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         if (speedKmh != null && speedKmh > 0) {
             val v = speedKmh.toDouble()
             if (limit != null && v > limit) {
@@ -843,7 +844,7 @@ private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land
                 colors = SliderDefaults.colors(
                     thumbColor = Cockpit.Accent,
                     activeTrackColor = Cockpit.Accent,
-                    inactiveTrackColor = Color(0xFF2A2F37)
+                    inactiveTrackColor = Cockpit.Inset
                 ),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
             )

@@ -76,7 +76,7 @@ import java.util.Locale
 fun CategoryChips(active: PoiCategory?, onCategory: (PoiCategory) -> Unit) {
     HScrollRow(spacing = 8.dp) {
         PoiCategory.values().forEach { cat ->
-            ChipButton("${cat.icon} ${cat.label}", null, selected = active == cat, onClick = { onCategory(cat) })
+            ChipButton(cat.label, cat.icon, selected = active == cat, onClick = { onCategory(cat) })
         }
     }
 }
@@ -127,8 +127,11 @@ fun PoiPanel(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 CockpitSectionLabel("W POBLIŻU")
-                Text("${category.icon} ${category.label}", fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold, color = Cockpit.Text)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(category.icon, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(category.label, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
+                }
             }
             IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.Text) }
         }
@@ -249,7 +252,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
                                     drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)),
                                         cornerRadius = r)
                                 } else {
-                                    drawRoundRect(Color(0xFF2A2F37), cornerRadius = r)
+                                    drawRoundRect(Cockpit.Inset, cornerRadius = r)
                                 }
                             }
                         )
@@ -271,7 +274,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
                     val cy = size.height / 2f
                     drawCircle(Color.Black.copy(alpha = 0.35f), 9.dp.toPx(), Offset(cx, cy))
                     drawCircle(Color.White, 7.dp.toPx(), Offset(cx, cy))
-                    drawCircle(Color(0xFF12151A), 2.5.dp.toPx(), Offset(cx, cy))
+                    drawCircle(Cockpit.Panel, 2.5.dp.toPx(), Offset(cx, cy))
                 }
                 Row {
                     Text("prosto", fontSize = 12.sp, color = Cockpit.TextDim, modifier = Modifier.weight(1f))
@@ -553,7 +556,11 @@ fun LibraryScreen(
                         Text("${formatKm(r.distanceM)} · ${formatDuration(r.timeMs)} · ${profileLabel(r.profile)}",
                             fontSize = 13.sp, color = Cockpit.TextDim)
                         if (r.folder.isNotBlank()) {
-                            Text("📁 ${r.folder}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Accent)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(AppIcon.Folder, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(r.folder, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Accent)
+                            }
                         }
                     }
                     IconButton(onClick = { onStart(r) }) {
@@ -637,9 +644,9 @@ fun RideDetailScreen(
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val step = 56.dp.toPx()
                 var x = step
-                while (x < size.width) { drawLine(Color(0xFF1D2127), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx()); x += step }
+                while (x < size.width) { drawLine(Cockpit.PanelHigh, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx()); x += step }
                 var y = step
-                while (y < size.height) { drawLine(Color(0xFF1D2127), Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += step }
+                while (y < size.height) { drawLine(Cockpit.PanelHigh, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += step }
                 if (shape.size >= 2) {
                     val k = Math.cos(Math.toRadians(shape.first().lat))
                     val xs = shape.map { it.lon * k }

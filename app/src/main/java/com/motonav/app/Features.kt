@@ -167,18 +167,18 @@ private fun distToSegment(p: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
  * bo publiczne serwery Overpass są często niedostępne). Photon nie umie filtrować po dwóch tagach naraz,
  * więc np. zwykłe parkingi z miejscami dla motocykli znajdzie tylko Overpass albo kafelki mapy.
  */
-enum class PoiCategory(val label: String, val icon: String, val filters: List<String>, val radiusM: Int, val photonTags: List<String> = emptyList()) {
-    FUEL("Stacje", "⛽", listOf("nw[\"amenity\"=\"fuel\"]"), 6000, listOf("amenity:fuel")),
-    FOOD("Restauracje", "🍽", listOf("nw[\"amenity\"~\"^(restaurant|fast_food)$\"]"), 5000, listOf("amenity:restaurant", "amenity:fast_food")),
-    CAFE("Kawiarnie", "☕", listOf("nw[\"amenity\"=\"cafe\"]"), 5000, listOf("amenity:cafe")),
+enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val filters: List<String>, val radiusM: Int, val photonTags: List<String> = emptyList()) {
+    FUEL("Stacje", AppIcon.Fuel, listOf("nw[\"amenity\"=\"fuel\"]"), 6000, listOf("amenity:fuel")),
+    FOOD("Restauracje", AppIcon.Food, listOf("nw[\"amenity\"~\"^(restaurant|fast_food)$\"]"), 5000, listOf("amenity:restaurant", "amenity:fast_food")),
+    CAFE("Kawiarnie", AppIcon.Cafe, listOf("nw[\"amenity\"=\"cafe\"]"), 5000, listOf("amenity:cafe")),
     // Parkingi tylko dla motocykli albo zwykłe parkingi z oznaczonymi miejscami dla motocykli
-    MOTO_PARKING("Parkingi moto", "🅿", listOf(
+    MOTO_PARKING("Parkingi moto", AppIcon.Parking, listOf(
         "nw[\"amenity\"=\"motorcycle_parking\"]",
         "nw[\"amenity\"=\"parking\"][\"motorcycle\"~\"^(yes|designated)$\"]",
         "nw[\"capacity:motorcycle\"]"
     ), 15000, listOf("amenity:motorcycle_parking")),
     // Sklepy i serwisy motocyklowe (także warsztaty ogólne, które obsługują motocykle)
-    GARAGE("Warsztaty", "🔧", listOf(
+    GARAGE("Warsztaty", AppIcon.Wrench, listOf(
         "nw[\"shop\"~\"^(motorcycle|motorcycle_repair)$\"]",
         "nw[\"craft\"=\"motorcycle_repair\"]",
         "nw[\"service:vehicle:motorcycle\"=\"yes\"]",
@@ -220,6 +220,35 @@ object PoiSearch {
             }
         }
         return dedupe(found, center).take(25)
+    }
+
+    /**
+     * Stacje paliw widoczne teraz na mapie, z kafelków, które telefon już ma (bez internetu).
+     * Służy do pokazywania stacji cały czas, także bez zaplanowanej trasy. Wywoływać na wątku głównym.
+     */
+    fun fuelInView(style: Style, bounds: org.maplibre.android.geometry.LatLngBounds, limit: Int = 60): List<FuelStation> {
+        val seen = HashSet<String>()
+        val out = mutableListOf<FuelStation>()
+        for (src in style.sources) {
+            if (src !is VectorSource) continue
+            val features = try { src.querySourceFeatures(arrayOf("poi"), null) } catch (e: Exception) { emptyList() }
+            for (f in features) {
+                val cls = if (f.hasProperty("class")) f.getStringProperty("class") ?: "" else ""
+                val sub = if (f.hasProperty("subclass")) f.getStringProperty("subclass") ?: "" else ""
+                if (!PoiCategory.FUEL.matchesTile(cls, sub)) continue
+                val g = f.geometry() as? Point ?: continue
+                if (!bounds.contains(org.maplibre.android.geometry.LatLng(g.latitude(), g.longitude()))) continue
+                val name = listOf("name", "name:latin", "name_en").firstNotNullOfOrNull { k ->
+                    if (f.hasProperty(k)) f.getStringProperty(k)?.takeIf { it.isNotBlank() } else null
+                } ?: "Stacja paliw"
+                // Ta sama stacja bywa w kilku kafelkach naraz
+                val key = "${(g.latitude() * 20000).toLong()}:${(g.longitude() * 20000).toLong()}"
+                if (!seen.add(key)) continue
+                out.add(FuelStation(name, GeoPoint(g.latitude(), g.longitude()), 0.0))
+                if (out.size >= limit) return out
+            }
+        }
+        return out
     }
 
     /**

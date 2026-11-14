@@ -85,14 +85,14 @@ object MapHelpers {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
-    /** Krótki opis utrudnień na trasie, np. "🚗 2 utrudnienia · +6 min korków · ⛔ zamknięta droga". */
+    /** Krótki opis utrudnień na trasie, np. "2 utrudnienia · +6 min korków · zamknięta droga" (ikonę samochodu dodaje ekran). */
     fun trafficNote(list: List<TrafficIncident>): String? {
         if (list.isEmpty()) return null
         val delayMin = list.sumOf { it.delaySec } / 60
-        val parts = mutableListOf("🚗 ${list.size} " + if (list.size == 1) "utrudnienie" else "utrudnienia")
+        val parts = mutableListOf("${list.size} " + if (list.size == 1) "utrudnienie" else "utrudnienia")
         if (delayMin >= 1) parts.add("+$delayMin min korków")
-        if (list.any { it.closure }) parts.add("⛔ zamknięta droga na trasie")
-        if (list.any { it.category == 1 }) parts.add("💥 wypadek")
+        if (list.any { it.closure }) parts.add("zamknięta droga na trasie")
+        if (list.any { it.category == 1 }) parts.add("wypadek")
         return parts.joinToString(" · ")
     }
 

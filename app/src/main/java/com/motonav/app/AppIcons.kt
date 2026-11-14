@@ -133,6 +133,85 @@ object AppIcon {
         outline(listOf(11f to 6f, 5f to 12f, 11f to 18f))
     } }
 
+    /** Trójkąt ostrzegawczy z wykrzyknikiem. */
+    val Warning: ImageVector by lazy { icon("Warning") {
+        outline(listOf(12f to 3.5f, 21.5f to 20f, 2.5f to 20f), closed = true)
+        outline(listOf(12f to 10f, 12f to 14f))
+        fill(circle(12f, 17.1f, 1.1f))
+    } }
+
+    /** Fotoradar / odcinkowy pomiar prędkości. */
+    val Camera: ImageVector by lazy { icon("Camera") {
+        outline(listOf(3f to 8f, 8f to 8f, 9.5f to 5.5f, 14.5f to 5.5f, 16f to 8f, 21f to 8f, 21f to 19f, 3f to 19f), closed = true)
+        outline(circle(12f, 13.5f, 3.2f), closed = true)
+    } }
+
+    /** Samochód (korki, utrudnienia). */
+    val Car: ImageVector by lazy { icon("Car") {
+        outline(listOf(3f to 17f, 3f to 12f, 5.5f to 7f, 18.5f to 7f, 21f to 12f, 21f to 17f), closed = true)
+        outline(listOf(3f to 12f, 21f to 12f))
+        fill(circle(7.5f, 17f, 1.8f))
+        fill(circle(16.5f, 17f, 1.8f))
+    } }
+
+    val Folder: ImageVector by lazy { icon("Folder") {
+        outline(listOf(3f to 6f, 9f to 6f, 11f to 8.5f, 21f to 8.5f, 21f to 19f, 3f to 19f), closed = true)
+    } }
+
+    /** Strzałka nawigacji (jedź do celu). */
+    val Navigate: ImageVector by lazy { icon("Navigate") {
+        fill(listOf(12f to 3f, 19f to 20f, 12f to 16f, 5f to 20f))
+    } }
+
+    /** Restauracje: widelec i nóż. */
+    val Food: ImageVector by lazy { icon("Food") {
+        outline(listOf(4f to 3f, 4f to 9f, 8f to 9f, 8f to 3f))
+        outline(listOf(6f to 9f, 6f to 21f))
+        outline(listOf(16f to 21f, 16f to 3f, 19f to 6f, 19f to 14f, 16f to 14f))
+    } }
+
+    /** Kawiarnie: filiżanka z parą. */
+    val Cafe: ImageVector by lazy { icon("Cafe") {
+        outline(listOf(4f to 9f, 4f to 15f, 7f to 19f, 14f to 19f, 17f to 15f, 17f to 9f), closed = true)
+        outline(arc(17f, 12f, 3f, -90f, 90f, 10))
+        outline(listOf(8f to 3f, 8f to 6f))
+        outline(listOf(12f to 3f, 12f to 6f))
+    } }
+
+    /** Parking (litera P w ramce). */
+    val Parking: ImageVector by lazy { icon("Parking") {
+        outline(listOf(4f to 4f, 20f to 4f, 20f to 20f, 4f to 20f), closed = true)
+        outline(listOf(9.5f to 17f, 9.5f to 7f, 13f to 7f, 15f to 8.5f, 15f to 11f, 13f to 12.5f, 9.5f to 12.5f))
+    } }
+
+    /** Warsztat: klucz. */
+    val Wrench: ImageVector by lazy { icon("Wrench") {
+        outline(listOf(4f to 20f, 12.8f to 11.2f))
+        outline(arc(16f, 8f, 4.5f, 170f, 460f, 24))
+    } }
+
+    val Sun: ImageVector by lazy { icon("Sun") {
+        outline(circle(12f, 12f, 4f), closed = true)
+        for (i in 0 until 8) {
+            val a = Math.PI / 4 * i
+            outline(listOf(
+                (12 + 7 * cos(a)).toFloat() to (12 + 7 * sin(a)).toFloat(),
+                (12 + 9.5 * cos(a)).toFloat() to (12 + 9.5 * sin(a)).toFloat()
+            ))
+        }
+    } }
+
+    val Cloud: ImageVector by lazy { icon("Cloud") {
+        outline(listOf(6f to 18f, 4.5f to 16f, 6f to 13.5f, 9f to 13f, 11f to 10f, 15f to 10f, 17.5f to 13f, 19.5f to 13.5f, 21f to 15.5f, 19.5f to 18f), closed = true)
+    } }
+
+    val Rain: ImageVector by lazy { icon("Rain") {
+        outline(listOf(6f to 14f, 4.5f to 12f, 6f to 9.5f, 9f to 9f, 11f to 6f, 15f to 6f, 17.5f to 9f, 19.5f to 9.5f, 21f to 11.5f, 19.5f to 14f), closed = true)
+        outline(listOf(8f to 17f, 7f to 20.5f))
+        outline(listOf(12f to 17f, 11f to 20.5f))
+        outline(listOf(16f to 17f, 15f to 20.5f))
+    } }
+
     // ----- budowanie -----
 
     private fun icon(name: String, block: Builder.() -> Unit): ImageVector =

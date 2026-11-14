@@ -146,9 +146,9 @@ fun ClassicNavigationOverlay(
                     else -> Color(0xFFF9AB00)
                 }
                 val icon = when (hazardKind) {
-                    "camera", "section" -> "📷"
-                    "traffic" -> "🚗"
-                    else -> "⚠"
+                    "camera", "section" -> AppIcon.Camera
+                    "traffic" -> AppIcon.Car
+                    else -> AppIcon.Warning
                 }
                 Surface(shape = RoundedCornerShape(50), color = c.sheet, shadowElevation = 6.dp) {
                     Row(
@@ -158,7 +158,7 @@ fun ClassicNavigationOverlay(
                         Box(
                             modifier = Modifier.size(if (land) 32.dp else 36.dp).clip(CircleShape).background(accent),
                             contentAlignment = Alignment.Center
-                        ) { Text(icon, fontSize = if (land) 16.sp else 18.sp) }
+                        ) { Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(if (land) 18.dp else 20.dp)) }
                         Spacer(Modifier.width(10.dp))
                         Text(
                             hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",

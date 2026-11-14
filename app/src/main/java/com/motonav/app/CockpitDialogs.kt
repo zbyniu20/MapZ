@@ -52,8 +52,8 @@ import androidx.compose.ui.window.DialogProperties
 // Grafit zamiast jasnych okien Material, limonkowe akcenty, duże pola dotyku pod rękawice.
 // =====================================================================
 
-private val CockpitInset = Color(0xFF2A2F37)   // wgłębienie: tor suwaka, wyłączony przełącznik
-private val CockpitRaised = Color(0xFF1D2127)  // wypukły element: odznaka, przycisk dodatkowy
+private val CockpitInset = Cockpit.Inset        // wgłębienie: tor suwaka, wyłączony przełącznik
+private val CockpitRaised = Cockpit.PanelHigh   // wypukły element: odznaka, przycisk dodatkowy
 
 /**
  * Okno dialogowe: grafitowy panel z głębią, limonkowym „kickerem” nad tytułem i przyciskami na dole.
@@ -242,13 +242,13 @@ fun CockpitTextField(value: String, onValueChange: (String) -> Unit, label: Stri
 
 /** Okrągła odznaka z ikoną-emoji (np. stacja paliw) na liście. */
 @Composable
-fun CockpitBadge(emoji: String, modifier: Modifier = Modifier) {
+fun CockpitBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(46.dp)
             .background(CockpitRaised, androidx.compose.foundation.shape.CircleShape)
-    ) { Text(emoji, fontSize = 22.sp) }
+    ) { androidx.compose.material3.Icon(icon, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(24.dp)) }
 }
 
 /** Wiersz listy w oknie lub panelu: min. 60 dp, zapada się przy dotyku (bez ramki, na tle panelu). */

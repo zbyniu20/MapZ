@@ -113,7 +113,7 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xF012151A))
+            .background(Cockpit.Panel.copy(alpha = 0.94f))
             .border(1.dp, tone.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
             .cockpitDepth(20.dp)
             .drawBehind {
@@ -152,7 +152,7 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
                     val cap = StrokeCap.Round
                     val join = StrokeJoin.Round
                     onDrawBehind {
-                        drawPath(path, Color(0xFF0B0D10), style = Stroke(9.dp.toPx(), cap = cap, join = join))
+                        drawPath(path, Cockpit.Sunken, style = Stroke(9.dp.toPx(), cap = cap, join = join))
                         drawPath(path, tone.copy(alpha = 0.28f), style = Stroke(8.dp.toPx(), cap = cap, join = join))
                         drawPath(path, tone, style = Stroke(4.dp.toPx(), cap = cap, join = join))
                         drawPath(path, Color.White.copy(alpha = 0.45f), style = Stroke(1.2.dp.toPx(), cap = cap, join = join))
@@ -187,7 +187,7 @@ private fun RecSpeedBadge(recKmh: Int, over: Boolean, tone: Color) {
             .size(width = 68.dp, height = 68.dp)
             .clip(RoundedCornerShape(16.dp))
             .drawBehind {
-                val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f)) else Color(0xFF1C1F24)
+                val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f)) else Cockpit.PanelHigh
                 drawRoundRect(bg, cornerRadius = CornerRadius(16.dp.toPx()))
             }
             .border(1.5.dp, if (over) Cockpit.Danger else tone.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),

@@ -26,58 +26,52 @@ object CockpitMarker {
         val c = Canvas(bmp)
         c.scale(sizePx / 128f, sizePx / 128f)
 
-        val tipX = 64f; val tipY = 6f
-        val wlX = 22f; val wrX = 106f; val wingY = 112f
-        val notchY = 86f
+        val cx = 64f; val cy = 64f
+        val rOuter = 52f   // biała obwódka
+        val rInner = 46f   // ciemna tarcza
 
-        val outline = Path().apply {
+        // Miękki cień pod tarczą
+        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xB0000000.toInt()
+            maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
+        }
+        c.drawCircle(cx, cy + 4f, rOuter, shadow)
+        // Biała obwódka
+        c.drawCircle(cx, cy, rOuter, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
+        // Ciemna tarcza z lekkim rozjaśnieniem u góry (głębia)
+        c.drawCircle(cx, cy, rInner, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(cx, cy - 14f, rInner * 1.25f,
+                0xFF2E343D.toInt(), 0xFF14171C.toInt(), Shader.TileMode.CLAMP)
+        })
+        // Cienki limonkowy pierścień przy krawędzi tarczy
+        c.drawCircle(cx, cy, rInner - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x55A8DD24
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        })
+
+        // Strzałka kierunku jazdy wewnątrz tarczy, z fasetami (lewa ciemniejsza, prawa jaśniejsza)
+        val tipX = 64f; val tipY = 22f
+        val wlX = 38f; val wrX = 90f; val wingY = 90f
+        val notchY = 74f
+        val arrow = Path().apply {
             moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); lineTo(wlX, wingY); close()
         }
-        // Cień pod strzałką
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x99000000.toInt()
-            maskFilter = BlurMaskFilter(6f, BlurMaskFilter.Blur.NORMAL)
-        }
-        c.save()
-        c.translate(0f, 5f)
-        c.drawPath(outline, shadow)
-        c.restore()
-        // Ciemny kontur i biała obwódka
-        val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0B0D10.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 15f
-            strokeJoin = Paint.Join.ROUND
-        }
-        c.drawPath(outline, dark)
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFFFFFFF.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = 9f
-            strokeJoin = Paint.Join.ROUND
-        }
-        c.drawPath(outline, rim)
-        // Fasety: lewa ciemniejsza, prawa jaśniejsza (efekt bryły)
         val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }
         val right = Path().apply { moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); close() }
-        val leftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            shader = LinearGradient(wlX, wingY, tipX, tipY, 0xFF6F9C10.toInt(), 0xFFA8DD24.toInt(), Shader.TileMode.CLAMP)
-        }
-        val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
+        c.drawPath(left, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(wlX, wingY, tipX, tipY, 0xFF7FAA14.toInt(), 0xFFA8DD24.toInt(), Shader.TileMode.CLAMP)
+        })
+        c.drawPath(right, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(wrX, wingY, tipX, tipY, 0xFFB9EA40.toInt(), 0xFFE2FA8A.toInt(), Shader.TileMode.CLAMP)
-        }
-        c.drawPath(left, leftPaint)
-        c.drawPath(right, rightPaint)
-        // Grań pośrodku
-        val ridge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x70FFFFFF
+        })
+        // Jasny kontur strzałki dla ostrości
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x66FFFFFF
             style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-            strokeCap = Paint.Cap.ROUND
-        }
-        c.drawLine(tipX, tipY + 6f, tipX, notchY - 2f, ridge)
+            strokeWidth = 1.6f
+            strokeJoin = Paint.Join.ROUND
+        })
         return bmp
     }
 
