@@ -187,7 +187,8 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
 
     /** Czy miejsce z kafelków mapy (warstwa „poi”: class / subclass) należy do tej kategorii. */
     fun matchesTile(cls: String, sub: String): Boolean = when (this) {
-        FUEL -> cls == "fuel" || sub == "fuel"
+        // Klasa „fuel” w kafelkach obejmuje też ładowarki EV (podklasa charging_station): dla motocykla je pomijamy
+        FUEL -> (cls == "fuel" || sub == "fuel") && sub != "charging_station"
         FOOD -> cls in setOf("restaurant", "fast_food") || sub in setOf("restaurant", "fast_food", "food_court")
         CAFE -> cls == "cafe" || sub == "cafe"
         MOTO_PARKING -> sub == "motorcycle_parking" || cls == "motorcycle_parking"

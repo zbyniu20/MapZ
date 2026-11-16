@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.sp
 object ClassicColors {
     val Light = GmPalette(
         sheet = Color.White, sheetText = Color(0xFF202124), sheetSub = Color(0xFF3C4043),
-        eta = Color(0xFF188038),
+        eta = Cockpit.GoodGreen,
         button = Color.White, buttonIcon = Color(0xFF3C4043), outline = Color(0xFFDADCE0),
         card = Color(0xFF0B615F), cardTab = Color(0xFF064B4A), cardSub = Color(0xFFCFE8E6),
         speedBg = Color.White, speedText = Color(0xFF202124)
@@ -128,7 +128,7 @@ fun ClassicNavigationOverlay(
 
             if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
                 Spacer(Modifier.height(8.dp))
-                Surface(shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 6.dp) {
+                Surface(shape = CockpitShape.Pill, color = Cockpit.AlertRed, shadowElevation = 6.dp) {
                     Text(
                         "Jedziesz zdecydowanie za szybko",
                         color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
@@ -140,7 +140,7 @@ fun ClassicNavigationOverlay(
             if (hazardText != null && !arrived && hazardKind != "curve") {
                 Spacer(Modifier.height(8.dp))
                 val accent = when (hazardKind) {
-                    "camera" -> Color(0xFFD93025)
+                    "camera" -> Cockpit.AlertRed
                     "section" -> Color(0xFF8E24AA)
                     "traffic" -> Color(0xFFE8710A)
                     else -> Color(0xFFF9AB00)
@@ -150,7 +150,7 @@ fun ClassicNavigationOverlay(
                     "traffic" -> AppIcon.Car
                     else -> AppIcon.Warning
                 }
-                Surface(shape = RoundedCornerShape(50), color = c.sheet, shadowElevation = 6.dp) {
+                Surface(shape = CockpitShape.Pill, color = c.sheet, shadowElevation = 6.dp) {
                     Row(
                         modifier = Modifier.padding(start = 8.dp, end = 18.dp, top = 7.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -205,7 +205,7 @@ fun ClassicNavigationOverlay(
             if (limit != null) {
                 Surface(
                     shape = CircleShape, color = Color.White,
-                    border = BorderStroke(if (land) 6.dp else 7.dp, Color(0xFFD93025)), shadowElevation = 4.dp,
+                    border = BorderStroke(if (land) 6.dp else 7.dp, Cockpit.AlertRed), shadowElevation = 4.dp,
                     modifier = Modifier.size(if (land) 66.dp else 78.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -226,11 +226,11 @@ fun ClassicNavigationOverlay(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text("$speedKmh", fontFamily = NumberFont, fontSize = if (land) 32.sp else 40.sp,
+                        Text("$speedKmh", style = TabularNums, fontFamily = NumberFont, fontSize = if (land) 32.sp else 40.sp,
                             fontWeight = FontWeight.Bold, lineHeight = if (land) 32.sp else 40.sp,
-                            color = if (tooFast) Color(0xFFD93025) else c.speedText)
+                            color = if (tooFast) Cockpit.AlertRed else c.speedText)
                         Text("km/h", fontSize = if (land) 12.sp else 13.sp, fontWeight = FontWeight.SemiBold,
-                            color = if (tooFast) Color(0xFFD93025) else c.speedText)
+                            color = if (tooFast) Cockpit.AlertRed else c.speedText)
                     }
                 }
             }
@@ -268,7 +268,7 @@ fun ClassicNavigationOverlay(
                 Spacer(Modifier.height(10.dp))
             }
             if (!following) {
-                Surface(onClick = onRecenter, shape = RoundedCornerShape(50), color = c.button, shadowElevation = 6.dp) {
+                Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button, shadowElevation = 6.dp) {
                     Row(
                         modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -283,7 +283,7 @@ fun ClassicNavigationOverlay(
             }
 
             Surface(
-                shape = if (land) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                shape = if (land) CockpitShape.Sheet else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = c.sheet,
                 shadowElevation = 16.dp,
                 modifier = Modifier.fillMaxWidth().onSizeChanged { if (!land) sheetPx = it.height }
@@ -330,7 +330,7 @@ fun ClassicNavigationOverlay(
                                 Text("Tryb testowy", color = c.sheetSub, fontSize = 14.sp)
                             }
                             if (errorText != null) {
-                                Text(errorText, color = Color(0xFFD93025), fontSize = 15.sp,
+                                Text(errorText, color = Cockpit.AlertRed, fontSize = 15.sp,
                                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -361,7 +361,7 @@ private fun ClassicManeuverCard(
     Column {
         Surface(
             shape = if (showThen) RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomEnd = 28.dp, bottomStart = 0.dp)
-            else RoundedCornerShape(28.dp),
+            else CockpitShape.Sheet,
             color = c.card,
             shadowElevation = 8.dp,
             modifier = Modifier.fillMaxWidth()

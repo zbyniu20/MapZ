@@ -3,8 +3,12 @@ package com.motonav.app
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.log2
+import kotlin.math.sin
 
 /** Jeden krok ruchu: gdzie jest pojazd, jak obrócony i jak ustawiona kamera. */
 data class FollowFrame(
@@ -19,14 +23,18 @@ data class FollowFrame(
     val padBottom: Double,
     val moveCamera: Boolean,
     val along: Double? = null,      // pozycja na trasie (metry od startu), gdy jedziesz po trasie
-    val routeGen: Int = 0           // numer trasy (zmienia się po przeliczeniu)
+    val routeGen: Int = 0,          // numer trasy (zmienia się po przeliczeniu)
+    val speedMps: Double? = null    // prędkość z GPS (m/s): dzięki niej ruch płynie dalej między odczytami
 )
 
 /**
- * Płynny, jednostajny ruch pojazdu i kamery.
- * GPS podaje pozycję co ok. sekundę. Zamiast skakać, każdy nowy odczyt jest osiągany
- * liniowo od bieżącego położenia w czasie równym odstępowi między odczytami.
- * Efekt: stałe tempo ruchu i płynny zoom, bez przystanków i przeskoków.
+ * Płynny, naturalny ruch pojazdu i kamery.
+ *
+ * GPS podaje pozycję co ok. sekundę. Zamiast dochodzić do każdego odczytu osobnym odcinkiem
+ * (co dawało zmiany tempa i przystanki), znacznik jedzie ciągle: jego prędkość zmienia się łagodnie
+ * (jak sprężyna z tłumieniem), a między odczytami dojeżdża dalej według prędkości z GPS.
+ * Na trasie ruch idzie dokładnie po drodze (także po łukach zakrętów), nigdy po prostej „na skróty”.
+ * Kierunek, zoom i przesunięcie kamery są wygładzone w czasie, a klatki liczone w rytm odświeżania ekranu.
  */
 class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
 
@@ -34,21 +42,44 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
     var routeProjector: ((Double) -> Pair<GeoPoint, Double>?)? = null
 
     private val handler = Handler(Looper.getMainLooper())
+    private var choreographer: Choreographer? = null
+
     private var target: FollowFrame? = null
-    private var from: FollowFrame? = null
-    private var current: FollowFrame? = null
-    private var t0 = 0L
-    private var intervalMs = 1000L
-    private var frameMs = 16L
-    private var lastTargetMs = 0L
+    private var fixMs = 0L            // kiedy ostatnio zmieniła się zmierzona pozycja
     private var wanted = false
     private var running = false
+    private var initialized = false
+    private var lastNs = 0L
 
-    private val tick = object : Runnable {
-        override fun run() {
+    // Pokazywany stan (to, co widać na ekranie)
+    private var lat = 0.0
+    private var lon = 0.0
+    private var bearing = 0.0
+    private var zoom = 0.0
+    private var tilt = 0.0
+    private var padL = 0.0
+    private var padT = 0.0
+    private var padR = 0.0
+    private var padB = 0.0
+
+    // Ruch po trasie: pozycja i prędkość wzdłuż trasy (metry, m/s)
+    private var inRoute = false
+    private var sAlong = 0.0
+    private var vAlong = 0.0
+    private var routeGen = 0
+    // Przesunięcie na czas przejścia z ruchu swobodnego na trasę (zanika, żeby nie było skoku)
+    private var offLat = 0.0
+    private var offLon = 0.0
+
+    // Ruch swobodny (poza trasą): prędkość w stopniach na sekundę
+    private var vLat = 0.0
+    private var vLon = 0.0
+
+    private val frameCb = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            step()
-            if (running) handler.postDelayed(this, frameMs)   // 60 kl./s w ruchu, 30 kl./s przy powolnych zmianach
+            val keep = step(frameTimeNanos)
+            if (keep && running) choreographer?.postFrameCallback(this) else running = false
         }
     }
 
@@ -57,97 +88,192 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
         kick()
     }
 
+    /** Wymusza jedną klatkę z bieżącą pozycją (np. gdy właśnie załadował się styl mapy). */
+    fun refresh() {
+        if (initialized) kick()
+    }
+
     fun stop() {
         wanted = false
         running = false
-        handler.removeCallbacks(tick)
+        handler.removeCallbacksAndMessages(null)
+        choreographer?.removeFrameCallback(frameCb)
     }
 
-    /** Nowy odczyt pozycji: od bieżącego położenia płynnie do niego w czasie ok. 1 s. */
+    /** Nowy odczyt pozycji. Może być wywołany kilka razy dla tego samego odczytu: nie psuje to ruchu. */
     fun setTarget(frame: FollowFrame) {
-        val now = SystemClock.uptimeMillis()
-        val c = current
+        val old = target
         target = frame
-        if (c == null || abs(frame.lat - c.lat) > 0.01 || abs(frame.lon - c.lon) > 0.01) {
+        if (!initialized || abs(frame.lat - lat) > 0.01 || abs(frame.lon - lon) > 0.01) {
             // Pierwszy odczyt albo duży skok (przerwa w GPS): ustawiamy od razu
-            current = frame
-            from = frame
-            running = false
-            onFrame(frame)
-            lastTargetMs = now
+            snapTo(frame)
             return
         }
-        from = c
-        t0 = now
-        intervalMs = (now - lastTargetMs).coerceIn(400L, 2000L)
-        // Pełne 60 klatek tylko wtedy, gdy obraz naprawdę się zmienia (jazda, obrót, zoom)
-        val moveM = Geo.distance(GeoPoint(c.lat, c.lon), GeoPoint(frame.lat, frame.lon))
-        val turn = abs(((frame.bearing - c.bearing + 540.0) % 360.0) - 180.0)
-        frameMs = if (moveM > 3.0 || turn > 2.0 || abs(frame.zoom - c.zoom) > 0.05 || abs(frame.tilt - c.tilt) > 1.0) 16L else 33L
-        lastTargetMs = now
+        if (old == null || !samePosition(old, frame)) fixMs = SystemClock.uptimeMillis()
+        kick()
+    }
+
+    private fun samePosition(a: FollowFrame, b: FollowFrame): Boolean {
+        val aa = a.along
+        val ba = b.along
+        return if (aa != null && ba != null && a.routeGen == b.routeGen) abs(aa - ba) < 0.02
+        else abs(a.lat - b.lat) < 2e-8 && abs(a.lon - b.lon) < 2e-8
+    }
+
+    private fun snapTo(f: FollowFrame) {
+        initialized = true
+        fixMs = SystemClock.uptimeMillis()
+        lat = f.lat; lon = f.lon; bearing = f.bearing
+        zoom = f.zoom; tilt = f.tilt
+        padL = f.padLeft; padT = f.padTop; padR = f.padRight; padB = f.padBottom
+        offLat = 0.0; offLon = 0.0; vLat = 0.0; vLon = 0.0
+        val al = f.along
+        inRoute = al != null && routeProjector != null
+        sAlong = al ?: 0.0
+        vAlong = (f.speedMps ?: 0.0).coerceAtLeast(0.0)
+        routeGen = f.routeGen
+        onFrame(f)
         kick()
     }
 
     private fun kick() {
-        if (wanted && !running && target != null && from != null) {
-            running = true
-            handler.post(tick)
-        }
-    }
-
-    private fun step() {
-        val t = target ?: return
-        val f0 = from ?: return
-        val f = ((SystemClock.uptimeMillis() - t0).toDouble() / intervalMs).coerceIn(0.0, 1.0)
-        val frame = lerp(f0, t, f)
-        current = frame
-        onFrame(frame)
-        if (f >= 1.0) running = false
-    }
-
-    private fun lerp(a: FollowFrame, b: FollowFrame, f: Double): FollowFrame {
-        val dBearing = ((b.bearing - a.bearing + 540.0) % 360.0) - 180.0
-        fun mix(x: Double, y: Double) = x + (y - x) * f
-        // Jazda po trasie: przesuwamy się wzdłuż drogi (także po łuku zakrętu), ze stałą prędkością
-        val aAl = a.along
-        val bAl = b.along
-        val proj = routeProjector
-        if (aAl != null && bAl != null && proj != null && a.routeGen == b.routeGen && abs(bAl - aAl) < 400.0) {
-            val al = mix(aAl, bAl)
-            val pb = proj(al)
-            if (pb != null) {
-                return FollowFrame(
-                    lat = pb.first.lat,
-                    lon = pb.first.lon,
-                    bearing = pb.second,
-                    zoom = mix(a.zoom, b.zoom),
-                    tilt = mix(a.tilt, b.tilt),
-                    padLeft = mix(a.padLeft, b.padLeft),
-                    padTop = mix(a.padTop, b.padTop),
-                    padRight = mix(a.padRight, b.padRight),
-                    padBottom = mix(a.padBottom, b.padBottom),
-                    moveCamera = b.moveCamera,
-                    along = al,
-                    routeGen = b.routeGen
-                )
+        if (!wanted || running || target == null) return
+        running = true
+        lastNs = 0L
+        handler.post {
+            if (running) {
+                val c = choreographer ?: Choreographer.getInstance().also { choreographer = it }
+                c.postFrameCallback(frameCb)
             }
         }
-        return FollowFrame(
-            lat = mix(a.lat, b.lat),
-            lon = mix(a.lon, b.lon),
-            bearing = (a.bearing + dBearing * f + 360.0) % 360.0,
-            zoom = mix(a.zoom, b.zoom),
-            tilt = mix(a.tilt, b.tilt),
-            padLeft = mix(a.padLeft, b.padLeft),
-            padTop = mix(a.padTop, b.padTop),
-            padRight = mix(a.padRight, b.padRight),
-            padBottom = mix(a.padBottom, b.padBottom),
-            moveCamera = b.moveCamera,
-            // Po dojściu do celu pamiętamy jego pozycję na trasie: kolejny odcinek znów jedzie po drodze,
-            // a nie po prostej między punktami (wcześniej ruch „po cięciwie” zostawał już do końca jazdy)
-            along = if (f >= 1.0) b.along else null,
-            routeGen = if (f >= 1.0) b.routeGen else 0
+    }
+
+    /** Jedna klatka. Zwraca false, gdy wszystko stoi w miejscu (wtedy przestajemy liczyć klatki). */
+    private fun step(ns: Long): Boolean {
+        val t = target ?: return false
+        // Przy ekranach 90/120 Hz liczymy ok. 60 klatek/s: mapa nie nadąża szybciej, a rytm zostaje równy
+        if (lastNs != 0L && ns - lastNs < MIN_FRAME_NS) return true
+        val dt = if (lastNs == 0L) 0.016 else ((ns - lastNs) / 1e9).coerceIn(0.001, 0.1)
+        lastNs = ns
+
+        val nowMs = SystemClock.uptimeMillis()
+        // Do ok. 2 s po odczycie jedziemy dalej z prędkością z GPS (np. gdy odczyt się spóźnia); potem hamujemy łagodnie
+        val te = ((nowMs - fixMs) / 1000.0).coerceIn(0.0, MAX_EXTRAP_S)
+        val live = te < MAX_EXTRAP_S
+        val speed = if (live) (t.speedMps ?: 0.0).coerceAtLeast(0.0) else 0.0
+        var settled = speed <= 0.05
+
+        // --- Kamera: zoom, pochylenie i marginesy dochodzą płynnie ---
+        val kCam = 1.0 - exp(-dt / CAMERA_TAU_S)
+        zoom += (t.zoom - zoom) * kCam
+        tilt += (t.tilt - tilt) * kCam
+        padL += (t.padLeft - padL) * kCam
+        padT += (t.padTop - padT) * kCam
+        padR += (t.padRight - padR) * kCam
+        padB += (t.padBottom - padB) * kCam
+        if (abs(t.zoom - zoom) > 0.002 || abs(t.tilt - tilt) > 0.05 ||
+            abs(t.padLeft - padL) > 0.3 || abs(t.padTop - padT) > 0.3 ||
+            abs(t.padRight - padR) > 0.3 || abs(t.padBottom - padB) > 0.3) settled = false
+
+        // --- Pozycja ---
+        val wasRoute = inRoute
+        val proj = routeProjector
+        val ta = t.along
+        var desiredBearing = t.bearing
+        var routed = false
+        if (ta != null && proj != null) {
+            if (!inRoute || routeGen != t.routeGen || abs(ta - sAlong) > 400.0) {
+                // Wejście na trasę albo nowa trasa: zaczynamy od zmierzonego miejsca,
+                // a różnicę względem tego, co było widać, rozmywamy w czasie (bez skoku)
+                val p0 = proj(ta)
+                if (p0 != null) {
+                    offLat = lat - p0.first.lat
+                    offLon = lon - p0.first.lon
+                    if (abs(offLat) > 0.0006 || abs(offLon) > 0.0009) { offLat = 0.0; offLon = 0.0 }
+                    sAlong = ta
+                    vAlong = speed
+                    routeGen = t.routeGen
+                    inRoute = true
+                } else {
+                    inRoute = false
+                }
+            }
+            if (inRoute) {
+                // Sprężyna z tłumieniem: pozycja dąży do przewidywanej, a prędkość do prędkości z GPS
+                val sPred = ta + speed * te
+                val e = sPred - sAlong
+                vAlong += (OMEGA * OMEGA * e + 2.0 * OMEGA * (speed - vAlong)) * dt
+                if (vAlong < 0.0) vAlong = 0.0            // nigdy nie cofamy znacznika po trasie
+                sAlong += vAlong * dt
+                val pb = proj(sAlong)
+                if (pb != null) {
+                    val k = exp(-dt / OFFSET_TAU_S)
+                    offLat *= k
+                    offLon *= k
+                    lat = pb.first.lat + offLat
+                    lon = pb.first.lon + offLon
+                    desiredBearing = pb.second
+                    routed = true
+                    if (abs(e) > 0.05 || abs(vAlong - speed) > 0.05 ||
+                        abs(offLat) > 2e-7 || abs(offLon) > 2e-7) settled = false
+                } else {
+                    inRoute = false
+                }
+            }
+        } else {
+            inRoute = false
+        }
+
+        if (!routed) {
+            // Poza trasą: ta sama sprężyna, ale po szerokości i długości geograficznej
+            val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.2)
+            if (wasRoute) {
+                // Zejście z trasy: zachowujemy kierunek i tempo ruchu, żeby nie było przystanku
+                val r = Math.toRadians(bearing)
+                vLat = vAlong * cos(r) / M_PER_DEG
+                vLon = vAlong * sin(r) / (M_PER_DEG * cosLat)
+                offLat = 0.0
+                offLon = 0.0
+            }
+            val br = Math.toRadians(t.bearing)
+            val tvLat = speed * cos(br) / M_PER_DEG
+            val tvLon = speed * sin(br) / (M_PER_DEG * cosLat)
+            val eLat = t.lat + tvLat * te - lat
+            val eLon = t.lon + tvLon * te - lon
+            vLat += (OMEGA * OMEGA * eLat + 2.0 * OMEGA * (tvLat - vLat)) * dt
+            vLon += (OMEGA * OMEGA * eLon + 2.0 * OMEGA * (tvLon - vLon)) * dt
+            lat += vLat * dt
+            lon += vLon * dt
+            if (abs(eLat) > 2e-7 || abs(eLon) > 2e-7 ||
+                abs(vLat - tvLat) > 5e-7 || abs(vLon - tvLon) > 5e-7) settled = false
+        }
+
+        // --- Kierunek: łagodny obrót po najkrótszej drodze (na zakręcie kamera nie „strzela”) ---
+        val db = ((desiredBearing - bearing) % 360.0 + 540.0) % 360.0 - 180.0
+        bearing = ((bearing + db * (1.0 - exp(-dt / BEARING_TAU_S))) % 360.0 + 360.0) % 360.0
+        if (abs(db) > 0.05) settled = false
+
+        onFrame(
+            FollowFrame(
+                lat = lat, lon = lon, bearing = bearing, zoom = zoom, tilt = tilt,
+                padLeft = padL, padTop = padT, padRight = padR, padBottom = padB,
+                moveCamera = t.moveCamera,
+                along = if (inRoute) sAlong else null,
+                routeGen = if (inRoute) routeGen else 0,
+                speedMps = t.speedMps
+            )
         )
+        return !settled
+    }
+
+    private companion object {
+        const val OMEGA = 3.5                    // sztywność sprężyny: mniej = łagodniej, więcej = szybciej dogania GPS
+        const val MAX_EXTRAP_S = 2.0             // jak długo jedziemy dalej bez nowego odczytu
+        const val CAMERA_TAU_S = 0.35            // czas dochodzenia zoomu, pochylenia i marginesów
+        const val BEARING_TAU_S = 0.18           // czas dochodzenia kierunku
+        const val OFFSET_TAU_S = 0.7             // zanikanie przesunięcia przy wejściu na trasę
+        const val MIN_FRAME_NS = 14_500_000L     // ok. 60 klatek/s
+        const val M_PER_DEG = 111_320.0          // metrów na stopień szerokości
     }
 }
 
@@ -168,6 +294,11 @@ fun roadZoomBonus(limitKmh: Int?, speedKmh: Int?): Double {
 /** Pomija klatki, w których nic się widocznie nie zmienia (mniej pracy dla mapy, ta sama płynność). */
 class FrameGate {
     private var last: FollowFrame? = null
+
+    /** Zapomina ostatnią klatkę: następna zostanie uznana za zmienioną. */
+    fun reset() {
+        last = null
+    }
 
     fun changed(f: FollowFrame): Boolean {
         val l = last

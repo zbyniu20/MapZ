@@ -96,7 +96,7 @@ fun MapDrawerContent(
                 Column {
                     Text(
                         "MapZ", fontFamily = NumberFont, fontSize = 38.sp, fontWeight = FontWeight.Bold,
-                        color = Color.White, lineHeight = 40.sp,
+                        color = if (CockpitMode.light) Cockpit.Text else Color.White, lineHeight = 40.sp,
                         style = TextStyle(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.40f), blurRadius = 24f))
                     )
                     Text("Kręte trasy motocyklowe", fontSize = 13.sp, color = Cockpit.TextDim)

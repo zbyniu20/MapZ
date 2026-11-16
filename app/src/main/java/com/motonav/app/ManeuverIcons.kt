@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.RectF
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.compose.ui.graphics.toArgb
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -118,24 +119,78 @@ object ManeuverIcons {
     }
 
     /** Znacznik "moja pozycja" jako strzałka kierunku (jak w Mapach Google). */
-    /** Grot strzałki manewru na drodze: biały trójkąt z ciemną obwódką, skierowany w górę. */
-    fun arrowHead(sizePx: Int): Bitmap = cache.getOrPut("head-$sizePx") {
+    /**
+     * Grot strzałki manewru na drodze: zaokrąglony grot w kolorze akcentu (limonka) z ciemnozieloną krawędzią
+     * i delikatnym białym wcięciem w środku, skierowany w górę. Pasuje do wstęgi manewru (MapLayers).
+     */
+    fun arrowHead(sizePx: Int): Bitmap = cache.getOrPut("head2-$sizePx") {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = sizePx.toFloat()
         val path = Path().apply {
-            moveTo(0.5f * s, 0.08f * s)
-            lineTo(0.92f * s, 0.80f * s)
-            lineTo(0.08f * s, 0.80f * s)
+            moveTo(0.5f * s, 0.10f * s)
+            lineTo(0.90f * s, 0.84f * s)
+            lineTo(0.5f * s, 0.64f * s)   // wcięcie z tyłu: grot wygląda jak lotka, nie jak płaski trójkąt
+            lineTo(0.10f * s, 0.84f * s)
             close()
         }
         c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.rgb(20, 32, 90)
-            style = Paint.Style.STROKE; strokeWidth = s * 0.10f; strokeJoin = Paint.Join.ROUND
+            color = android.graphics.Color.rgb(16, 52, 24)
+            style = Paint.Style.STROKE; strokeWidth = s * 0.13f
+            strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
         })
         c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.rgb(168, 221, 36)
+            style = Paint.Style.FILL_AND_STROKE; strokeWidth = s * 0.03f; strokeJoin = Paint.Join.ROUND
+        })
+        bmp
+    }
+
+    /**
+     * Kompas na mapie w stylu przycisków bocznych: biały dysk w jasnym wyglądzie, grafitowy w ciemnym,
+     * z cienką obwódką, miękkim cieniem i igłą (północ czerwona). MapLibre obraca ten obraz sam.
+     */
+    fun compassDrawable(resources: android.content.res.Resources, sizePx: Int, light: Boolean): android.graphics.drawable.Drawable {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val cx = s / 2f
+        val r = s * 0.42f
+        c.drawCircle(cx, cx + s * 0.015f, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (light) android.graphics.Color.WHITE else android.graphics.Color.rgb(30, 34, 40)
+            setShadowLayer(s * 0.06f, 0f, s * 0.02f, android.graphics.Color.argb(60, 0, 0, 0))
+        })
+        c.drawCircle(cx, cx, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (light) android.graphics.Color.rgb(208, 213, 219) else android.graphics.Color.rgb(60, 66, 74)
+            style = Paint.Style.STROKE; strokeWidth = s * 0.02f
+        })
+        val north = Path().apply {
+            moveTo(cx, cx - r * 0.72f); lineTo(cx + r * 0.26f, cx); lineTo(cx - r * 0.26f, cx); close()
+        }
+        val south = Path().apply {
+            moveTo(cx, cx + r * 0.72f); lineTo(cx + r * 0.26f, cx); lineTo(cx - r * 0.26f, cx); close()
+        }
+        c.drawPath(south, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (light) android.graphics.Color.rgb(160, 167, 176) else android.graphics.Color.rgb(140, 148, 158)
+        })
+        c.drawPath(north, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.rgb(217, 48, 37) })
+        return android.graphics.drawable.BitmapDrawable(resources, bmp)
+    }
+
+    /** Biały szewron „>” (skierowany w prawo = w kierunku linii) powtarzany wzdłuż wstęgi manewru. */
+    fun arrowChevron(sizePx: Int): Bitmap = cache.getOrPut("chevron-$sizePx") {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val s = sizePx.toFloat()
+        val path = Path().apply {
+            moveTo(0.34f * s, 0.20f * s)
+            lineTo(0.68f * s, 0.50f * s)
+            lineTo(0.34f * s, 0.80f * s)
+        }
+        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            style = Paint.Style.FILL
+            style = Paint.Style.STROKE; strokeWidth = s * 0.20f
+            strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
         })
         bmp
     }
@@ -178,8 +233,21 @@ object ManeuverIcons {
         val padV = 9f * density
         val tail = 13f * density
         val r = 13f * density
+        // Dymek nie może wejść pod przyciski z prawej: długą nazwę najpierw zmniejszamy (do 16 dp), potem skracamy wielokropkiem
+        val dm = android.content.res.Resources.getSystem().displayMetrics
+        val avail = 0.33f * minOf(dm.widthPixels, dm.heightPixels) - 2 * padH
+        val fullW = textPaint.measureText(text)
+        var shown = text
+        if (fullW > avail) {
+            textPaint.textSize = maxOf(textPaint.textSize * avail / fullW, 16f * density)
+            if (textPaint.measureText(text) > avail) {
+                shown = android.text.TextUtils.ellipsize(
+                    text, android.text.TextPaint(textPaint), avail, android.text.TextUtils.TruncateAt.END
+                ).toString()
+            }
+        }
         val fm = textPaint.fontMetrics
-        val w = (textPaint.measureText(text) + 2 * padH).toInt() + 4
+        val w = (textPaint.measureText(shown) + 2 * padH).toInt() + 4
         val h = ((fm.descent - fm.ascent) + 2 * padV + tail).toInt() + 4
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -198,7 +266,92 @@ object ManeuverIcons {
         c.drawRoundRect(rect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 2.5f * density
         })
-        c.drawText(text, 2f + padH, 2f + padV - fm.ascent, textPaint)
+        c.drawText(shown, 2f + padH, 2f + padV - fm.ascent, textPaint)
+        return bmp
+    }
+
+    /**
+     * Latarnia przy skrzyżowaniu: szklana plakietka z ikoną skrętu (limonkowe koło), odległością i nazwą ulicy.
+     * Ogonek na środku dołu wskazuje miejsce skrętu (kotwica "bottom").
+     */
+    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float): Bitmap {
+        val d = density * 1.22f   // latarnia ma być wyraźnie większa od zwykłego dymka
+        val lime = android.graphics.Color.rgb(150, 204, 30)
+        val ink = if (night) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 28)
+        val sub = if (night) android.graphics.Color.rgb(190, 198, 206) else android.graphics.Color.rgb(84, 92, 100)
+        val bgCol = if (night) android.graphics.Color.argb(235, 28, 32, 38) else android.graphics.Color.argb(240, 255, 255, 255)
+        val lineCol = if (night) android.graphics.Color.argb(90, 255, 255, 255) else android.graphics.Color.argb(60, 16, 24, 40)
+
+        val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink; textSize = 23f * d
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+        }
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = sub; textSize = 15f * d
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        }
+        val dm = android.content.res.Resources.getSystem().displayMetrics
+        val padH = 10f * d
+        val padV = 8f * d
+        val disc = 40f * d
+        val gap = 10f * d
+        val tail = 12f * d
+        // Całość wyśrodkowana nad skrzyżowaniem, więc max 52% szerokości ekranu nie wchodzi pod przyciski z prawej
+        val maxText = 0.52f * minOf(dm.widthPixels, dm.heightPixels) - disc - gap - 2 * padH
+        val shownStreet = street?.let {
+            android.text.TextUtils.ellipsize(it, android.text.TextPaint(subPaint), maxText, android.text.TextUtils.TruncateAt.END).toString()
+        }
+        val textW = maxOf(distPaint.measureText(distText), shownStreet?.let { subPaint.measureText(it) } ?: 0f)
+        val fmD = distPaint.fontMetrics
+        val fmS = subPaint.fontMetrics
+        val textH = (fmD.descent - fmD.ascent) + (if (shownStreet != null) (fmS.descent - fmS.ascent) else 0f)
+        val bodyH = maxOf(disc, textH) + 2 * padV
+        val w = (2 * padH + disc + gap + textW).toInt() + 6
+        val h = (bodyH + tail).toInt() + 6
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val rect = RectF(3f, 3f, w - 3f, 3f + bodyH)
+        val rad = bodyH / 2f
+        // Miękki cień pod plakietką
+        c.drawRoundRect(RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad, rad,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(if (night) 110 else 45, 0, 0, 0); maskFilter = android.graphics.BlurMaskFilter(4f * d, android.graphics.BlurMaskFilter.Blur.NORMAL) })
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgCol }
+        val tailPath = Path().apply {
+            moveTo(rect.centerX() - 11f * d, rect.bottom - 2f)
+            lineTo(rect.centerX(), h - 3f)
+            lineTo(rect.centerX() + 11f * d, rect.bottom - 2f)
+            close()
+        }
+        c.drawRoundRect(rect, rad, rad, bg)
+        c.drawPath(tailPath, bg)
+        c.drawRoundRect(rect, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = lineCol; style = Paint.Style.STROKE; strokeWidth = 1.2f * d
+        })
+        // Pierścień z ikoną skrętu: wygląd jak na górnej karcie (tor + zielony pierścień, zielona strzałka).
+        // Latarnia opisuje manewr „potem”, więc pierścień jest pełny (bez postępu dojazdu).
+        val cx = rect.left + padH + disc / 2f
+        val cy = rect.centerY()
+        val accent = Cockpit.Accent.toArgb()
+        val ringW = disc * 0.095f
+        val ringRect = RectF(cx - disc / 2f + ringW / 2f, cy - disc / 2f + ringW / 2f, cx + disc / 2f - ringW / 2f, cy + disc / 2f - ringW / 2f)
+        c.drawArc(ringRect, 0f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Cockpit.Inset.toArgb(); style = Paint.Style.STROKE; strokeWidth = ringW
+        })
+        c.drawArc(ringRect, -90f, 360f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent; style = Paint.Style.STROKE; strokeWidth = ringW; strokeCap = Paint.Cap.ROUND
+        })
+        val iconSz = (disc * 0.69f).toInt()
+        // Te same ikony co na górnej karcie (Cockpit, z rodzajem manewru: zjazd itd.), żeby nie było rozbieżności
+        val icon = CockpitManeuverIcons.bitmap(sign, iconSz, accent, kind)
+        c.drawBitmap(icon, cx - iconSz / 2f, cy - iconSz / 2f, null)
+        // Teksty: odległość nad nazwą ulicy, wyśrodkowane w pionie
+        val tx = rect.left + padH + disc + gap
+        var ty = cy - textH / 2f - fmD.ascent
+        c.drawText(distText, tx, ty, distPaint)
+        if (shownStreet != null) {
+            ty += fmD.descent - fmS.ascent
+            c.drawText(shownStreet, tx, ty, subPaint)
+        }
         return bmp
     }
 

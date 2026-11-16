@@ -5,6 +5,19 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,6 +43,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,17 +97,21 @@ data class GmPalette(
 object GmColors {
     // Panele zawsze grafitowe (jak wyświetlacz motocykla); w dzień trochę jaśniejsze (PanelHigh), w nocy Panel,
     // z cieniem na jasnej mapie. Kolory ze wspólnej skali powierzchni Cockpit.
-    val Light = GmPalette(
+    // Odczyt „na żywo” (get()), żeby zmiana wyglądu paneli w Ustawieniach działała od razu.
+    // Ikony przycisków: jasne na grafitowych panelach, ciemne na jasnych.
+    private val buttonIcon: Color get() = if (CockpitMode.light) Cockpit.Text else Color(0xFFE6E8EB)
+
+    val Light: GmPalette get() = GmPalette(
         sheet = Cockpit.PanelHigh, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
-        eta = Cockpit.AccentSoft,
-        button = Cockpit.PanelHigh, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        eta = if (CockpitMode.light) Cockpit.Accent else Cockpit.AccentSoft,
+        button = Cockpit.PanelHigh, buttonIcon = buttonIcon, outline = Cockpit.Line,
         card = Cockpit.PanelHigh, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.PanelHigh, speedText = Cockpit.Text
     )
-    val Dark = GmPalette(
+    val Dark: GmPalette get() = GmPalette(
         sheet = Cockpit.Panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
-        eta = Cockpit.AccentSoft,
-        button = Cockpit.Panel, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        eta = if (CockpitMode.light) Cockpit.Accent else Cockpit.AccentSoft,
+        button = Cockpit.Panel, buttonIcon = buttonIcon, outline = Cockpit.Line,
         card = Cockpit.Panel, cardTab = Cockpit.Sunken, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.Panel, speedText = Cockpit.Text
     )
@@ -130,7 +149,7 @@ fun parseInstruction(text: String): InstructionParts {
  * Rodzaj ikony manewru: 1 = zjazd z autostrady, 0 = zwykły manewr (po początku tekstu polecenia).
  * Wjazd na autostradę ma zwykłą strzałkę skrętu (pokazuje, w którą stronę skręcasz na rampę), a nie ikonę włączania się do ruchu.
  */
-private fun rampKind(text: String?): Int {
+fun rampKind(text: String?): Int {
     val lead = text?.let { parseInstruction(it).lead } ?: return 0
     return if (lead.startsWith("Zjedź zjazdem")) 1 else 0
 }
@@ -208,8 +227,8 @@ fun GmNavigationOverlay(
     val edgeDangerBase = animateFloatAsState(if (speeding) 1f else 0f, tween(300), label = "edgeDanger")
     val edgePulse: State<Float>? = if (speeding) {
         rememberInfiniteTransition(label = "edgePulse").animateFloat(
-            initialValue = 0.45f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "edgePulseValue"
+            initialValue = 0.4f, targetValue = 0.75f,   // spokojny puls (wcześniej 0,45–1 co 0,45 s: za agresywny)
+            animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "edgePulseValue"
         )
     } else null
     // Postęp trasy (przejechany dystans do całości) na górnej krawędzi dolnego panelu
@@ -244,28 +263,25 @@ fun GmNavigationOverlay(
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
-            if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
-                val warn = rememberInfiniteTransition(label = "overspeed").animateFloat(
-                    initialValue = 0.15f, targetValue = 0.6f,
-                    animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "overspeedGlow"
-                )
+            // Ostrzeżenie o prędkości: mała pigułka, dopiero po 3 s ciągłego przekroczenia, z płynnym wejściem i zanikiem.
+            // Główny sygnał niesie i tak tachometr (liczba, łuk) oraz delikatny puls krawędzi ekranu.
+            val overSpeed = !arrived && limit != null && speedKmh != null && speedKmh > limit + 20
+            var speedWarnShown by remember { mutableStateOf(false) }
+            LaunchedEffect(overSpeed) {
+                if (overSpeed) { delay(3000); speedWarnShown = true } else speedWarnShown = false
+            }
+            AnimatedVisibility(
+                visible = speedWarnShown,
+                enter = fadeIn(tween(250)),
+                exit = fadeOut(tween(500))
+            ) {
                 Surface(
-                    shape = RoundedCornerShape(50), color = Cockpit.Danger, shadowElevation = 6.dp,
-                    // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu)
-                    modifier = Modifier.drawBehind {
-                        val g = 9.dp.toPx()
-                        drawRoundRect(
-                            Cockpit.Danger.copy(alpha = warn.value),
-                            topLeft = Offset(-g, -g),
-                            size = Size(size.width + 2 * g, size.height + 2 * g),
-                            cornerRadius = CornerRadius(size.height / 2f + g)
-                        )
-                    }
+                    shape = CockpitShape.Pill, color = Cockpit.AlertRed, shadowElevation = 3.dp
                 ) {
                     Text(
-                        "Jedziesz zdecydowanie za szybko",
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
+                        "Za szybko",
+                        color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = if (land) 14.sp else 15.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = if (land) 4.dp else 5.dp)
                     )
                 }
             }
@@ -284,7 +300,7 @@ fun GmNavigationOverlay(
                         animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "hazardPulse"
                     )
                 } else null
-                Surface(shape = RoundedCornerShape(50), color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
+                Surface(shape = CockpitShape.Pill, color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
                     shadowElevation = 6.dp) {
                     Row(
                         modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
@@ -360,7 +376,7 @@ fun GmNavigationOverlay(
             }
             if (!following) {
                 val recenterSource = remember { MutableInteractionSource() }
-                Surface(onClick = onRecenter, shape = RoundedCornerShape(50), color = c.button,
+                Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button,
                     border = BorderStroke(1.dp, c.outline), shadowElevation = 6.dp,
                     interactionSource = recenterSource, modifier = Modifier.pressScale(recenterSource, 0.94f)) {
                     Row(
@@ -374,90 +390,124 @@ fun GmNavigationOverlay(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = c.sheet,
-                border = BorderStroke(1.dp, c.outline),
-                shadowElevation = 16.dp,
-                // Wysokość licznika: kamera ustawia znacznik pojazdu zawsze nad nim
-                modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }
-            ) {
-                if (land) {
-                    LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, onStop, onOverview,
-                        panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel) { tripAnim.value }
-                } else Column(
-                    modifier = Modifier.cockpitDepth(28.dp).cockpitTripLine { tripAnim.value }
-                        .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Wysokość licznika (razem z wystającą tarczą): kamera ustawia znacznik pojazdu zawsze nad nim
+            Box(modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }) {
+                Surface(
+                    shape = CockpitShape.Sheet,
+                    color = c.sheet,
+                    border = BorderStroke(1.dp, c.outline),
+                    // Pionowo: u góry zostawiamy miejsce na tarczę, która wystaje ponad panel
+                    modifier = Modifier.padding(top = if (land) 0.dp else DialOverhang)
+                        .cockpitShadow(14.dp, CockpitShape.Sheet).fillMaxWidth()
                 ) {
-                    if (delayNote != null) {
-                        Text(delayNote, color = Cockpit.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                    if (errorText != null && approach == null) {
-                        Text(errorText, color = Cockpit.Danger, fontSize = 14.sp, textAlign = TextAlign.Center,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-                    }
-                    // Jeden niski rząd: Zakończ · przyjazd · prędkość · do celu
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        val stopSource = remember { MutableInteractionSource() }
-                        Surface(onClick = onStop, shape = CircleShape, color = Color.Transparent,
-                            border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
-                            interactionSource = stopSource,
-                            modifier = Modifier.size(52.dp).pressScale(stopSource)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Color(0xFFFF8A7F),
-                                    modifier = Modifier.size(24.dp))
+                    if (land) {
+                        LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, onStop, onOverview,
+                            panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel) { tripAnim.value }
+                    } else Column(
+                        modifier = Modifier.cockpitDepth(28.dp).cockpitTripLine { tripAnim.value }
+                            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Trzy strefy: przyjazd · miejsce na tarczę (rysowana wyżej) · do celu
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = DialSize - DialOverhang + 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Przyjazd
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Przyjazd", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
+                                if (progress != null && !arrived) {
+                                    NavFitText(arrivalClock(panelTimeMs), c.sheetText, 32.sp, 22.sp,
+                                        fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, lineHeightFactor = 1.0f)
+                                    NavFitText(formatDuration(panelTimeMs), c.eta, 17.sp, 13.sp,
+                                        fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    Text("—", fontFamily = NumberFont, fontSize = 34.sp, color = c.sheetText)
+                                }
+                                if (simulate) {
+                                    Text("TEST", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = c.sheetSub)
+                                }
+                            }
+                            Spacer(Modifier.width(DialSize))
+                            // Do celu
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                Text(panelDistLabel.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
+                                if (progress != null && !arrived) {
+                                    val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
+                                    NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 32.sp, 20.sp,
+                                        fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
+                                        lineHeightFactor = 1.0f)
+                                } else {
+                                    Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 28.sp, color = c.sheetText)
+                                }
+                                if (altitudeM != null) {
+                                    Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
+                                }
                             }
                         }
-                        Spacer(Modifier.width(6.dp))
-                        // Przyjazd
-                        Column(modifier = Modifier.width(76.dp)) {
-                            Text("PRZYJAZD", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
-                            if (progress != null && !arrived) {
-                                NavFitText(arrivalClock(panelTimeMs), c.sheetText, 32.sp, 22.sp,
-                                    fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, lineHeightFactor = 1.0f)
-                                NavFitText(formatDuration(panelTimeMs), c.eta, 17.sp, 13.sp,
-                                    fontWeight = FontWeight.SemiBold)
-                            } else {
-                                Text("—", fontFamily = NumberFont, fontSize = 34.sp, color = c.sheetText)
-                            }
-                            if (simulate) {
-                                Text("TEST", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
-                            }
+                        // Komunikaty pod rzędem (u góry zasłaniałaby je tarcza)
+                        if (delayNote != null) {
+                            Text(delayNote, color = Cockpit.Accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis)
                         }
-                        // Prędkościomierz
-                        Box(modifier = Modifier.weight(1f).height(108.dp), contentAlignment = Alignment.Center) {
-                            CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
-                            val over = limit != null && speedKmh != null && speedKmh > limit + 3
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp)) {
-                                NavFitText(
-                                    speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 56.sp, 38.sp,
-                                    fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f
-                                )
-                                Text(
-                                    if (limit != null) "LIMIT $limit" else "KM/H",
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub
-                                )
-                            }
-                        }
-                        // Do celu
-                        Column(modifier = Modifier.widthIn(min = 76.dp), horizontalAlignment = Alignment.End) {
-                            Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
-                            if (progress != null && !arrived) {
-                                val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                                NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 32.sp, 20.sp,
-                                    fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
-                                    lineHeightFactor = 1.0f)
-                            } else {
-                                Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 28.sp, color = c.sheetText)
-                            }
-                            if (altitudeM != null) {
-                                Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
-                            }
+                        if (errorText != null && approach == null) {
+                            Text(errorText, color = Cockpit.Danger, fontSize = 14.sp, textAlign = TextAlign.Center,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
                         }
                     }
+                }
+                if (!land) {
+                    // Tarcza wystaje ponad panel
+                    SpeedDial(speedKmh, limit, c, Modifier.align(Alignment.TopCenter))
+                    // Zakończ nawigację: okrągły przycisk w pasie nad panelem (z tłem, bo leży nad mapą)
+                    val stopSource = remember { MutableInteractionSource() }
+                    Surface(onClick = onStop, shape = CircleShape, color = c.sheet,
+                        border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
+                        shadowElevation = 6.dp,
+                        interactionSource = stopSource,
+                        modifier = Modifier.align(Alignment.TopStart).padding(start = 4.dp).size(48.dp).pressScale(stopSource)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Cockpit.SoftRed,
+                                modifier = Modifier.size(24.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val DialSize = 140.dp
+private val DialOverhang = 44.dp
+
+/** Tarcza prędkości: okrągły zegar wystający ponad dolny panel. Prędkość pośrodku, pod nią znak ograniczenia. */
+@Composable
+private fun SpeedDial(speedKmh: Int?, limit: Int?, c: GmPalette, modifier: Modifier = Modifier) {
+    val over = limit != null && speedKmh != null && speedKmh > limit + 3
+    Surface(
+        shape = CircleShape,
+        color = c.sheet,
+        border = BorderStroke(1.dp, c.outline),
+        modifier = modifier.cockpitShadow(14.dp, CircleShape).size(DialSize)
+    ) {
+        // Tarcza ma stały rozmiar w dp, więc jej wnętrze nie skaluje się z czcionką systemową (inaczej liczba wchodziłaby na łuk)
+        val dens = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(dens.density, fontScale = 1f)) {
+            Box(contentAlignment = Alignment.Center) {
+                CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize(), strokeDp = 12f, centerFrac = 0.5f)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 6.dp)) {
+                    // Liczba dopasowuje się do wnętrza łuku (ok. 92 dp), nie do całej tarczy
+                    Box(modifier = Modifier.width(92.dp), contentAlignment = Alignment.Center) {
+                        NavFitText(
+                            speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 60.sp, 40.sp,
+                            fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    // Ograniczenie jako prawdziwy znak drogowy: rozpoznawalny bez czytania
+                    if (limit != null) SpeedLimitSign(limit, 34)
+                    else Text("km/h", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
                 }
             }
         }
@@ -494,17 +544,18 @@ private fun LandscapeCockpit(
             CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
             val over = limit != null && speedKmh != null && speedKmh > limit + 3
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp)) {
-                NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 46.sp, 34.sp,
+                NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 42.sp, 32.sp,
                     fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f)
-                Text(if (limit != null) "LIMIT $limit" else "KM/H", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp, color = c.sheetSub)
+                Spacer(Modifier.height(2.dp))
+                if (limit != null) SpeedLimitSign(limit, 26)
+                else Text("km/h", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
             }
         }
         Column(modifier = Modifier.weight(1f)) {
             Row {
                 // Przyjazd
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("PRZYJAZD", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text("Przyjazd", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
                     if (progress != null && !arrived) {
                         NavFitText(arrivalClock(panelTimeMs), c.sheetText, 32.sp, 22.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.SemiBold)
@@ -515,7 +566,7 @@ private fun LandscapeCockpit(
                 Spacer(Modifier.width(6.dp))
                 // Do celu
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text(panelDistLabel.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
                     if (progress != null && !arrived) {
                         val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
                         NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 32.sp, 20.sp,
@@ -530,28 +581,28 @@ private fun LandscapeCockpit(
                 }
                 Spacer(Modifier.weight(1f))
                 if (altitudeM != null) {
-                    Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
+                    Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.sheetSub)
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = onStop, shape = RoundedCornerShape(50), color = Color.Transparent,
+                Surface(onClick = onStop, shape = CockpitShape.Pill, color = Color.Transparent,
                     border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
                     modifier = Modifier.weight(1f).height(48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Color(0xFFFF8A7F),
+                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Cockpit.SoftRed,
                             modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Zakończ", color = Color(0xFFFF8A7F), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                        Text("Zakończ", color = Cockpit.SoftRed, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
                     }
                 }
-                Surface(onClick = onOverview, shape = RoundedCornerShape(50), color = Color.Transparent,
+                Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
                     border = BorderStroke(1.5.dp, c.outline),
                     modifier = Modifier.weight(1f).height(48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(AppIcon.Route, contentDescription = "Cała trasa", tint = c.sheetText, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Trasa", color = c.sheetText, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                        Text("Trasa", color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1)
                     }
                 }
             }
@@ -617,8 +668,7 @@ private fun CockpitTurnCard(
         shape = RoundedCornerShape(24.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.outline),
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.cockpitShadow(10.dp, RoundedCornerShape(24.dp)).fillMaxWidth()
     ) {
         // Poświata od strony skrętu: rośnie w miarę zbliżania się do manewru (czytana tylko przy rysowaniu)
         val glowDist = progress?.distanceToNextM ?: 0.0
@@ -652,7 +702,11 @@ private fun CockpitTurnCard(
                 }
                 // Własna ikona manewru w stylu Cockpit (limonkowa trasa + drogi skrzyżowania w tle);
                 // zjazd i wjazd na autostradę mają osobną ikonę (główna droga prosto, trasa odchodzi lub dołącza)
-                CockpitManeuverIcon(sign, if (land) 46 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text))
+                // Płynne przejście między ikonami kolejnych manewrów (zamiast skoku)
+                val iconKind = if (arrived || approach != null) 0 else rampKind(next?.text)
+                Crossfade(targetState = sign to iconKind, animationSpec = tween(250), label = "maneuverIcon") { (s, k) ->
+                    CockpitManeuverIcon(s, if (land) 46 else 58, kind = k)
+                }
             }
             Spacer(Modifier.width(if (land) 12.dp else 16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -682,7 +736,13 @@ private fun CockpitTurnCard(
                     progress == null -> Text("Szukam pozycji…", color = c.sheetText, fontSize = if (land) 20.sp else 24.sp)
                     else -> {
                         // Odległość do skrętu: największa liczba na ekranie
-                        val (num, unit) = splitDistance(formatDistanceShort(dist))
+                        // Licznik odlicza płynnie między odczytami GPS; skok w górę (nowy manewr) pokazuje od razu
+                        val shownDist = remember { Animatable(dist.toFloat()) }
+                        LaunchedEffect(dist) {
+                            if (dist > shownDist.value) shownDist.snapTo(dist.toFloat())
+                            else shownDist.animateTo(dist.toFloat(), tween(900, easing = LinearEasing))
+                        }
+                        val (num, unit) = splitDistance(formatDistanceShort(shownDist.value.toDouble()))
                         NavFitText(
                             numberWithUnit(num, unit, c.sheetSub), c.sheetText,
                             maxSize = if (land) 48.sp else if (rideMode) 68.sp else 62.sp,
@@ -708,31 +768,20 @@ private fun CockpitTurnCard(
                                 RouteApi.ENTRY_LEAD + (parts.road?.let { " $it" } ?: "")
                             else -> parts.headline
                         }
-                        NavFitText(
-                            headline, c.sheetText,
-                            maxSize = if (land) 26.sp else 30.sp,
-                            minSize = if (land) 17.sp else 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = if (land) 1 else 2
-                        )
+                        Crossfade(targetState = headline, animationSpec = tween(220), label = "headline") { h ->
+                            NavFitText(
+                                h, c.sheetText,
+                                maxSize = if (land) 26.sp else 30.sp,
+                                minSize = if (land) 17.sp else 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = if (land) 1 else 2
+                            )
+                        }
                         if (subLine != null) {
                             Text(subLine, color = c.sheetSub, fontSize = if (land) 15.sp else 18.sp,
-                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (then != null) {
-                            // „Potem”: tylko ikona, odległość i (gdy jest) numer drogi lub zjazdu
-                            val tp = parseInstruction(then.text)
-                            val thenExit = then.exitNo
-                            val tag = if (tp.lead?.startsWith("Zjedź zjazdem") == true && thenExit != null) "Zjazd $thenExit"
-                            else tp.road?.takeIf { Regex("^[AENRS]\\d{1,3}[a-z]?$").matches(it) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CockpitManeuverIcon(then.sign, 22, c.sheetSub, kind = rampKind(then.text))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Potem · ${formatDistanceShort(progress?.thenDistanceM ?: 0.0)}" + (tag?.let { " · $it" } ?: ""),
-                                    color = c.sheetSub, fontSize = if (land) 14.sp else 15.sp, fontWeight = FontWeight.Medium,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+                        // Następny manewr („Potem…”) pokazuje już latarnia na mapie, więc nie powtarzamy go w karcie
                     }
                 }
                 if (rerouting) {
@@ -744,12 +793,31 @@ private fun CockpitTurnCard(
     }
 }
 
+/** Znak ograniczenia prędkości (biały krąg z czerwoną obwódką), taki jak przy drodze. Zawsze biały, także w ciemnym motywie. */
+@Composable
+private fun SpeedLimitSign(limit: Int, size: Int) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(Color.White)
+            .border(BorderStroke((size * 0.13f).dp, Color(0xFFD32F2F)), CircleShape)
+            .semantics { contentDescription = "Ograniczenie prędkości $limit" }
+    ) {
+        Text(
+            limit.toString(), color = Color(0xFF111418), fontFamily = NumberFont, fontWeight = FontWeight.Bold,
+            fontSize = (size * (if (limit >= 100) 0.36f else 0.46f)).sp, maxLines = 1, softWrap = false
+        )
+    }
+}
+
 @Composable
 internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, shape = CircleShape, color = c.button, shadowElevation = 6.dp,
+    Surface(onClick = onClick, shape = CircleShape, color = c.button,
         interactionSource = source,
-        modifier = Modifier.size(size.dp).pressScale(source)) {
+        modifier = Modifier.cockpitShadow(8.dp, CircleShape).size(size.dp).pressScale(source)) {
         // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
         Box(contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
@@ -779,10 +847,10 @@ fun RecordButton(
     size: Int = 52
 ) {
     if (!recording) {
-        Surface(onClick = onClick, shape = CircleShape, color = buttonColor, shadowElevation = 6.dp,
-            modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
+        Surface(onClick = onClick, shape = CircleShape, color = buttonColor,
+            modifier = Modifier.cockpitShadow(8.dp, CircleShape).size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
             Box(contentAlignment = Alignment.Center) {
-                Box(Modifier.size((size * 0.38f).dp).clip(CircleShape).background(Color(0xFFD93025)))
+                Box(Modifier.size((size * 0.38f).dp).clip(CircleShape).background(Cockpit.AlertRed))
             }
         }
     } else {
@@ -791,7 +859,7 @@ fun RecordButton(
             initialValue = 1f, targetValue = 0.25f,
             animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "recAlpha"
         )
-        Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 8.dp,
+        Surface(onClick = onClick, shape = CockpitShape.Pill, color = Cockpit.AlertRed, shadowElevation = 8.dp,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Zatrzymaj nagrywanie przejazdu" }) {
             Row(
                 modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
@@ -812,7 +880,7 @@ fun RecordButton(
 /** Wskaźnik wysokości nad poziomem morza (np. „▲ 12 m”). */
 @Composable
 fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color, fontSizeSp: Int = 14) {
-    Surface(shape = RoundedCornerShape(50), color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
+    Surface(shape = CockpitShape.Pill, color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
         Text(
             "▲ ${Math.round(altitudeM)} m",
             color = fg, fontSize = fontSizeSp.sp, fontWeight = FontWeight.Bold,
@@ -836,7 +904,7 @@ private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land
                 bottom = if (land) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("TEST", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
+            Text("TEST", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = c.sheetSub)
             Slider(
                 value = kmh.toFloat(),
                 onValueChange = { onChange(((it / 5f).toInt() * 5).coerceIn(10, 200)) },

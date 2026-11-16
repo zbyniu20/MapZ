@@ -60,7 +60,6 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +70,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -122,7 +122,6 @@ import com.motonav.app.MapLayers.ME_SOURCE
 import com.motonav.app.MapLayers.CURVE_SOURCE
 import com.motonav.app.MapLayers.TURN_SOURCE
 import com.motonav.app.MapLayers.MAN_LINE_SOURCE
-import com.motonav.app.MapLayers.MAN_HEAD_SOURCE
 import com.motonav.app.MapLayers.NEXT_STREET_SOURCE
 import com.motonav.app.MapLayers.ME_ARROW_LAYER
 import com.motonav.app.MapLayers.FUEL_SOURCE
@@ -146,13 +145,12 @@ private enum class Screen { MAP, SEARCH, SAVED, RECENT_ROUTES, RECENT_PLACES, SE
 @Composable
 fun MapScreen(mapView: MapView) {
     val context = LocalContext.current
-    val view = LocalView.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val storage = remember { AppStorage(context) }
 
     // --- Nawigacja (działa w tle, wspólna z Android Auto) ---
-    val nav by NavSession.state.collectAsState()
+    val nav by NavSession.state.collectAsStateWithLifecycle()
 
     // --- Ustawienia i zapisane dane ---
     var settings by remember { mutableStateOf(storage.loadSettings()) }
@@ -233,42 +231,17 @@ fun MapScreen(mapView: MapView) {
     // --- Mapa ---
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyle by remember { mutableStateOf<Style?>(null) }
-    var hourNow by remember { mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    val hourNow = rememberHourNow()   // zegar do automatycznego stylu mapy (dzień / noc)
     var following by remember { mutableStateOf(true) }
 
     // --- Mapy offline ---
     val offline = remember { OfflineMapsController(context) }
 
     // --- Uprawnienia ---
-    var hasLocationPermission by remember { mutableStateOf(isLocationGranted(context)) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
-        NavSession.updateGps()
-    }
-
-    LaunchedEffect(Unit) {
-        val needsNotifications = Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED
-        if (!hasLocationPermission || needsNotifications) {
-            permissionLauncher.launch(
-                buildList {
-                    add(Manifest.permission.ACCESS_FINE_LOCATION)
-                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                }.toTypedArray()
-            )
-        }
-    }
+    RequestStartupPermissions()
 
     // Ekran telefonu nie gaśnie w czasie nawigacji
-    DisposableEffect(nav.navigating) {
-        view.keepScreenOn = nav.navigating
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn(nav.navigating)
 
     // Wczytanie zapisanych list w tle (JSON z pamięci telefonu) — raz, przy starcie ekranu
     LaunchedEffect(Unit) {
@@ -288,14 +261,6 @@ fun MapScreen(mapView: MapView) {
         val list = withContext(Dispatchers.IO) { storage.loadRecentRoutes() }
         recentRoutes.clear()
         recentRoutes.addAll(list)
-    }
-
-    // Zegar do automatycznego stylu mapy (dzień / noc)
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            hourNow = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            delay(60_000)
-        }
     }
 
     // =================================================================
@@ -826,6 +791,15 @@ fun MapScreen(mapView: MapView) {
     // Mapa
     // =================================================================
 
+    // Kompas w stylu przycisków bocznych (biały w jasnym, grafitowy w ciemnym wyglądzie paneli)
+    LaunchedEffect(CockpitMode.light) {
+        mapView.getMapAsync { m ->
+            m.uiSettings.setCompassImage(
+                ManeuverIcons.compassDrawable(context.resources, with(density) { 48.dp.roundToPx() }, CockpitMode.light)
+            )
+        }
+    }
+
     LaunchedEffect(Unit) {
         mapView.getMapAsync { m ->
             m.uiSettings.isCompassEnabled = true
@@ -974,7 +948,8 @@ fun MapScreen(mapView: MapView) {
     // a nie pod okrągłymi przyciskami po prawej
     val statusTopPx = WindowInsets.statusBars.getTop(density)
     val classicNavNow = settings.navStyle == "classic"
-    LaunchedEffect(map, nav.navigating, orientationNow, topPanelPx, statusTopPx, classicNavNow) {
+    val curveBottomPx = CurveLayout.bottomPx   // 0 = pasek krzywizny niewidoczny
+    LaunchedEffect(map, nav.navigating, orientationNow, topPanelPx, statusTopPx, classicNavNow, curveBottomPx) {
         val m = map ?: return@LaunchedEffect
         delay(100)   // poczekaj, aż ekran się ułoży (np. po obrocie)
         fun px(dp: Int) = with(density) { dp.dp.roundToPx() }
@@ -985,6 +960,11 @@ fun MapScreen(mapView: MapView) {
                 // Poziomo w nawigacji: na lewo od kolumny przycisków, na wysokości pierwszego
                 val buttonDp = 54
                 statusTopPx + px(8 + (buttonDp - compassDp) / 2) to px(12 + buttonDp + 14)
+            }
+            nav.navigating && curveBottomPx > 0 -> {
+                // Pasek krzywizny widoczny: kompas tuż pod nim, na lewo od kolumny przycisków (nie pod paskiem)
+                val buttonDp = if (classicNavNow) 62 else 60
+                (curveBottomPx + px(8)) to px(12 + buttonDp + 14)
             }
             nav.navigating -> {
                 // Pionowo w nawigacji: przy prawej krawędzi, tuż nad kolumną przycisków (jest na środku wysokości)
@@ -1060,6 +1040,8 @@ fun MapScreen(mapView: MapView) {
 
     // Tryb jasny / ciemny całej aplikacji idzie za stylem mapy (jak w Mapach Google)
     LaunchedEffect(effectiveStyle) { ThemeState.dark = effectiveStyle == "dark" }
+    // Wygląd paneli Cockpit (ciemny / jasny) wybrany w Ustawieniach
+    LaunchedEffect(settings.panelTheme) { CockpitMode.light = settings.panelTheme == "light" }
 
     LaunchedEffect(map, effectiveStyle) {
         val m = map ?: return@LaunchedEffect
@@ -1169,24 +1151,36 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Strzałka manewru na drodze: aktualizacja z nawigacji
-    LaunchedEffect(mapStyle, nav.maneuverLine, nav.maneuverHead, nav.navigating) {
+    // Strzałka manewru jak farba na asfalcie (ManeuverCarpet): geometria raz na zmianę linii, a widoczność rośnie
+    // wraz ze zbliżaniem się do skrętu (od 220 m do pełnej przy 110 m, bo dalej kamera i tak go nie pokazuje)
+    val carpetDist by androidx.compose.runtime.rememberUpdatedState(nav.progress?.distanceToNextM ?: 1000.0)
+    LaunchedEffect(mapStyle, nav.maneuverLine, nav.navigating) {
         val st = mapStyle ?: return@LaunchedEffect
+        val src = st.getSourceAs<GeoJsonSource>(MAN_LINE_SOURCE) ?: return@LaunchedEffect
         val line = if (nav.navigating) nav.maneuverLine else emptyList()
-        val head = if (nav.navigating) nav.maneuverHead else null
-        st.getSourceAs<GeoJsonSource>(MAN_LINE_SOURCE)?.setGeoJson(
-            if (line.size < 2) FeatureCollection.fromFeatures(emptyList<Feature>())
-            else FeatureCollection.fromFeature(
-                Feature.fromGeometry(LineString.fromLngLats(line.map { Point.fromLngLat(it.lon, it.lat) }))
-            )
-        )
-        st.getSourceAs<GeoJsonSource>(MAN_HEAD_SOURCE)?.setGeoJson(
-            if (head == null) FeatureCollection.fromFeatures(emptyList<Feature>())
-            else FeatureCollection.fromFeature(
-                Feature.fromGeometry(Point.fromLngLat(head.first.lon, head.first.lat))
-                    .also { f -> f.addNumberProperty("bearing", head.second) }
-            )
-        )
+        if (line.size < 2) {
+            src.setGeoJson(ManeuverCarpet.empty())
+            return@LaunchedEffect
+        }
+        src.setGeoJson(ManeuverCarpet.build(line))
+        val lat = line.first().lat
+        (st.getLayer("man-soft") as? org.maplibre.android.style.layers.LineLayer)
+            ?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.SOFT_W, lat, ManeuverCarpet.SOFT_MIN_PX)))
+        (st.getLayer("man-core") as? org.maplibre.android.style.layers.LineLayer)
+            ?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.BODY_W, lat, ManeuverCarpet.BODY_MIN_PX)))
+        var last = -1f
+        while (isActive) {
+            val appear = ((320.0 - carpetDist) / 120.0).coerceIn(0.0, 1.0).toFloat()
+            if (kotlin.math.abs(appear - last) > 0.02f) {
+                last = appear
+                (st.getLayer("man-soft") as? org.maplibre.android.style.layers.LineLayer)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineOpacity(appear))
+                (st.getLayer("man-core") as? org.maplibre.android.style.layers.LineLayer)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineOpacity(appear))
+                (st.getLayer("man-head-soft") as? org.maplibre.android.style.layers.LineLayer)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.40f * appear))
+                (st.getLayer("man-head-edge") as? org.maplibre.android.style.layers.LineLayer)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.lineOpacity(0.93f * appear))
+                (st.getLayer("man-head-fill") as? org.maplibre.android.style.layers.FillLayer)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.fillOpacity(0.93f * appear))
+            }
+            delay(250)
+        }
     }
 
     // Podświetlenie zakrętu: odcinek trasy przed zakrętem, w kolorze jego ostrości
@@ -1317,22 +1311,45 @@ fun MapScreen(mapView: MapView) {
         RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed)
     }
 
-    // Dymek z nazwą następnej ulicy przy miejscu skrętu (jak w Mapach Google)
-    val nextInstr = nav.progress?.nextInstruction
-    val nextStreet = nextInstr?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+    // Mapa przy skrzyżowaniu: w stylu GM latarnia pokazuje NASTĘPNY manewr po bieżącym (bieżący pokazuje górna karta
+    // i strzałka na drodze); w stylu klasycznym zostaje dymek z nazwą ulicy bieżącego skrętu
+    fun streetOf(i: Instruction?): String? = i?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
         ?.let { parseInstruction(it.text).road }
         ?.let { r -> if (r.startsWith("Zjazd ")) (if (" · " in r) r.substringAfter(" · ") else null) else r }
+    val thenInstr = nav.progress?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+    val nextStreet = if (classicNav) streetOf(nav.progress?.nextInstruction) else streetOf(thenInstr)
+    // Latarnia stoi przy BIEŻĄCYM skręcie (zawsze na ekranie), a opisuje manewr PO nim: ikona, odległość między skrętami, ulica
     val nextPoint = nav.turnArrows.firstOrNull()?.first
-    LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle) {
+    val beaconDist = nav.progress?.thenDistanceM?.takeIf { it > 0.0 }?.let { d ->
+        when {
+            d < 100.0 -> (d / 5).toInt() * 5
+            d < 1000.0 -> (d / 10).toInt() * 10
+            else -> (d / 100).toInt() * 100
+        }
+    }
+    val beaconSign = thenInstr?.sign
+    LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
-        if (!nav.navigating || nextStreet == null || nextPoint == null) {
+        val showBeacon = !classicNav && thenInstr != null && beaconDist != null
+        if (!nav.navigating || nextPoint == null || (nextStreet == null && !showBeacon)) {
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
             return@LaunchedEffect
         }
-        st.addImage("next-street-img",
-            ManeuverIcons.streetLabel(nextStreet, effectiveStyle == "dark", context.resources.displayMetrics.density, classicNav))
-        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)))
+        val density = context.resources.displayMetrics.density
+        val night = effectiveStyle == "dark"
+        val img = if (showBeacon) {
+            val distText = if (beaconDist!! >= 1000) String.format(java.util.Locale.US, "%.1f km", beaconDist / 1000.0).replace('.', ',') else "$beaconDist m"
+            // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
+            val thenText = "Potem $distText"
+            ManeuverIcons.beacon(thenInstr!!.sign, rampKind(thenInstr.text), thenText, nextStreet, night, density)
+        } else {
+            ManeuverIcons.streetLabel(nextStreet!!, night, density, classicNav)
+        }
+        st.addImage("next-street-img", img)
+        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)).also {
+            it.addStringProperty("anchor", if (showBeacon) "bottom" else "bottom-left")
+        })
     }
 
     // Warstwa korków: włączana i wyłączana w ustawieniach
@@ -1504,10 +1521,12 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Płynny ruch: znacznik i kamera dochodzą do pozycji GPS w każdej klatce
+    val frameGate = remember { FrameGate() }
     val follower = remember {
-        val gate = FrameGate()
+        val gate = frameGate
         SmoothFollower frame@{ f ->
-            if (!gate.changed(f)) return@frame
+            // Bez stylu mapy nic nie rysujemy i nie zapamiętujemy klatki (inaczej znacznik czekałby na kolejny odczyt GPS)
+            if (mapStyle != null && !gate.changed(f)) return@frame
             mapStyle?.let { st ->
                 // Pozycja i kierunek w jednej aktualizacji (kierunek jako właściwość „b” punktu,
                 // warstwa obraca strzałkę sama) — o połowę mniej pracy mapy w każdej klatce
@@ -1530,6 +1549,13 @@ fun MapScreen(mapView: MapView) {
             }
         }.also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
     }
+    // Styl mapy gotowy (albo zmieniony): od razu pokaż znacznik w ostatniej znanej pozycji
+    LaunchedEffect(mapStyle) {
+        if (mapStyle != null) {
+            frameGate.reset()
+            follower.refresh()
+        }
+    }
     DisposableEffect(Unit) {
         follower.start()
         onDispose { follower.stop() }
@@ -1540,7 +1566,8 @@ fun MapScreen(mapView: MapView) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating) {
             follower.setTarget(
-                FollowFrame(loc.lat, loc.lon, nav.bearing, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, moveCamera = false)
+                FollowFrame(loc.lat, loc.lon, nav.bearing, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, moveCamera = false,
+                    speedMps = (nav.speedKmh ?: 0) / 3.6)
             )
             return@LaunchedEffect
         }
@@ -1592,7 +1619,8 @@ fun MapScreen(mapView: MapView) {
         follower.setTarget(
             NavSession.snapToRoute(loc).let { snap ->
                 FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
-                    moveCamera = following, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen())
+                    moveCamera = following, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
+                    speedMps = (nav.speedKmh ?: 0) / 3.6)
             }
         )
     }
@@ -1774,7 +1802,7 @@ fun MapScreen(mapView: MapView) {
                                         val hideRideSource = remember { MutableInteractionSource() }
                                         Surface(
                                             onClick = { shownRide = null },
-                                            shape = RoundedCornerShape(50),
+                                            shape = CockpitShape.Pill,
                                             color = Cockpit.Panel,
                                             border = BorderStroke(1.dp, Cockpit.Line),
                                             shadowElevation = 6.dp,
@@ -2231,55 +2259,3 @@ fun MapScreen(mapView: MapView) {
         }
     }
 }
-
-/**
- * Zoom nawigacji zależny od rodzaju drogi i prędkości, jak w Mapach Google:
- * autostrada = mapa daleko, miasto = blisko, a przy wolnej jeździe lub postoju jeszcze bliżej.
- * Rodzaj drogi poznajemy po limicie prędkości (autostrada 100-130, droga N 80-90, miasto 50, osiedle 30).
- * Bez limitu przyjmujemy prędkość jazdy. Wartości są płynnie interpolowane (bez skoków).
- */
-private fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double): Double {
-    // Tabela: limit (km/h) -> zoom przy normalnej jeździe po prostej
-    val table = listOf(
-        30.0 to 17.7,    // osiedle, strefa 30
-        50.0 to 17.2,    // miasto
-        70.0 to 16.7,    // droga podmiejska
-        80.0 to 16.4,    // droga N / lokalna szybka
-        100.0 to 15.7,   // droga ekspresowa
-        120.0 to 15.0,   // autostrada
-        130.0 to 14.8
-    )
-    val v = (limitKmh?.takeIf { it > 0 } ?: speedKmh?.takeIf { it > 0 } ?: 50).toDouble()
-    var base = when {
-        v <= table.first().first -> table.first().second
-        v >= table.last().first -> table.last().second
-        else -> {
-            var out = table.last().second
-            for (i in 0 until table.size - 1) {
-                val (v0, z0) = table[i]
-                val (v1, z1) = table[i + 1]
-                if (v <= v1) { out = z0 + (z1 - z0) * (v - v0) / (v1 - v0); break }
-            }
-            out
-        }
-    }
-    // Wolna jazda lub postój: mapa bliżej (do +0.3 przy 0 km/h, zanika przy 30 km/h), jak w Google
-    val speed = (speedKmh ?: 50).coerceAtLeast(0).toDouble()
-    base += ((30.0 - speed) / 30.0).coerceIn(0.0, 1.0) * 0.3
-    // Zbliżanie do manewru: im bliżej, tym większe przybliżenie (płynnie, do 18.0 tuż przed skrętem)
-    val top = 18.0
-    val mid = 16.9
-    val near = when {
-        nearestEventM < 120 -> top
-        nearestEventM < 400 -> top - (nearestEventM - 120) / (400 - 120) * (top - mid)
-        nearestEventM < 900 -> mid - (nearestEventM - 400) / (900 - 400) * (mid - base).coerceAtLeast(0.0)
-        else -> base
-    }
-    return minOf(maxOf(base, near), top + 0.2)
-}
-
-/**
- * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
- * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
- */
-private fun variantLineColor(profile: String): String = RouteBubbles.variantHex(profile)   // te same kolory ma kropka w dymku

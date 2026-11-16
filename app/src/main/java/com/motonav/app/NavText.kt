@@ -11,6 +11,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +21,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+
+/** Cyfry o stałej szerokości: liczba (prędkość, czas, dystans) nie „trzęsie się” przy zmianie cyfr. */
+val TabularNums = TextStyle(fontFeatureSettings = "tnum")
 
 /**
  * Duży tekst do nawigacji, który sam się zmniejsza, gdy się nie mieści
@@ -53,6 +57,7 @@ fun NavFitText(
         softWrap = maxLines > 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = textAlign,
+        style = TabularNums,
         modifier = modifier.drawWithContent { if (ready) drawContent() },
         onTextLayout = { r ->
             if (r.hasVisualOverflow && size.value > minSize.value) {

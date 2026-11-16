@@ -52,8 +52,8 @@ import androidx.compose.ui.window.DialogProperties
 // Grafit zamiast jasnych okien Material, limonkowe akcenty, duże pola dotyku pod rękawice.
 // =====================================================================
 
-private val CockpitInset = Cockpit.Inset        // wgłębienie: tor suwaka, wyłączony przełącznik
-private val CockpitRaised = Cockpit.PanelHigh   // wypukły element: odznaka, przycisk dodatkowy
+private val CockpitInset: Color get() = Cockpit.Inset        // wgłębienie: tor suwaka, wyłączony przełącznik
+private val CockpitRaised: Color get() = Cockpit.PanelHigh   // wypukły element: odznaka, przycisk dodatkowy
 
 /**
  * Okno dialogowe: grafitowy panel z głębią, limonkowym „kickerem” nad tytułem i przyciskami na dole.
@@ -79,7 +79,7 @@ fun CockpitDialog(
         LaunchedEffect(Unit) { enter.animateTo(1f, tween(220)) }
         val maxH = (LocalConfiguration.current.screenHeightDp * 0.9f).dp
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = CockpitShape.Sheet,
             color = Cockpit.Panel,
             contentColor = Cockpit.Text,
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
@@ -98,7 +98,7 @@ fun CockpitDialog(
         ) {
             Column(modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 20.dp, vertical = 20.dp)) {
                 if (kicker != null) {
-                    Text(kicker, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = Cockpit.Accent)
+                    Text(kicker, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = Cockpit.Accent)
                 }
                 Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
                 Spacer(Modifier.height(14.dp))
@@ -123,7 +123,7 @@ fun CockpitGhostButton(label: String, onClick: () -> Unit, modifier: Modifier = 
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(50),
+        shape = CockpitShape.Pill,
         color = CockpitRaised,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
         interactionSource = source,
@@ -142,7 +142,7 @@ fun CockpitGhostButton(label: String, onClick: () -> Unit, modifier: Modifier = 
 /** Mała etykieta sekcji wielkimi literami (jak „KRĘTOŚĆ” w panelu trasy). */
 @Composable
 fun CockpitSectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
         color = Cockpit.TextDim, modifier = modifier)
 }
 
@@ -226,7 +226,7 @@ fun CockpitTextField(value: String, onValueChange: (String) -> Unit, label: Stri
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
-        shape = RoundedCornerShape(16.dp),
+        shape = CockpitShape.Card,
         modifier = modifier,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Cockpit.Text,
@@ -257,7 +257,7 @@ fun CockpitRow(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Com
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = CockpitShape.Card,
         color = Color.Transparent,
         interactionSource = source,
         modifier = modifier.fillMaxWidth().pressScale(source, 0.98f)

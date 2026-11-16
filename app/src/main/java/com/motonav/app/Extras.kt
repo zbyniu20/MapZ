@@ -4,7 +4,9 @@ import okhttp3.FormBody
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -366,35 +368,168 @@ data class SpeedCamera(
 
 object CameraSearch {
 
-    private val OVERPASS_URLS = listOf(
-        "https://overpass-api.de/api/interpreter",
-        "https://overpass.kumi.systems/api/interpreter",
-        "https://overpass.private.coffee/api/interpreter"
-    )
+    private const val CHUNK_M = 40_000.0                   // długość odcinka trasy w jednym zapytaniu
+    private const val MAX_CHUNKS = 12                      // do ok. 480 km trasy
+    private const val MAX_ELEMENTS = 60_000                // limit zapisanych punktów
+    private const val MAX_BOXES = 300                      // limit zapisanych obszarów
+    private const val MAX_AGE_MS = 90L * 24 * 3600 * 1000  // zapisane dane ważne 90 dni
 
-    /** Funkcja blokująca. Fotoradary do 50 m od trasy i początki/końce odcinkowych pomiarów. */
-    fun alongRoute(route: RouteResult): List<SpeedCamera> {
-        val samples = samplePointsAlong(route, stepM = 1500.0, max = 80)
-        val coords = samples.joinToString(",") { String.format(Locale.US, "%.5f,%.5f", it.lat, it.lon) }
-        val query = "[out:json][timeout:25];" +
-                "(node[\"highway\"=\"speed_camera\"](around:50,$coords););out body;" +
-                "relation[\"enforcement\"=\"average_speed\"](around:80,$coords);out body;>;out skel qt;"
-
-        // Wszystkie serwery Overpass naraz (jak przy stacjach): pierwsza poprawna odpowiedź wygrywa,
-        // a błąd zawiera stan każdego serwera, np. „de: timeout, kumi: połączenie”.
-        // Stara pętla po OVERPASS_URLS (funkcja query) zostaje nieużywana.
-        return parse(overpassFast(query, timeoutS = 20), route)
+    /** Prostokąt na mapie (szerokość/długość geograficzna). */
+    private data class Box(val s: Double, val w: Double, val n: Double, val e: Double) {
+        fun has(lat: Double, lon: Double) = lat in s..n && lon in w..e
+        fun has(o: Box) = o.s >= s && o.n <= n && o.w >= w && o.e <= e
     }
 
-    private fun query(url: String, query: String): JSONObject {
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", "MotoNav/1.0 (prywatna aplikacja)")
-            .post(FormBody.Builder().add("data", query).build())
-            .build()
-        extrasClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("Baza fotoradarów chwilowo niedostępna (kod ${response.code})")
-            return JSONObject(response.body?.string() ?: "{}")
+    /** Zapisane odpowiedzi Overpassa: punkty (po „type:id”) i obszary, które już sprawdzono (z datą). */
+    private class Cache {
+        val elements = LinkedHashMap<String, JSONObject>()
+        val boxes = ArrayList<Pair<Box, Long>>()
+    }
+
+    private val lock = Any()
+    private var mem: Cache? = null
+
+    /**
+     * Funkcja blokująca. Fotoradary do 100 m od trasy i początki/końce odcinkowych pomiarów.
+     *
+     * Trasa idzie do Overpassa odcinkami po 40 km, każdy jako proste zapytanie o prostokąt (szybkie, bo korzysta
+     * z indeksu); które fotoradary leżą przy trasie, ustala aplikacja. Ciężkie zapytanie „w promieniu od 80 punktów”
+     * często przekraczało czas na serwerach. Udane odpowiedzi trafiają do [cacheFile]: gdy serwery nie odpowiadają,
+     * a odcinek leży w już sprawdzonym obszarze, używamy zapisanych danych. Błąd dopiero, gdy nie ma ani odpowiedzi,
+     * ani zapisanych danych dla żadnego odcinka.
+     */
+    fun alongRoute(route: RouteResult, cacheFile: File? = null): List<SpeedCamera> =
+        search(route, cacheFile).cameras
+
+    /** Wynik wyszukiwania: [complete] = każdy odcinek trasy pobrany na żywo (nie z pamięci i nie częściowo). */
+    class Result(val cameras: List<SpeedCamera>, val complete: Boolean)
+
+    /** To samo co [alongRoute], ale z informacją, czy wynik jest kompletny (do ponawiania w tle). */
+    fun search(route: RouteResult, cacheFile: File? = null): Result {
+        val engine = NavigationEngine(route, computeCurves = false)
+        val total = engine.totalM
+        val count = Math.ceil(total / CHUNK_M).toInt().coerceIn(1, MAX_CHUNKS)
+        val run = LinkedHashMap<String, JSONObject>()   // punkty potrzebne dla tej trasy
+        var fetched = 0
+        var fromCache = 0
+        var lastError: Exception? = null
+        var chunks = 0
+
+        for (i in 0 until count) {
+            val start = i * CHUNK_M
+            val poly = engine.segment(start, minOf(total, start + CHUNK_M))
+            if (poly.size < 2) continue
+            chunks++
+            val box = Box(
+                poly.minOf { it.lat } - 0.003, poly.minOf { it.lon } - 0.005,
+                poly.maxOf { it.lat } + 0.003, poly.maxOf { it.lon } + 0.005
+            )
+            try {
+                // Wszystkie serwery Overpass naraz: pierwsza poprawna odpowiedź wygrywa,
+                // a błąd zawiera stan każdego serwera, np. „de: 502, kumi: timeout”.
+                val els = overpassFast(buildQuery(box, 20), timeoutS = 20).optJSONArray("elements") ?: JSONArray()
+                for (k in 0 until els.length()) {
+                    val e = els.getJSONObject(k)
+                    run[key(e)] = e
+                }
+                if (cacheFile != null) synchronized(lock) { remember(cacheFile, box, els) }
+                fetched++
+            } catch (e: Exception) {
+                lastError = e
+                if (cacheFile != null) {
+                    val saved = synchronized(lock) { recall(cacheFile, box) }
+                    if (saved != null) {
+                        saved.forEach { run[key(it)] = it }
+                        fromCache++
+                    }
+                }
+            }
+        }
+        if (chunks == 0) return Result(emptyList(), true)
+        if (fetched + fromCache == 0) throw lastError ?: IllegalStateException("Brak odpowiedzi serwera")
+        val cams = parse(JSONObject().put("elements", JSONArray(run.values.toList())), route)
+        return Result(cams, fetched == chunks)
+    }
+
+    private fun buildQuery(b: Box, timeoutS: Int): String {
+        val bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f", b.s, b.w, b.n, b.e)
+        return "[out:json][timeout:$timeoutS];" +
+                "node[\"highway\"=\"speed_camera\"]($bbox);out body;" +
+                "relation[\"enforcement\"=\"average_speed\"]($bbox);out body;>;out skel qt;"
+    }
+
+    private fun key(e: JSONObject) = e.optString("type") + ":" + e.optLong("id")
+
+    // ------------------------------------------------------------------
+    // Zapis na telefonie (plik JSON w pamięci aplikacji). Błąd zapisu nie przeszkadza w nawigacji.
+    // Wywoływane tylko w synchronized(lock).
+    // ------------------------------------------------------------------
+
+    private fun cache(file: File): Cache = mem ?: load(file).also { mem = it }
+
+    /** Zapamiętuje udaną odpowiedź dla prostokąta; stare punkty z jego wnętrza są zastępowane (usunięty radar nie zostaje). */
+    private fun remember(file: File, box: Box, els: JSONArray) {
+        val c = cache(file)
+        c.elements.values.removeAll {
+            it.optString("type") == "node" && it.has("lat") && box.has(it.getDouble("lat"), it.getDouble("lon"))
+        }
+        for (i in 0 until els.length()) {
+            val e = els.getJSONObject(i)
+            val old = c.elements[key(e)]
+            if (old == null || e.has("tags") || !old.has("tags")) c.elements[key(e)] = e
+        }
+        c.boxes.removeAll { box.has(it.first) }
+        c.boxes.add(box to System.currentTimeMillis())
+        while (c.boxes.size > MAX_BOXES) c.boxes.removeAt(0)
+        while (c.elements.size > MAX_ELEMENTS) c.elements.remove(c.elements.keys.first())
+        save(file, c)
+    }
+
+    /** Zapisane punkty dla prostokąta albo null, gdy tego obszaru nie sprawdzono (lub dane są za stare). */
+    private fun recall(file: File, box: Box): List<JSONObject>? {
+        val c = cache(file)
+        val now = System.currentTimeMillis()
+        if (c.boxes.none { it.first.has(box) && now - it.second < MAX_AGE_MS }) return null
+        return c.elements.values.filter {
+            it.optString("type") == "relation" ||
+                    (it.has("lat") && box.has(it.getDouble("lat"), it.getDouble("lon")))
+        }
+    }
+
+    private fun load(file: File): Cache {
+        val c = Cache()
+        try {
+            if (!file.exists()) return c
+            val o = JSONObject(file.readText())
+            val cov = o.optJSONArray("cov")
+            if (cov != null) for (i in 0 until cov.length()) {
+                val a = cov.getJSONArray(i)
+                c.boxes.add(Box(a.getDouble(0), a.getDouble(1), a.getDouble(2), a.getDouble(3)) to a.getLong(4))
+            }
+            val el = o.optJSONArray("el")
+            if (el != null) for (i in 0 until el.length()) {
+                val e = el.getJSONObject(i)
+                c.elements[key(e)] = e
+            }
+        } catch (e: Exception) {
+            return Cache()   // uszkodzony plik: zaczynamy od zera
+        }
+        return c
+    }
+
+    private fun save(file: File, c: Cache) {
+        try {
+            val cov = JSONArray()
+            for ((b, t) in c.boxes) cov.put(JSONArray(listOf<Any>(b.s, b.w, b.n, b.e, t)))
+            val o = JSONObject().put("v", 1).put("cov", cov).put("el", JSONArray(c.elements.values.toList()))
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(o.toString())
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                tmp.renameTo(file)
+            }
+        } catch (e: Exception) {
+            // brak zapisu: dane tylko z tej sesji
         }
     }
 

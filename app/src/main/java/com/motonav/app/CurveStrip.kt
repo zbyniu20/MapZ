@@ -19,8 +19,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,7 +84,16 @@ private fun normalizeShape(pts: List<GeoPoint>): ShapeNorm? {
     return ShapeNorm(out, ((maxX - minX) / span).toFloat(), ((maxY - minY) / span).toFloat())
 }
 
-private val CurveAmber = Color(0xFFFFB300)
+/**
+ * Gdzie na ekranie kończy się pasek krzywizny (dolna krawędź w px, 0 = pasek niewidoczny).
+ * Czyta to MapScreen, żeby kompas leżał pod paskiem, a nie pod nim zasłonięty.
+ */
+object CurveLayout {
+    var bottomPx by mutableIntStateOf(0)
+}
+
+// Ciemniejszy bursztyn w jasnym wyglądzie (jasny miałby za słaby kontrast jako tekst na bieli)
+private val CurveAmber: Color get() = if (CockpitMode.light) Color(0xFFA85F00) else Color(0xFFFFB300)
 
 /**
  * Karta pod kartą skrętu: plan zakrętów jak tor (świecąca linia), liczba zakrętów, odległość,
@@ -110,8 +125,10 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
     )
     val norm = remember(series.shape) { normalizeShape(series.shape) }
 
+    DisposableEffect(Unit) { onDispose { CurveLayout.bottomPx = 0 } }
     Row(
         modifier = modifier
+            .onGloballyPositioned { CurveLayout.bottomPx = it.boundsInWindow().bottom.toInt() }
             .clip(RoundedCornerShape(20.dp))
             .background(Cockpit.Panel.copy(alpha = 0.94f))
             .border(1.dp, tone.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
@@ -184,20 +201,20 @@ private fun RecSpeedBadge(recKmh: Int, over: Boolean, tone: Color) {
     } else null
     Column(
         modifier = Modifier
-            .size(width = 68.dp, height = 68.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .size(width = 72.dp, height = 72.dp)
+            .clip(CockpitShape.Card)
             .drawBehind {
                 val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f)) else Cockpit.PanelHigh
                 drawRoundRect(bg, cornerRadius = CornerRadius(16.dp.toPx()))
             }
-            .border(1.5.dp, if (over) Cockpit.Danger else tone.copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+            .border(1.5.dp, if (over) Cockpit.Danger else tone.copy(alpha = 0.7f), CockpitShape.Card),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
     ) {
-        Text("ZALEC.", fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+        Text("ZALEC.", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
             color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
-        Text("$recKmh", fontFamily = NumberFont, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+        Text("$recKmh", style = TabularNums, fontFamily = NumberFont, fontSize = 28.sp, fontWeight = FontWeight.Bold,
             color = if (over) Color.White else Cockpit.Text, maxLines = 1)
-        Text("km/h", fontSize = 11.sp, color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
+        Text("km/h", fontSize = 12.sp, color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
     }
 }

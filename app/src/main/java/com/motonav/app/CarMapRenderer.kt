@@ -484,11 +484,13 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val snap = NavSession.snapToRoute(loc)
             follower.setTarget(
                 FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left, top + extraTop, right, bottom,
-                    moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen())
+                    moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
+                    speedMps = (state.speedKmh ?: 0) / 3.6)
             )
         } else {
             follower.setTarget(
-                FollowFrame(loc.lat, loc.lon, 0.0, 13.5 + zoomOffset, 0.0, left, top, right, bottom, moveCamera)
+                FollowFrame(loc.lat, loc.lon, 0.0, 13.5 + zoomOffset, 0.0, left, top, right, bottom, moveCamera,
+                    speedMps = (state.speedKmh ?: 0) / 3.6)
             )
         }
     }

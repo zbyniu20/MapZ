@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -55,6 +56,17 @@ fun turnSide(sign: Int?): Int = when (sign) {
 }
 
 /**
+ * Miękki, chłodny cień pod panelem (zamiast domyślnego czarnego cienia Material): w jasnym wyglądzie
+ * bardzo delikatny i rozproszony, w ciemnym głębszy. Używać na Surface bez własnego shadowElevation.
+ */
+fun Modifier.cockpitShadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape): Modifier =
+    this.shadow(
+        elevation = elevation, shape = shape, clip = false,
+        ambientColor = if (CockpitMode.light) Color(0x14101828) else Color(0x66000000),
+        spotColor = if (CockpitMode.light) Color(0x33101828) else Color(0x99000000)
+    )
+
+/**
  * Głębia panelu: delikatne rozjaśnienie u góry i przyciemnienie u dołu (pod treścią), a na wierzchu
  * cienka krawędź, jasna od góry i ciemna od dołu, jakby światło padało z góry.
  * Stosować na pierwszym elemencie wewnątrz Surface (przed padding), z tym samym promieniem rogów.
@@ -76,9 +88,15 @@ fun Modifier.cockpitDepth(corner: Dp): Modifier = drawWithCache {
     val edgeSize = Size(size.width - sw, size.height - sw)
     val edgeRadius = CornerRadius((r - sw / 2f).coerceAtLeast(0f))
     onDrawWithContent {
-        drawRoundRect(body, cornerRadius = CornerRadius(r))
-        drawContent()
-        drawRoundRect(edge, topLeft = edgeTopLeft, size = edgeSize, cornerRadius = edgeRadius, style = Stroke(sw))
+        if (CockpitMode.light) {
+            // Jasny wygląd: płaska karta z cienką obwódką (bez ciemnego gradientu, który „brudzi” biel)
+            drawContent()
+            drawRoundRect(Cockpit.Line, topLeft = edgeTopLeft, size = edgeSize, cornerRadius = edgeRadius, style = Stroke(sw))
+        } else {
+            drawRoundRect(body, cornerRadius = CornerRadius(r))
+            drawContent()
+            drawRoundRect(edge, topLeft = edgeTopLeft, size = edgeSize, cornerRadius = edgeRadius, style = Stroke(sw))
+        }
     }
 }
 
@@ -129,8 +147,15 @@ fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifi
     val shader: Any? = remember { if (Build.VERSION.SDK_INT >= 33) AuroraShader.create() else null }
     val time = remember { mutableStateOf(0f) }
     val active by remember { derivedStateOf { powerNow() > 0.02f } }
+    // Przy wyłączonych animacjach w systemie poświata świeci, ale nie „płynie”
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val animationsOn = remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+        ) > 0f
+    }
     LaunchedEffect(active) {
-        if (active) {
+        if (active && animationsOn) {
             val start = withFrameNanos { it }
             while (true) {
                 withFrameNanos { time.value = (it - start) / 1_000_000_000f }
@@ -138,7 +163,8 @@ fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifi
         }
     }
     drawBehind {
-        val p = powerNow().coerceIn(0f, 1f)
+        // Jasny wygląd: słabsza poświata, żeby nie „brudziła” białej karty
+        val p = powerNow().coerceIn(0f, 1f) * (if (CockpitMode.light) 0.3f else 1f)
         if (p <= 0.02f) return@drawBehind
         val brush = if (shader != null && Build.VERSION.SDK_INT >= 33) {
             AuroraShader.brush(shader, size.width, size.height, time.value, side.toFloat(), p, accent)
@@ -205,17 +231,23 @@ fun CockpitTurnRing(frac: Float, urgent: Boolean, stroke: Dp, modifier: Modifier
  * Biała kreska to ograniczenie prędkości, część powyżej ograniczenia jest czerwona.
  */
 @Composable
-fun CockpitSpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifier) {
+fun CockpitSpeedGauge(
+    speedKmh: Int?,
+    limit: Int?,
+    modifier: Modifier = Modifier,
+    strokeDp: Float = 10f,      // grubość łuku
+    centerFrac: Float = 0.58f   // wysokość środka łuku (ułamek wysokości); 0,5 = środek kwadratowej tarczy
+) {
     val scale = if ((speedKmh ?: 0) > 150) 220f else 160f
     val anim = animateFloatAsState(
         targetValue = (speedKmh ?: 0).toFloat(),
         animationSpec = spring(dampingRatio = 0.85f, stiffness = 70f), label = "speedGauge"
     )
     Canvas(modifier = modifier) {
-        val stroke = 10.dp.toPx()
+        val stroke = strokeDp.dp.toPx()
         val r = minOf(size.width / 2f, size.height * 0.62f) - stroke
         val cx = size.width / 2f
-        val cy = size.height * 0.58f
+        val cy = size.height * centerFrac
         val topLeft = Offset(cx - r, cy - r)
         val arcSize = Size(r * 2f, r * 2f)
         fun sweepFor(v: Float): Float = 240f * (v / scale).coerceIn(0f, 1f)
@@ -332,13 +364,16 @@ fun Modifier.cockpitEdgeLight(
     }
     val d = dangerPower().coerceIn(0f, 1f)
     if (d > 0.01f) {
-        val w = size.width * 0.16f
+        // Jasny wygląd: wąski, delikatny pas przy krawędzi (szeroka poświata dawała różową mgłę na bieli)
+        val light = CockpitMode.light
+        val w = size.width * (if (light) 0.07f else 0.16f)
+        val a = (if (light) 0.34f else 0.5f) * d
         drawRect(
-            Brush.horizontalGradient(listOf(danger.copy(alpha = 0.5f * d), Color.Transparent), startX = 0f, endX = w),
+            Brush.horizontalGradient(listOf(danger.copy(alpha = a), Color.Transparent), startX = 0f, endX = w),
             topLeft = Offset(0f, 0f), size = Size(w, size.height)
         )
         drawRect(
-            Brush.horizontalGradient(listOf(Color.Transparent, danger.copy(alpha = 0.5f * d)),
+            Brush.horizontalGradient(listOf(Color.Transparent, danger.copy(alpha = a)),
                 startX = size.width - w, endX = size.width),
             topLeft = Offset(size.width - w, 0f), size = Size(w, size.height)
         )

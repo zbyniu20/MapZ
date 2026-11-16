@@ -90,7 +90,7 @@ fun RecentTiles(recent: List<Place>, onPick: (Place) -> Unit) {
             val source = remember(p) { MutableInteractionSource() }
             Surface(
                 onClick = { onPick(p) },
-                shape = RoundedCornerShape(16.dp),
+                shape = CockpitShape.Card,
                 color = Cockpit.Panel,
                 border = BorderStroke(1.dp, Cockpit.Line),
                 shadowElevation = 3.dp,
@@ -236,7 +236,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
         if (curv != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("KRĘTOŚĆ", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Cockpit.TextDim)
+                    Text("KRĘTOŚĆ", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, color = Cockpit.TextDim)
                     Text("${curv.percent}% krętych odcinków", fontSize = 14.sp, color = Cockpit.Text)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -245,12 +245,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
                             modifier = Modifier.width(22.dp).height(10.dp).drawBehind {
                                 val r = CornerRadius(5.dp.toPx())
                                 if (i <= curv.score) {
-                                    val g = 2.dp.toPx()
-                                    drawRoundRect(Cockpit.Accent.copy(alpha = 0.28f), Offset(-g, -g),
-                                        Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(7.dp.toPx()))
                                     drawRoundRect(Cockpit.Accent, cornerRadius = r)
-                                    drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)),
-                                        cornerRadius = r)
                                 } else {
                                     drawRoundRect(Cockpit.Inset, cornerRadius = r)
                                 }
@@ -265,7 +260,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
                     val barH = 8.dp.toPx()
                     val top = (size.height - barH) / 2f
                     drawRoundRect(
-                        brush = Brush.horizontalGradient(listOf(Color(0xFF4DA3FF), Cockpit.Accent, Cockpit.Danger)),
+                        brush = Brush.horizontalGradient(listOf(Cockpit.Cool, Cockpit.Accent, Cockpit.Danger)),
                         topLeft = Offset(0f, top),
                         size = Size(size.width, barH),
                         cornerRadius = CornerRadius(4.dp.toPx())
@@ -418,7 +413,7 @@ private fun FeatureTextButton(label: String, color: Color, onClick: () -> Unit, 
         modifier = modifier
             .heightIn(min = 52.dp)
             .pressScale(source)
-            .clip(RoundedCornerShape(50))
+            .clip(CockpitShape.Pill)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
@@ -435,7 +430,7 @@ private fun FeatureAccentButton(label: String, onClick: () -> Unit, modifier: Mo
         modifier = modifier
             .heightIn(min = 52.dp)
             .pressScale(source)
-            .clip(RoundedCornerShape(50))
+            .clip(CockpitShape.Pill)
             .background(Cockpit.Accent)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 22.dp),
@@ -449,7 +444,7 @@ private fun FeatureAccentButton(label: String, onClick: () -> Unit, modifier: Mo
 @Composable
 fun AltRouteCard(savingMin: Int, background: Color, textColor: Color, onAccept: () -> Unit, onDismiss: () -> Unit) {
     val dark = background.luminance() < 0.5f
-    val good = if (dark) Cockpit.Accent else Color(0xFF188038)
+    val good = if (dark) Cockpit.Accent else Cockpit.GoodGreen
     Surface(
         shape = RoundedCornerShape(24.dp), color = background, shadowElevation = 10.dp,
         border = BorderStroke(1.dp, good.copy(alpha = 0.45f)), modifier = Modifier.fillMaxWidth()
@@ -665,14 +660,14 @@ fun RideDetailScreen(
                         val col = when (cats.getOrElse(i) { 0 }) {
                             2 -> Cockpit.Danger
                             1 -> Cockpit.Accent
-                            else -> Color(0xFF4DA3FF)
+                            else -> Cockpit.Cool
                         }
                         drawLine(col, o(i), o(i + 1), 5.dp.toPx(), cap = StrokeCap.Round)
                     }
                     drawCircle(Color.White, radius = 6.dp.toPx(), center = o(0))
                 }
             }
-            Text("START / META", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
+            Text("START / META", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp,
                 color = Cockpit.TextDim, modifier = Modifier.align(Alignment.TopStart).padding(14.dp))
             Text("Pokaż na mapie ›", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Accent,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(14.dp))
@@ -695,7 +690,7 @@ fun RideDetailScreen(
                             modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel)
                                 .padding(12.dp)
                         ) {
-                            Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
                             Text(value, fontFamily = NumberFont, fontSize = 30.sp, fontWeight = FontWeight.Bold,
                                 color = if (label == "MAKS.") Cockpit.Accent else Cockpit.Text, maxLines = 1)
                             if (unit.isNotBlank()) Text(unit, fontSize = 12.sp, color = Cockpit.TextDim)
@@ -709,7 +704,7 @@ fun RideDetailScreen(
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel).padding(12.dp)
             ) {
-                Text("WYSOKOŚĆ", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
+                Text("WYSOKOŚĆ", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
                 ElevationChart(st.profile)
             }
         }

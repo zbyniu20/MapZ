@@ -3,6 +3,7 @@ package com.motonav.app
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -255,59 +256,69 @@ object MapLayers {
                 PropertyFactory.iconPadding(2f)
             )
         )
-        // Strzałka manewru na drodze (jak w Mapach Google): biały pas z ciemną obwódką i grotem
-        style.addSource(GeoJsonSource(MAN_LINE_SOURCE))
-        // Limonkowa poświata pod strzałką manewru: skręt widać z daleka także na jasnej mapie
+        // Strzałka manewru jak farba na asfalcie (geometria w ManeuverCarpet): pas o szerokości w metrach z gradientem
+        // wzdłuż linii (wyłania się z drogi), miękkie rozmyte krawędzie i prosty grot z zaokrąglonymi rogami.
+        // Bez ostrej obwódki, cienia i błysków: ma wyglądać jak oznakowanie, nie jak naklejka.
+        // lineMetrics jest potrzebne do gradientu wzdłuż linii.
+        style.addSource(GeoJsonSource(MAN_LINE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
+        val isBody = Expression.eq(Expression.geometryType(), Expression.literal("LineString"))
+        val isHead = Expression.eq(Expression.geometryType(), Expression.literal("Polygon"))
+        fun fade(alphaMax: Double) = Expression.interpolate(
+            Expression.linear(), Expression.lineProgress(),
+            Expression.stop(0.0, Expression.rgba(150, 204, 30, 0.0)),
+            Expression.stop(0.55, Expression.rgba(150, 204, 30, alphaMax * 0.85)),
+            Expression.stop(1.0, Expression.rgba(150, 204, 30, alphaMax))
+        )
         style.addLayer(
-            LineLayer("man-glow", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.lineColor("#A8DD24"),
-                PropertyFactory.lineWidth(routeWidth(28f)),
-                PropertyFactory.lineOpacity(0.32f),
+            LineLayer("man-soft", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineGradient(fade(0.40)),
+                PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.SOFT_W, 52.0, ManeuverCarpet.SOFT_MIN_PX)),
                 PropertyFactory.lineBlur(5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-            )
+            ).also { it.setFilter(isBody) }
         )
         style.addLayer(
-            LineLayer("man-casing", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.lineColor("#14205A"),
-                PropertyFactory.lineWidth(routeWidth(15f)),
+            LineLayer("man-core", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineGradient(fade(0.93)),
+                PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.BODY_W, 52.0, ManeuverCarpet.BODY_MIN_PX)),
+                PropertyFactory.lineBlur(1.4f),
                 PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-            )
+            ).also { it.setFilter(isBody) }
         )
         style.addLayer(
-            LineLayer("man-line", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.lineColor("#FFFFFF"),
-                PropertyFactory.lineWidth(routeWidth(10.5f)),
-                PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+            LineLayer("man-head-soft", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineOpacity(0.40f),
+                PropertyFactory.lineWidth(8f),
+                PropertyFactory.lineBlur(5f),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
-            )
+            ).also { it.setFilter(isHead) }
         )
-        style.addImage("man-head", ManeuverIcons.arrowHead(64))
-        style.addSource(GeoJsonSource(MAN_HEAD_SOURCE))
         style.addLayer(
-            SymbolLayer("man-head", MAN_HEAD_SOURCE).withProperties(
-                PropertyFactory.iconImage("man-head"),
-                PropertyFactory.iconSize(
-                    Expression.interpolate(
-                        Expression.linear(), Expression.zoom(),
-                        Expression.stop(13, 0.45f), Expression.stop(16, 0.95f), Expression.stop(18, 1.6f)
-                    )
-                ),
-                PropertyFactory.iconRotate(Expression.get("bearing")),
-                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true)
-            )
+            FillLayer("man-head-fill", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.fillColor("#96CC1E"),
+                PropertyFactory.fillOpacity(0.93f)
+            ).also { it.setFilter(isHead) }   // bez filtra wypełniałaby też linię pasa jako wielokąt
+        )
+        style.addLayer(
+            LineLayer("man-head-edge", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineOpacity(0.93f),
+                PropertyFactory.lineWidth(4f),
+                PropertyFactory.lineBlur(1.2f),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
+            ).also { it.setFilter(isHead) }
         )
         // Dymek z nazwą następnej ulicy
         style.addSource(GeoJsonSource(NEXT_STREET_SOURCE))
         style.addLayer(
             SymbolLayer("next-street", NEXT_STREET_SOURCE).withProperties(
                 PropertyFactory.iconImage("next-street-img"),
-                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM_LEFT),
+                // Latarnia: ogonek na środku ("bottom"), stary dymek: w lewym dolnym rogu ("bottom-left")
+                PropertyFactory.iconAnchor(Expression.get("anchor")),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true)
             )
