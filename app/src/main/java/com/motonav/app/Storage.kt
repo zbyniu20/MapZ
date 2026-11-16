@@ -40,6 +40,7 @@ data class AppSettings(
     val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
     val rideMode: Boolean = false,
     val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
+    val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
     val wetRoad: Boolean = false,
     val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
 )
@@ -128,6 +129,7 @@ class AppStorage(context: Context) {
         showTraffic = prefs.getBoolean("set_traffic", true),
         rideMode = prefs.getBoolean("set_ride", false),
         navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
+        panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
         wetRoad = prefs.getBoolean("set_wet", false),
         serverKey = prefs.getString("set_server_key", "") ?: ""
     )
@@ -150,6 +152,7 @@ class AppStorage(context: Context) {
             .putBoolean("set_traffic", s.showTraffic)
             .putBoolean("set_ride", s.rideMode)
             .putString("set_nav_style", s.navStyle)
+            .putString("set_panel_theme", s.panelTheme)
             .putBoolean("set_wet", s.wetRoad)
             .putString("set_server_key", s.serverKey.trim())
             .apply()

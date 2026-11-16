@@ -1,0 +1,130 @@
+package com.motonav.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.content.ContextCompat
+import com.motonav.app.MapHelpers.isLocationGranted
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import java.util.Calendar
+
+/*
+ * Małe, samodzielne kawałki ekranu mapy wyniesione z MapScreen.kt.
+ * Nie dotykają stanu mapy ani trasy, więc można je czytać i zmieniać osobno.
+ */
+
+/** Przy starcie prosi o lokalizację (i powiadomienia na Androidzie 13+), jeśli jeszcze ich nie mamy. */
+@Composable
+fun RequestStartupPermissions() {
+    val context = LocalContext.current
+    var hasLocationPermission by remember { mutableStateOf(isLocationGranted(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
+        NavSession.updateGps()
+    }
+
+    LaunchedEffect(Unit) {
+        val needsNotifications = Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        if (!hasLocationPermission || needsNotifications) {
+            permissionLauncher.launch(
+                buildList {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                    if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                }.toTypedArray()
+            )
+        }
+    }
+}
+
+/** Ekran telefonu nie gaśnie, dopóki [enabled] (u nas: w czasie nawigacji). */
+@Composable
+fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(enabled) {
+        view.keepScreenOn = enabled
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/** Aktualna godzina (0-23), odświeżana co minutę. Służy do automatycznego stylu mapy dzień / noc. */
+@Composable
+fun rememberHourNow(): Int {
+    var hour by remember { mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            delay(60_000)
+        }
+    }
+    return hour
+}
+
+/**
+ * Zoom nawigacji zależny od rodzaju drogi i prędkości, jak w Mapach Google:
+ * autostrada = mapa daleko, miasto = blisko, a przy wolnej jeździe lub postoju jeszcze bliżej.
+ * Rodzaj drogi poznajemy po limicie prędkości (autostrada 100-130, droga N 80-90, miasto 50, osiedle 30).
+ * Bez limitu przyjmujemy prędkość jazdy. Wartości są płynnie interpolowane (bez skoków).
+ */
+internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double): Double {
+    // Tabela: limit (km/h) -> zoom przy normalnej jeździe po prostej
+    val table = listOf(
+        30.0 to 17.7,    // osiedle, strefa 30
+        50.0 to 17.2,    // miasto
+        70.0 to 16.7,    // droga podmiejska
+        80.0 to 16.4,    // droga N / lokalna szybka
+        100.0 to 15.7,   // droga ekspresowa
+        120.0 to 15.0,   // autostrada
+        130.0 to 14.8
+    )
+    val v = (limitKmh?.takeIf { it > 0 } ?: speedKmh?.takeIf { it > 0 } ?: 50).toDouble()
+    var base = when {
+        v <= table.first().first -> table.first().second
+        v >= table.last().first -> table.last().second
+        else -> {
+            var out = table.last().second
+            for (i in 0 until table.size - 1) {
+                val (v0, z0) = table[i]
+                val (v1, z1) = table[i + 1]
+                if (v <= v1) { out = z0 + (z1 - z0) * (v - v0) / (v1 - v0); break }
+            }
+            out
+        }
+    }
+    // Wolna jazda lub postój: mapa bliżej (do +0.3 przy 0 km/h, zanika przy 30 km/h), jak w Google
+    val speed = (speedKmh ?: 50).coerceAtLeast(0).toDouble()
+    base += ((30.0 - speed) / 30.0).coerceIn(0.0, 1.0) * 0.3
+    // Zbliżanie do manewru: im bliżej, tym większe przybliżenie (płynnie, do 18.0 tuż przed skrętem)
+    val top = 18.0
+    val mid = 16.9
+    val near = when {
+        nearestEventM < 120 -> top
+        nearestEventM < 400 -> top - (nearestEventM - 120) / (400 - 120) * (top - mid)
+        nearestEventM < 900 -> mid - (nearestEventM - 400) / (900 - 400) * (mid - base).coerceAtLeast(0.0)
+        else -> base
+    }
+    return minOf(maxOf(base, near), top + 0.2)
+}
+
+/**
+ * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
+ * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
+ */
+internal fun variantLineColor(profile: String): String = RouteBubbles.variantHex(profile)   // te same kolory ma kropka w dymku

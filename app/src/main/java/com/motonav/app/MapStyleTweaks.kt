@@ -33,14 +33,15 @@ object MapStyleTweaks {
         val waterLabel: String
     )
 
-    // Dzień: ciepła, jasna „asfaltowa” mapa, białe drogi z cienką obwódką
+    // Dzień: chłodna, stonowana mapa dopasowana do białych paneli i zielonego akcentu,
+    // białe drogi z cienką obwódką, łagodna woda i zieleń (trasa i panele mają się wyróżniać, nie mapa)
     private val DAY = Palette(
-        background = "#ECEAE6",
-        water = "#C9DDE8", waterway = "#B9D2E0",
-        landcover = "#DDE3D3", building = "#E0DCD5",
-        major = "#FFFFFF", mid = "#FBFAF8", minor = "#F4F2EE",
-        casing = "#CFC9BF",
-        label = "#3A3F46", halo = "#FFFFFF", waterLabel = "#4A6F8A"
+        background = "#EDEFF1",
+        water = "#CFE0EA", waterway = "#BFD6E3",
+        landcover = "#DCE6D6", building = "#E3E4E6",
+        major = "#FFFFFF", mid = "#FCFCFB", minor = "#F5F6F6",
+        casing = "#D3D6DA",
+        label = "#2F353C", halo = "#FFFFFF", waterLabel = "#4F7390"
     )
 
     // Noc w stylu nocnych Map Google: wyraźny granat (nie czarny ani szary), ciemniejsza niebieska woda,

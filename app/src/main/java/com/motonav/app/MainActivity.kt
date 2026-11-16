@@ -47,6 +47,9 @@ class MainActivity : ComponentActivity() {
         // Ekran powitalny tylko przy pierwszym uruchomieniu (nie po powrocie do aplikacji)
         val firstStart = savedInstanceState == null
 
+        // Wygląd paneli (ciemny / jasny) ustawiony przed pierwszą klatką
+        CockpitMode.light = AppStorage(this).loadSettings().panelTheme == "light"
+
         enableEdgeToEdge()
         setContent {
             MotoTheme {

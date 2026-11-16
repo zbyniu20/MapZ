@@ -135,25 +135,20 @@ fun ChipButton(
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = CockpitShape.Pill,
         color = if (selected) Color.Transparent else Cockpit.Panel.copy(alpha = 0.97f),
-        border = if (selected) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = if (selected) 0.dp else 4.dp,
+        border = if (selected) null else BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.14f)),
         interactionSource = source,
-        modifier = Modifier.pressScale(source, 0.95f).drawBehind {
+        modifier = (if (selected) Modifier else Modifier.cockpitShadow(5.dp, CockpitShape.Pill))
+            .pressScale(source, 0.95f).drawBehind {
             if (selected) {
-                val r = size.height / 2f
-                val g = 5.dp.toPx()
-                drawRoundRect(Cockpit.Accent.copy(alpha = 0.28f), Offset(-g, -g),
-                    Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(r + g))
-                drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(r))
-                drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
-                    cornerRadius = CornerRadius(r))
+                // Płaskie wypełnienie akcentem (bez halo i połysku)
+                drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(size.height / 2f))
             }
         }
     ) {
         Row(
-            modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = (if (selected) Modifier else Modifier.cockpitDepth(28.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
@@ -161,7 +156,7 @@ fun ChipButton(
                     tint = if (selected) Cockpit.OnAccent else Cockpit.Accent)
                 Spacer(Modifier.width(7.dp))
             }
-            Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            Text(label, fontSize = 15.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) Cockpit.OnAccent else Cockpit.Text, maxLines = 1)
         }
     }
@@ -183,7 +178,7 @@ fun CockpitOutlineButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(50),
+        shape = CockpitShape.Pill,
         color = Color.Transparent,
         contentColor = if (enabled) Cockpit.Text else Cockpit.TextDim.copy(alpha = 0.5f),
         border = BorderStroke(1.5.dp, Color.White.copy(alpha = if (enabled) 0.35f else 0.15f)),
@@ -207,12 +202,12 @@ fun CockpitOutlineButton(
 const val GLASS_ALPHA = 0.97f
 
 /** Jasny szary do drugorzędnych napisów na grafitowych panelach (dobrze czytelny, ale słabszy niż biały). */
-val PanelSubText = Color(0xFFD0D5DC)
+val PanelSubText: Color get() = if (CockpitMode.light) Cockpit.TextDim else Color(0xFFD0D5DC)
 
 @Composable
 fun BottomPanel(content: @Composable () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CockpitShape.Sheet,
         color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
         contentColor = Cockpit.Text,   // domyślny kolor napisów: jasny, czytelny na grafitowym tle
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
@@ -223,8 +218,8 @@ fun BottomPanel(content: @Composable () -> Unit) {
             // "uchwyt" jak w Mapach Google
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.28f),
+                    shape = CockpitShape.Pill,
+                    color = if (CockpitMode.light) Cockpit.TextDim.copy(alpha = 0.4f) else Color.White.copy(alpha = 0.28f),
                     modifier = Modifier.width(40.dp).height(5.dp)
                 ) {}
             }
@@ -276,10 +271,10 @@ fun BrowseTop(
             onClick = onSearch,
             shape = RoundedCornerShape(30.dp),
             color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.10f)),
             interactionSource = searchSource,
-            modifier = Modifier.fillMaxWidth().height(60.dp).pressScale(searchSource, 0.98f)
+            modifier = Modifier.cockpitShadow(10.dp, RoundedCornerShape(30.dp)).fillMaxWidth().height(60.dp)
+                .pressScale(searchSource, 0.98f)
         ) {
             Row(modifier = Modifier.cockpitDepth(30.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onMenu) { Icon(AppIcon.Menu, contentDescription = "Menu", tint = Cockpit.Text) }
@@ -292,10 +287,7 @@ fun BrowseTop(
                 // Limonkowy „guzik” lupy z poświatą
                 Box(
                     modifier = Modifier.padding(end = 10.dp).size(42.dp).drawBehind {
-                        drawCircle(Cockpit.Accent.copy(alpha = 0.28f), size.minDimension / 2f + 4.dp.toPx())
                         drawCircle(Cockpit.Accent, size.minDimension / 2f)
-                        drawCircle(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
-                            size.minDimension / 2f)
                     },
                     contentAlignment = Alignment.Center
                 ) {
@@ -444,12 +436,13 @@ fun DirectionsTop(
                                 shape = RoundedCornerShape(10.dp),
                                 color = when {
                                     movingIndex == i -> Cockpit.Accent.copy(alpha = 0.22f)
-                                    dragIndex == i -> Color(0xFF505968).copy(alpha = 0.98f)
-                                    else -> Color(0xFF3A3F47).copy(alpha = 0.92f)
+                                    dragIndex == i -> if (CockpitMode.light) Cockpit.Inset else Color(0xFF505968).copy(alpha = 0.98f)
+                                    else -> if (CockpitMode.light) Cockpit.PanelHigh else Color(0xFF3A3F47).copy(alpha = 0.92f)
                                 },
                                 border = BorderStroke(
                                     if (dragIndex == i) 2.dp else 1.dp,
-                                    if (movingIndex == i || dragIndex == i) Cockpit.Accent else Color.White.copy(alpha = 0.16f)
+                                    if (movingIndex == i || dragIndex == i) Cockpit.Accent
+                                    else if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.16f)
                                 ),
                                 shadowElevation = if (dragIndex == i) 8.dp else 0.dp,
                                 modifier = Modifier.weight(1f).padding(vertical = 3.dp)
@@ -496,7 +489,7 @@ fun DirectionsTop(
                                 )
                             }
                             if (waypoints.size > 2) {
-                                IconButton(onClick = { onRemove(i) }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { onRemove(i) }, modifier = Modifier.size(48.dp)) {
                                     Icon(AppIcon.Close, contentDescription = "Usuń punkt",
                                         modifier = Modifier.size(18.dp), tint = Cockpit.Text)
                                 }
@@ -548,29 +541,24 @@ fun DirectionsTop(
                 val tileSource = remember(prof) { MutableInteractionSource() }
                 Surface(
                     onClick = { onProfile(prof) },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = CockpitShape.Card,
                     color = if (sel) Color.Transparent else Cockpit.Panel.copy(alpha = 0.95f),
                     border = if (sel) null else BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                     shadowElevation = if (sel) 0.dp else 4.dp,
                     interactionSource = tileSource,
                     modifier = Modifier.weight(1f).pressScale(tileSource, 0.95f).drawBehind {
                         if (sel) {
-                            // Wybrany wariant: limonkowa poświata, wypełnienie i jasny odblask od góry
-                            val g = 5.dp.toPx()
-                            drawRoundRect(Cockpit.Accent.copy(alpha = 0.30f), Offset(-g, -g),
-                                Size(size.width + 2 * g, size.height + 2 * g), CornerRadius(16.dp.toPx() + g))
+                            // Wybrany wariant: płaskie wypełnienie akcentem
                             drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(16.dp.toPx()))
-                            drawRoundRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.30f), Color.Transparent)),
-                                cornerRadius = CornerRadius(16.dp.toPx()))
                         }
                     }
                 ) {
                     Column(
-                        modifier = Modifier.cockpitDepth(16.dp).padding(vertical = 10.dp, horizontal = 4.dp),
+                        modifier = (if (sel) Modifier else Modifier.cockpitDepth(16.dp)).padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            profileLabel(prof).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            profileLabel(prof).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             letterSpacing = 0.6.sp, maxLines = 1,
                             color = if (sel) Cockpit.OnAccent else Cockpit.TextDim
                         )
@@ -585,7 +573,7 @@ fun DirectionsTop(
             val optionsSource = remember { MutableInteractionSource() }
             Surface(
                 onClick = onOptions,
-                shape = RoundedCornerShape(16.dp),
+                shape = CockpitShape.Card,
                 color = Cockpit.Panel.copy(alpha = 0.95f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 shadowElevation = 4.dp,
@@ -679,7 +667,7 @@ fun DirectionsSheet(
             }
             route == null -> Text(
                 errorText ?: "Dodaj cel, aby wyznaczyć trasę.",
-                color = if (errorText != null) Color(0xFFFF8A7F) else Cockpit.Text, fontSize = 16.sp
+                color = if (errorText != null) Cockpit.SoftRed else Cockpit.Text, fontSize = 16.sp
             )
             else -> {
                 Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 50.sp,
@@ -696,10 +684,10 @@ fun DirectionsSheet(
                     fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
                 if (trafficNote != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(AppIcon.Car, contentDescription = null, tint = Color(0xFFFF8A50), modifier = Modifier.size(16.dp))
+                        Icon(AppIcon.Car, contentDescription = null, tint = (if (CockpitMode.light) Color(0xFFC2410C) else Color(0xFFFF8A50)), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(trafficNote, fontSize = 14.sp,
-                            color = Color(0xFFFF8A50), fontWeight = FontWeight.SemiBold)
+                            color = (if (CockpitMode.light) Color(0xFFC2410C) else Color(0xFFFF8A50)), fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (simulate) {
@@ -707,7 +695,7 @@ fun DirectionsSheet(
                         color = Cockpit.Accent)
                 }
                 if (errorText != null) {
-                    Text(errorText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A7F))
+                    Text(errorText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.SoftRed)
                 }
             }
         }
@@ -740,7 +728,7 @@ fun DirectionsSheet(
                     if (maxRain >= 50) {
                         Spacer(Modifier.height(4.dp))
                         Text("Uwaga: na trasie możliwy deszcz ($maxRain%) — weź przeciwdeszczówkę",
-                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFB74D))
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (CockpitMode.light) Color(0xFFB45309) else Color(0xFFFFB74D))
                     }
                 }
             }
@@ -962,7 +950,7 @@ fun FuelStrip(
                     )
                     Spacer(Modifier.width(6.dp))
                 }
-                Surface(onClick = onDismiss, shape = RoundedCornerShape(50), color = Color.Transparent,
+                Surface(onClick = onDismiss, shape = CockpitShape.Pill, color = Color.Transparent,
                     modifier = Modifier.size(44.dp)) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.TextDim, modifier = Modifier.size(20.dp))
@@ -974,7 +962,7 @@ fun FuelStrip(
                     Text(error ?: "", fontSize = 12.sp, color = Cockpit.TextDim, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(10.dp))
-                    Surface(onClick = onRetry, shape = RoundedCornerShape(50), color = Cockpit.PanelHigh,
+                    Surface(onClick = onRetry, shape = CockpitShape.Pill, color = Cockpit.PanelHigh,
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f))) {
                         Text("Ponów", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp))
@@ -986,7 +974,7 @@ fun FuelStrip(
                         val source = remember { MutableInteractionSource() }
                         Surface(
                             onClick = { onPick(st) },
-                            shape = RoundedCornerShape(16.dp),
+                            shape = CockpitShape.Card,
                             color = Cockpit.PanelHigh,
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                             interactionSource = source,
@@ -1131,7 +1119,7 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                 shape = CircleShape,
                 color = Cockpit.Accent,
                 shadowElevation = 6.dp,
-                modifier = Modifier.align(Alignment.CenterEnd).size(32.dp)
+                modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(AppIcon.ChevronRight, contentDescription = "Przewiń dalej",
@@ -1147,7 +1135,7 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
 @Composable
 fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: () -> Unit, onCancel: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = CockpitShape.Sheet,
         color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
         contentColor = Cockpit.Text,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),

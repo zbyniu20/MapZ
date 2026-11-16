@@ -49,8 +49,9 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun SplashIntro(onFinished: () -> Unit) {
-    val lime = Color(0xFFA8DD24)
-    val bg = Color(0xFF0E1115)
+    // Splash zawsze ciemny (jak okno startowe Androida), niezależnie od wyglądu paneli
+    val lime = androidx.compose.ui.graphics.Color(0xFFA8DD24)
+    val bg = androidx.compose.ui.graphics.Color(0xFF0E1115)
     val road = remember { Animatable(0f) }     // ile drogi jest narysowane (0..1)
     val arrow = remember { Animatable(0f) }    // pojawienie się strzałki
     val title = remember { Animatable(0f) }    // pojawienie się napisu

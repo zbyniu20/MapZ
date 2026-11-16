@@ -170,6 +170,8 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
 
     private companion object {
         const val THEN_MAX_GAP_M = 1500.0   // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym
+        const val WRONG_WAY_DEG = 100.0     // odcinek skręcony o więcej niż tyle stopni względem kierunku jazdy uznajemy za „w złą stronę”
+        const val WRONG_WAY_PENALTY_M = 50.0 // o tyle „oddalamy” taki odcinek przy wyborze najlepszego dopasowania
     }
 
     private val pts = route.points
@@ -281,30 +283,48 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
         return result
     }
 
-    private data class Match(val segment: Int, val t: Double, val distance: Double)
+    /** distance = prawdziwa odległość od trasy (do wykrywania zjechania), score = odległość z karą za zły kierunek (do wyboru odcinka). */
+    private data class Match(val segment: Int, val t: Double, val distance: Double, val score: Double)
 
-    private fun search(p: GeoPoint, from: Int, to: Int): Match {
-        var best = Match(from, 0.0, Double.MAX_VALUE)
+    /**
+     * Kara (w metrach) za odcinek trasy biegnący w przeciwną stronę niż jedziemy.
+     * Dzięki temu na trasach, które się przecinają lub wracają tą samą drogą, nie "przeskakujemy" na zły odcinek.
+     * Bez kary, gdy nie znamy kierunku jazdy albo odcinek jest zbyt krótki, by mieć wiarygodny kierunek.
+     */
+    private fun headingPenalty(segment: Int, heading: Double?): Double {
+        if (heading == null) return 0.0
+        if (cum[segment + 1] - cum[segment] < 3.0) return 0.0
+        val segBearing = Geo.bearing(pts[segment], pts[segment + 1])
+        val diff = kotlin.math.abs(((segBearing - heading + 540.0) % 360.0) - 180.0)
+        return if (diff > WRONG_WAY_DEG) WRONG_WAY_PENALTY_M else 0.0
+    }
+
+    private fun search(p: GeoPoint, from: Int, to: Int, heading: Double?): Match {
+        var best = Match(from, 0.0, Double.MAX_VALUE, Double.MAX_VALUE)
         for (i in from..to) {
             val (t, d) = Geo.projectOnSegment(p, pts[i], pts[i + 1])
-            if (d < best.distance) best = Match(i, t, d)
+            val score = d + headingPenalty(i, heading)
+            if (score < best.score) best = Match(i, t, d, score)
         }
         return best
     }
 
-    /** Wywoływane przy każdej nowej pozycji GPS. */
-    fun update(p: GeoPoint): NavProgress {
+    /**
+     * Wywoływane przy każdej nowej pozycji GPS.
+     * [heading] to kierunek jazdy w stopniach (0 = północ) albo null, gdy nie jest znany lub wiarygodny.
+     */
+    fun update(p: GeoPoint, heading: Double? = null): NavProgress {
         if (pts.size < 2) {
             return NavProgress(0.0, 0.0, 0, null, 0.0, arrived = true)
         }
         val lastIndex = pts.size - 2
 
         // Najpierw szukamy blisko miejsca, w którym byliśmy ostatnio (szybko i bez skoków)
-        var best = search(p, max(0, lastSegment - 3), min(lastIndex, lastSegment + 300))
+        var best = search(p, max(0, lastSegment - 3), min(lastIndex, lastSegment + 300), heading)
         // Jeśli to daleko, przeszukujemy całą trasę
         if (best.distance > 100) {
-            val all = search(p, 0, lastIndex)
-            if (all.distance < best.distance) best = all
+            val all = search(p, 0, lastIndex, heading)
+            if (all.score < best.score) best = all
         }
         lastSegment = best.segment
 

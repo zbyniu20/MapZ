@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -28,23 +29,71 @@ import androidx.core.view.WindowCompat
 val MotoOrange = Color(0xFFA8DD24)
 const val MOTO_ORANGE_HEX = "#A8DD24"
 
-/** Paleta Cockpit używana w całej aplikacji. */
+/** Wygląd paneli Cockpit: ciemny (domyślny) albo jasny. Wybierany w Ustawieniach. */
+object CockpitMode {
+    var light by mutableStateOf(false)
+}
+
+/** Zestaw kolorów jednego wyglądu (ciemnego albo jasnego). */
+private class CockpitPalette(
+    val accent: Color, val accentSoft: Color, val onAccent: Color,
+    val sunken: Color, val ground: Color, val panel: Color, val panelHigh: Color,
+    val inset: Color, val line: Color, val text: Color, val textDim: Color,
+    val danger: Color, val cool: Color, val softRed: Color
+)
+
+private val DarkPalette = CockpitPalette(
+    accent = Color(0xFFA8DD24), accentSoft = Color(0xFFC3EC6B), onAccent = Color(0xFF141A06),
+    sunken = Color(0xFF0B0D10), ground = Color(0xFF0E1115), panel = Color(0xFF15181D),
+    panelHigh = Color(0xFF1E2228), inset = Color(0xFF2A2F37), line = Color(0xFF2C3138),
+    text = Color(0xFFF2F3F5), textDim = Color(0xFFA9AFB8),
+    danger = Color(0xFFFF4D3D), cool = Color(0xFF4DA3FF), softRed = Color(0xFFFF8A7F)
+)
+
+// Jasny: ciemniejsza limonka (żeby tekst i ikony w kolorze akcentu miały kontrast na bieli), biały tekst na akcencie
+private val LightPalette = CockpitPalette(
+    accent = Color(0xFF1F7A3A), accentSoft = Color(0xFF3E9B57), onAccent = Color(0xFFFFFFFF),
+    sunken = Color(0xFFE3E6EA), ground = Color(0xFFF4F5F7), panel = Color(0xFFFFFFFF),
+    panelHigh = Color(0xFFEEF0F3), inset = Color(0xFFDDE1E6), line = Color(0xFFD0D5DB),
+    text = Color(0xFF14181D), textDim = Color(0xFF5A626D),
+    danger = Color(0xFFD93025), cool = Color(0xFF1A6FD6), softRed = Color(0xFFC5221F)
+)
+
+private val pal: CockpitPalette get() = if (CockpitMode.light) LightPalette else DarkPalette
+
+/**
+ * Paleta Cockpit używana w całej aplikacji. Kolory powierzchni i tekstu zależą od [CockpitMode]
+ * (odczyt w kompozycji lub rysowaniu odświeża ekran przy zmianie).
+ */
 object Cockpit {
-    val Accent = Color(0xFFA8DD24)
-    val AccentSoft = Color(0xFFC3EC6B)
-    val OnAccent = Color(0xFF141A06)
+    val Accent: Color get() = pal.accent
+    val AccentSoft: Color get() = pal.accentSoft
+    val OnAccent: Color get() = pal.onAccent
     // Skala powierzchni, od najgłębszej do najwyższej (każda rola ma jeden kolor w całej aplikacji):
     // Sunken < Ground < Panel < PanelHigh < Inset
-    val Sunken = Color(0xFF0B0D10)       // najgłębsze: zakładka pod kartą, obrys krzywizny
-    val Ground = Color(0xFF0E1115)       // tło
-    val Panel = Color(0xFF15181D)        // karty i panele
-    val PanelHigh = Color(0xFF1E2228)    // pola, wyróżnione i wypukłe elementy (odznaki, chipy)
-    val Inset = Color(0xFF2A2F37)        // wgłębione: tory suwaków, wyłączone elementy, łuki wskaźników
-    val Line = Color(0xFF2C3138)         // obwódki
-    val Text = Color(0xFFF2F3F5)
-    val TextDim = Color(0xFFA9AFB8)
-    val Danger = Color(0xFFFF4D3D)
-    val Cool = Color(0xFF4DA3FF)         // proste odcinki trasy
+    val Sunken: Color get() = pal.sunken         // najgłębsze: zakładka pod kartą, obrys krzywizny
+    val Ground: Color get() = pal.ground         // tło
+    val Panel: Color get() = pal.panel           // karty i panele
+    val PanelHigh: Color get() = pal.panelHigh   // pola, wyróżnione i wypukłe elementy (odznaki, chipy)
+    val Inset: Color get() = pal.inset           // wgłębione: tory suwaków, wyłączone elementy, łuki wskaźników
+    val Line: Color get() = pal.line             // obwódki
+    val Text: Color get() = pal.text
+    val TextDim: Color get() = pal.textDim
+    val Danger: Color get() = pal.danger
+    val Cool: Color get() = pal.cool             // proste odcinki trasy
+    val AlertRed = Color(0xFFD93025)     // alarmy: fotoradar, przekroczenie prędkości, zakończenie
+    val SoftRed: Color get() = pal.softRed       // czerwień tekstów błędów (jasna na ciemnym, ciemna na jasnym tle)
+    val GoodGreen = Color(0xFF188038)    // zysk czasu, „dobrze” na jasnym tle
+}
+
+/** Najczęstsze kształty w aplikacji w jednym miejscu (zmiana tu zmienia wygląd wszędzie). */
+object CockpitShape {
+    /** Pigułka: przyciski, chipy, paski. */
+    val Pill = RoundedCornerShape(50)
+    /** Duże zaokrąglenie: okna, arkusze, główne panele. */
+    val Sheet = RoundedCornerShape(28.dp)
+    /** Karty, kafelki, pola. */
+    val Card = RoundedCornerShape(16.dp)
 }
 
 /** Cyfry jak na zegarach motocykla (Barlow Condensed). */
@@ -68,22 +117,42 @@ object ThemeState {
 }
 
 private val CockpitColors = darkColorScheme(
-    primary = Cockpit.Accent,
-    onPrimary = Cockpit.OnAccent,
+    primary = DarkPalette.accent,
+    onPrimary = DarkPalette.onAccent,
     primaryContainer = Color(0xFF2A3410),
     onPrimaryContainer = Color(0xFFE8FFB3),
-    secondary = Cockpit.AccentSoft,
-    onSecondary = Cockpit.OnAccent,
+    secondary = DarkPalette.accentSoft,
+    onSecondary = DarkPalette.onAccent,
     secondaryContainer = Color(0xFF252D12),
     onSecondaryContainer = Color(0xFFEFFFCC),
-    background = Cockpit.Ground,
-    onBackground = Cockpit.Text,
-    surface = Cockpit.Panel,
-    onSurface = Cockpit.Text,
-    surfaceVariant = Cockpit.PanelHigh,
-    onSurfaceVariant = Cockpit.TextDim,
-    outline = Cockpit.Line,
-    error = Cockpit.Danger,
+    background = DarkPalette.ground,
+    onBackground = DarkPalette.text,
+    surface = DarkPalette.panel,
+    onSurface = DarkPalette.text,
+    surfaceVariant = DarkPalette.panelHigh,
+    onSurfaceVariant = DarkPalette.textDim,
+    outline = DarkPalette.line,
+    error = DarkPalette.danger,
+    onError = Color.White
+)
+
+private val CockpitLightColors = lightColorScheme(
+    primary = LightPalette.accent,
+    onPrimary = LightPalette.onAccent,
+    primaryContainer = Color(0xFFD3EBDA),
+    onPrimaryContainer = Color(0xFF0B2A14),
+    secondary = LightPalette.accentSoft,
+    onSecondary = LightPalette.onAccent,
+    secondaryContainer = Color(0xFFE1F0E6),
+    onSecondaryContainer = Color(0xFF0B2A14),
+    background = LightPalette.ground,
+    onBackground = LightPalette.text,
+    surface = LightPalette.panel,
+    onSurface = LightPalette.text,
+    surfaceVariant = LightPalette.panelHigh,
+    onSurfaceVariant = LightPalette.textDim,
+    outline = LightPalette.line,
+    error = LightPalette.danger,
     onError = Color.White
 )
 
@@ -127,7 +196,7 @@ fun MotoTheme(content: @Composable () -> Unit) {
         }
     }
     MaterialTheme(
-        colorScheme = CockpitColors,
+        colorScheme = if (CockpitMode.light) CockpitLightColors else CockpitColors,
         shapes = CockpitShapes,
         typography = CockpitTypography,
         content = content

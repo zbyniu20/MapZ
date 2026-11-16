@@ -30,3 +30,14 @@ All source is flat in `app/src/main/java/com/motonav/app/` (no sub-packages exce
 **Two navigation UI skins:** `GmNav.kt` (Google-Maps-like overlay, default) and `ClassicNav.kt`, switched by `settings.navStyle == "classic"`. `Cockpit*.kt` files hold the ride/cockpit HUD pieces (maneuver icons, controls, dialogs, FX); `ManeuverIcons.kt`/`NavText.kt` handle instruction parsing and display (instruction text is parsed by `parseInstruction`, so text formats from the server matter — see the non-breaking-space note on `RouteApi.ENTRY_LEAD`).
 
 **Persistence and extras:** `Storage.kt` (`AppStorage`, `AppSettings`, saved routes/places), `Features.kt` (POI search, elevation, lane assist, ride recording/`RideStore`), `Extras.kt` (traffic via TomTom flow tiles and incident API), `TomTomSearch.kt`/`PlaceSearch.kt` (geocoding), `Gpx.kt` (import/export). TomTom features require the user-supplied API key stored in `AppSettings.tomtomKey` (entered in Settings), not a build-time key.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- A committed graphify-out/graph.json is rewritten whole on every build, so a large diff to it in a pull request is expected. Do not flag it as churn or suggest skipping the graph rebuild or its hooks.

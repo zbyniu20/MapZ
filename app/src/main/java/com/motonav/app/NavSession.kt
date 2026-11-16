@@ -682,7 +682,7 @@ object NavSession {
             say("Początek trasy")
         }
 
-        val pr = eng.update(p)
+        val pr = eng.update(p, bearing)   // kierunek jazdy pomaga wybrać właściwy odcinek tam, gdzie trasa się przecina
         next = next.copy(progress = pr)
         // Pozycja na trasie liczona raz i zapamiętana dla ekranu telefonu i auta
         snapOut = snapWith(eng, p, pr)
@@ -1038,28 +1038,37 @@ object NavSession {
         cameraJob?.cancel()
         if (s.cameraWarnings) {
             cameraJob = scope.launch {
-                // Dwie próby (druga po 20 s). Gdy obie zawiodą, krótki komunikat z przyczyną (znika po 10 s),
+                // Ponawianie w tle: po 20 s, 1 min, 2 min, potem co 5 min (maks. 10 prób), aż wszystkie odcinki
+                // trasy zostaną pobrane na żywo. Wynik z pamięci albo częściowy pokazujemy od razu, a kolejne próby go uzupełniają.
+                // Komunikat z przyczyną (znika po 10 s) tylko gdy po dwóch próbach nie ma żadnych danych,
                 // żeby było wiadomo, że fotoradarów nie ma, a nie że ich po prostu brak na trasie.
+                val cacheFile = java.io.File(app.filesDir, "cameras_cache.json")
+                val waits = longArrayOf(20_000L, 60_000L, 120_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L)
                 var lastError: Exception? = null
-                for (attempt in 0 until 2) {
+                var gotAny = false
+                for (attempt in 0..waits.size) {
                     try {
-                        val cams = withContext(Dispatchers.IO) { CameraSearch.alongRoute(route) }
-                        update { it.copy(cameras = cams) }
+                        val res = withContext(Dispatchers.IO) { CameraSearch.search(route, cacheFile) }
+                        if (_state.value.route == null) return@launch   // trasa już zamknięta
+                        update { it.copy(cameras = res.cameras) }
+                        gotAny = true
                         lastError = null
-                        break
+                        if (res.complete) break
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         lastError = e
-                        if (attempt == 0) delay(20_000L)
                     }
-                }
-                val err = lastError
-                if (err != null) {
-                    val text = "Fotoradary niedostępne: " + (err.message ?: "błąd").replace('\n', ' ').trim().take(140)
-                    update { if (it.message == null) it.copy(message = text) else it }
-                    delay(10_000L)
-                    update { if (it.message == text) it.copy(message = null) else it }
+                    val err = lastError
+                    if (attempt == 1 && !gotAny && err != null) {
+                        val text = "Fotoradary niedostępne: " + (err.message ?: "błąd").replace('\n', ' ').trim().take(140)
+                        update { if (it.message == null) it.copy(message = text) else it }
+                        scope.launch {
+                            delay(10_000L)
+                            update { if (it.message == text) it.copy(message = null) else it }
+                        }
+                    }
+                    if (attempt < waits.size) delay(waits[attempt])
                 }
             }
         }

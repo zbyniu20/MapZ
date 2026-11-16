@@ -47,16 +47,10 @@ fun CockpitStartButton(
     icon: ImageVector? = AppIcon.Play
 ) {
     val source = remember { MutableInteractionSource() }
-    val glow = if (enabled) {
-        rememberInfiniteTransition(label = "startGlow").animateFloat(
-            initialValue = 0.16f, targetValue = 0.38f,
-            animationSpec = infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "startGlowValue"
-        )
-    } else null
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(50),
+        shape = CockpitShape.Pill,
         color = Color.Transparent,
         interactionSource = source,
         modifier = modifier
@@ -65,19 +59,8 @@ fun CockpitStartButton(
             .drawBehind {
                 val r = size.height / 2f
                 if (enabled) {
-                    val g = 6.dp.toPx()
-                    // Poświata dokładnie wokół przycisku (po tyle samo z każdej strony)
-                    drawRoundRect(
-                        Cockpit.Accent.copy(alpha = glow?.value ?: 0.2f),
-                        topLeft = Offset(-g, -g),
-                        size = Size(size.width + 2 * g, size.height + 2 * g),
-                        cornerRadius = CornerRadius(r + g)
-                    )
+                    // Płaskie wypełnienie akcentem (bez pulsującej poświaty i połysku)
                     drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(r))
-                    drawRoundRect(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.Transparent)),
-                        cornerRadius = CornerRadius(r)
-                    )
                 } else {
                     drawRoundRect(Cockpit.Inset, cornerRadius = CornerRadius(r))
                 }

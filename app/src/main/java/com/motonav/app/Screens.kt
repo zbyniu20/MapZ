@@ -180,7 +180,7 @@ private fun ScreenTextButton(
         modifier = modifier
             .heightIn(min = 48.dp)
             .pressScale(source)
-            .clip(RoundedCornerShape(50))
+            .clip(CockpitShape.Pill)
             .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -402,7 +402,7 @@ fun SearchScreen(
                 }
             },
             singleLine = true,
-            shape = RoundedCornerShape(28.dp),
+            shape = CockpitShape.Sheet,
             colors = screenFieldColors(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             // "Szukaj" na klawiaturze wybiera pierwszą podpowiedź
@@ -737,6 +737,25 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
+            SectionTitle("Wygląd paneli")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ProfilePill("Ciemny", settings.panelTheme != "light") {
+                    onSettingsChange(settings.copy(panelTheme = "dark"))
+                }
+                ProfilePill("Jasny", settings.panelTheme == "light") {
+                    onSettingsChange(settings.copy(panelTheme = "light"))
+                }
+            }
+            Text(
+                "Menu, ustawienia i panele nawigacji Cockpit. Jasny jest czytelniejszy w pełnym słońcu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
             SectionTitle("Nawigacja")
             Text(
                 "Dźwięk nawigacji",
@@ -797,7 +816,7 @@ fun SettingsScreen(
                 onValueChange = { keyText = it.trim() },
                 label = { Text("Klucz TomTom") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = CockpitShape.Card,
                 colors = screenFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
@@ -829,7 +848,7 @@ fun SettingsScreen(
                 onValueChange = { serverKeyText = it.trim() },
                 label = { Text("Hasło serwera (opcjonalne)") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = CockpitShape.Card,
                 colors = screenFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             )
@@ -860,7 +879,7 @@ fun SettingsScreen(
                     val voiceSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Surface(
                         onClick = { voiceMenu = true },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = CockpitShape.Card,
                         color = Cockpit.Panel,
                         border = BorderStroke(1.dp, Cockpit.Line),
                         interactionSource = voiceSource,
@@ -1044,7 +1063,7 @@ fun OfflineMapsScreen(
                 ) {
                     Column(modifier = Modifier.cockpitDepth(20.dp).padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Pobieram: $name", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                            Text((if (controller.downloadingUpdate) "Aktualizuję: " else "Pobieram: ") + name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                 color = Cockpit.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f))
                             Text("${controller.downloadPercent}%", fontFamily = NumberFont, fontSize = 22.sp,
@@ -1063,6 +1082,13 @@ fun OfflineMapsScreen(
                 Text(it, style = MaterialTheme.typography.bodySmall, color = Cockpit.Accent,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
+
+            SettingSwitch(
+                title = "Aktualizuj mapy automatycznie",
+                subtitle = "Gdy pojawi się nowa wersja danych map. Tylko przez Wi-Fi, gdy aplikacja jest otwarta.",
+                checked = controller.autoUpdate,
+                onChange = { controller.changeAutoUpdate(it) }
+            )
 
             SectionTitle("Pobierz")
             OfflineOption(
@@ -1096,12 +1122,13 @@ fun OfflineMapsScreen(
                             Text(area.name, style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 String.format(Locale.US, "%.0f MB", area.sizeBytes / 1_048_576.0) +
-                                        if (area.complete) " · gotowe" else " · ${area.percent}%",
+                                        (if (area.complete) " · gotowe" else " · ${area.percent}%") +
+                                        (area.dataDate?.let { " · dane z $it" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { controller.delete(area.id) }) {
+                        IconButton(onClick = { controller.delete(area.ids) }) {
                             Icon(AppIcon.Delete, contentDescription = "Usuń",
                                 tint = Cockpit.TextDim)
                         }
@@ -1121,7 +1148,7 @@ private fun OfflineOption(title: String, subtitle: String, enabled: Boolean, onC
             Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
         }
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = CockpitShape.Pill,
             color = if (enabled) Cockpit.Accent.copy(alpha = 0.16f) else Color.Transparent,
             border = BorderStroke(1.dp, if (enabled) Cockpit.Accent.copy(alpha = 0.7f) else Cockpit.Line)
         ) {
