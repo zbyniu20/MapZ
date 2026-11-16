@@ -1,0 +1,470 @@
+{
+  "app/build.gradle.kts": {
+    "mtime": 1794818420.3123572,
+    "seen": 1794826263.8203857,
+    "ast_hash": "29f07649e8988901590c84f7f97a0c1d",
+    "semantic_hash": ""
+  },
+  "app/release/output-metadata.json": {
+    "mtime": 1793699671.1632898,
+    "seen": 1794811287.2361975,
+    "ast_hash": "cf5f928fc0b7d29cd5cc0aa83c83456b",
+    "semantic_hash": "cf5f928fc0b7d29cd5cc0aa83c83456b"
+  },
+  "app/src/androidTest/java/com/motonav/app/ExampleInstrumentedTest.kt": {
+    "mtime": 1793008599.925,
+    "seen": 1794811287.2362025,
+    "ast_hash": "39e82a1bee2802c742a1c466c1415105",
+    "semantic_hash": "39e82a1bee2802c742a1c466c1415105"
+  },
+  "app/src/main/java/com/motonav/app/AppIcons.kt": {
+    "mtime": 1794673462.6613917,
+    "seen": 1794811287.2362053,
+    "ast_hash": "27c0ea674ee66bcd7b3c5a483be3f1c3",
+    "semantic_hash": "27c0ea674ee66bcd7b3c5a483be3f1c3"
+  },
+  "app/src/main/java/com/motonav/app/CarBridge.kt": {
+    "mtime": 1793443260.1024883,
+    "seen": 1794811287.2362072,
+    "ast_hash": "20a45f56a808746bbe0b30a5165e4d6a",
+    "semantic_hash": "20a45f56a808746bbe0b30a5165e4d6a"
+  },
+  "app/src/main/java/com/motonav/app/CarMapRenderer.kt": {
+    "mtime": 1794812552.6761048,
+    "seen": 1794817770.612226,
+    "ast_hash": "aa5a70e29f0c87480ab159cfe526bdd7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/ClassicNav.kt": {
+    "mtime": 1794820972.9400036,
+    "seen": 1794826263.8204021,
+    "ast_hash": "798aebb9c8a9b376710a0f80182ecb7b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Cockpit.kt": {
+    "mtime": 1794156295.294452,
+    "seen": 1794811287.2362142,
+    "ast_hash": "daf0f059b862d2ca30e8ef40841712c2",
+    "semantic_hash": "daf0f059b862d2ca30e8ef40841712c2"
+  },
+  "app/src/main/java/com/motonav/app/CockpitControls.kt": {
+    "mtime": 1794827175.5656326,
+    "seen": 1794827567.889628,
+    "ast_hash": "90c367922e9666d04deeff43e31e41e9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/CockpitDialogs.kt": {
+    "mtime": 1794823758.7918265,
+    "seen": 1794826263.8204074,
+    "ast_hash": "692bf56c241fd5ec52c58dd049fd1ac9",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/CockpitFx.kt": {
+    "mtime": 1794827189.7814453,
+    "seen": 1794827567.8896346,
+    "ast_hash": "75451f2016ac291259017d1be86aca09",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/CockpitManeuverIcons.kt": {
+    "mtime": 1794576378.812,
+    "seen": 1794811287.2362242,
+    "ast_hash": "6c19d97976322a1ef70004210d7bec98",
+    "semantic_hash": "6c19d97976322a1ef70004210d7bec98"
+  },
+  "app/src/main/java/com/motonav/app/CockpitMarker.kt": {
+    "mtime": 1794675965.2292163,
+    "seen": 1794811287.2362266,
+    "ast_hash": "5ef5a96b0c1364ea602d3060a4ff7560",
+    "semantic_hash": "5ef5a96b0c1364ea602d3060a4ff7560"
+  },
+  "app/src/main/java/com/motonav/app/CockpitStates.kt": {
+    "mtime": 1794575815.048,
+    "seen": 1794811287.2362287,
+    "ast_hash": "95c9c0d4e8137b169bcd0be379ce0b85",
+    "semantic_hash": "95c9c0d4e8137b169bcd0be379ce0b85"
+  },
+  "app/src/main/java/com/motonav/app/CurveProfile.kt": {
+    "mtime": 1794334833.28,
+    "seen": 1794811287.2362306,
+    "ast_hash": "7c60f67d3946ba2323035c59f12881cb",
+    "semantic_hash": "7c60f67d3946ba2323035c59f12881cb"
+  },
+  "app/src/main/java/com/motonav/app/CurveStrip.kt": {
+    "mtime": 1794826094.3584998,
+    "seen": 1794826263.8204172,
+    "ast_hash": "0d8c05fb6f77051fe74ec02ab1b0c201",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Extras.kt": {
+    "mtime": 1794817833.0741768,
+    "seen": 1794826263.820419,
+    "ast_hash": "6a3b15a3387896a77773c20879cda73b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/FeatureScreens.kt": {
+    "mtime": 1794827181.592076,
+    "seen": 1794827567.889649,
+    "ast_hash": "ae8350ac82dec2843af876b39ad69b3d",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Features.kt": {
+    "mtime": 1794673910.1256113,
+    "seen": 1794811287.23624,
+    "ast_hash": "59e75a000581c7c3c782a0b147bd952a",
+    "semantic_hash": "59e75a000581c7c3c782a0b147bd952a"
+  },
+  "app/src/main/java/com/motonav/app/FuelTile.kt": {
+    "mtime": 1794673895.5453956,
+    "seen": 1794811287.2362418,
+    "ast_hash": "6d6995b470f43da50f22ac1d2d745672",
+    "semantic_hash": "6d6995b470f43da50f22ac1d2d745672"
+  },
+  "app/src/main/java/com/motonav/app/GmNav.kt": {
+    "mtime": 1794827266.3609354,
+    "seen": 1794827567.8896568,
+    "ast_hash": "28ecc0263760a38dc57c8fe111976d33",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Gpx.kt": {
+    "mtime": 1793446315.084,
+    "seen": 1794811287.2362463,
+    "ast_hash": "7cd5e9b46ed89915c9f8cbe192b9b402",
+    "semantic_hash": "7cd5e9b46ed89915c9f8cbe192b9b402"
+  },
+  "app/src/main/java/com/motonav/app/MainActivity.kt": {
+    "mtime": 1794823730.9763744,
+    "seen": 1794826263.8204286,
+    "ast_hash": "590f63cdde670147cde5f836c12ce059",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/ManeuverIcons.kt": {
+    "mtime": 1794822767.3614192,
+    "seen": 1794826263.8204303,
+    "ast_hash": "e6a655b1a6abd140525b25fa5afe3c57",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapDialogs.kt": {
+    "mtime": 1794819765.4456892,
+    "seen": 1794826263.8204317,
+    "ast_hash": "5e303d4ca1e818b123e0a793c027b891",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapDrawer.kt": {
+    "mtime": 1794825492.087873,
+    "seen": 1794826263.8204334,
+    "ast_hash": "2d2d7ab7a0d334a38418d591ee206e31",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapLayers.kt": {
+    "mtime": 1794827304.5281518,
+    "seen": 1794827567.8896744,
+    "ast_hash": "1e47fe9764bbb6e8237dbe12b46da86e",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapMath.kt": {
+    "mtime": 1794673516.757531,
+    "seen": 1794811287.2362597,
+    "ast_hash": "1a92a0c158b12b7c86f64d10655d7a54",
+    "semantic_hash": "1a92a0c158b12b7c86f64d10655d7a54"
+  },
+  "app/src/main/java/com/motonav/app/MapScreen.kt": {
+    "mtime": 1794826108.754883,
+    "seen": 1794826263.8204389,
+    "ast_hash": "e743a8cf2fb637e6784792dc7612c137",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapStyleTweaks.kt": {
+    "mtime": 1794675842.3236814,
+    "seen": 1794811287.2362638,
+    "ast_hash": "6a637e86374eaf790aaa47b30b9d8a43",
+    "semantic_hash": "6a637e86374eaf790aaa47b30b9d8a43"
+  },
+  "app/src/main/java/com/motonav/app/Motion.kt": {
+    "mtime": 1793443260.0369854,
+    "seen": 1794811287.2362657,
+    "ast_hash": "5c6cad012c3533b0e8faac2d7c3b29e7",
+    "semantic_hash": "5c6cad012c3533b0e8faac2d7c3b29e7"
+  },
+  "app/src/main/java/com/motonav/app/MotoCarApp.kt": {
+    "mtime": 1793446399.857,
+    "seen": 1794811287.2362678,
+    "ast_hash": "da0343347d78075ab1ae71620c69bf29",
+    "semantic_hash": "da0343347d78075ab1ae71620c69bf29"
+  },
+  "app/src/main/java/com/motonav/app/MotoTheme.kt": {
+    "mtime": 1794827202.874453,
+    "seen": 1794827567.8896902,
+    "ast_hash": "735a049d3574c729d52483e3dfe7d780",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/NavForegroundService.kt": {
+    "mtime": 1793446300.472,
+    "seen": 1794811287.236272,
+    "ast_hash": "9c89b993f55c1c7e7dc19f614f518064",
+    "semantic_hash": "9c89b993f55c1c7e7dc19f614f518064"
+  },
+  "app/src/main/java/com/motonav/app/NavSession.kt": {
+    "mtime": 1794817841.7697191,
+    "seen": 1794826263.820451,
+    "ast_hash": "df5688a56f2e93117ffd93c798fd5257",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/NavText.kt": {
+    "mtime": 1794819447.490551,
+    "seen": 1794826263.8204527,
+    "ast_hash": "ad2b555eb1194d3cd782c1cb5ffabf01",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/NavigationEngine.kt": {
+    "mtime": 1794760373.3372264,
+    "seen": 1794811287.2362788,
+    "ast_hash": "c0ecf5340a10a7a5bfd0ed5e7a4d2bf4",
+    "semantic_hash": "c0ecf5340a10a7a5bfd0ed5e7a4d2bf4"
+  },
+  "app/src/main/java/com/motonav/app/Net.kt": {
+    "mtime": 1794129707.8249917,
+    "seen": 1794811287.2362812,
+    "ast_hash": "013bde116e717f28e4b09102e6e0cfd8",
+    "semantic_hash": "013bde116e717f28e4b09102e6e0cfd8"
+  },
+  "app/src/main/java/com/motonav/app/OfflineMaps.kt": {
+    "mtime": 1794822456.1887507,
+    "seen": 1794826263.8204575,
+    "ast_hash": "1f1a11da6218768fd0cc13309c6f64b0",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Overlays.kt": {
+    "mtime": 1794827485.097341,
+    "seen": 1794827567.8897073,
+    "ast_hash": "36b94a1296484c90ab2680f39292dbc7",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/PlaceSearch.kt": {
+    "mtime": 1794674716.377241,
+    "seen": 1794811287.2362876,
+    "ast_hash": "aaf099e36eaca9065f6969e2d8e689bf",
+    "semantic_hash": "aaf099e36eaca9065f6969e2d8e689bf"
+  },
+  "app/src/main/java/com/motonav/app/RouteApi.kt": {
+    "mtime": 1794576610.58,
+    "seen": 1794811287.2362897,
+    "ast_hash": "d566a80df87dbff2bc291284f930070c",
+    "semantic_hash": "d566a80df87dbff2bc291284f930070c"
+  },
+  "app/src/main/java/com/motonav/app/RouteBubbles.kt": {
+    "mtime": 1794576367.042,
+    "seen": 1794811287.2362921,
+    "ast_hash": "fc12713236003f25bbbeda7b9df89c40",
+    "semantic_hash": "fc12713236003f25bbbeda7b9df89c40"
+  },
+  "app/src/main/java/com/motonav/app/RouteCalcCache.kt": {
+    "mtime": 1794242991.519,
+    "seen": 1794811287.2362957,
+    "ast_hash": "71898fa026228262b5610c3688afd2f7",
+    "semantic_hash": "71898fa026228262b5610c3688afd2f7"
+  },
+  "app/src/main/java/com/motonav/app/RouteGradient.kt": {
+    "mtime": 1794332967.82,
+    "seen": 1794811287.236298,
+    "ast_hash": "60d771c85a3d6d56675f39041668fa47",
+    "semantic_hash": "60d771c85a3d6d56675f39041668fa47"
+  },
+  "app/src/main/java/com/motonav/app/Screens.kt": {
+    "mtime": 1794823752.964248,
+    "seen": 1794826263.8204687,
+    "ast_hash": "1fd04c269838328814f07f0178efec03",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/ServerConfig.kt": {
+    "mtime": 1793124469.395,
+    "seen": 1794811287.236303,
+    "ast_hash": "eef66e28db99a474d8ff16b49c396ffe",
+    "semantic_hash": "eef66e28db99a474d8ff16b49c396ffe"
+  },
+  "app/src/main/java/com/motonav/app/SmoothFollower.kt": {
+    "mtime": 1794817594.4783006,
+    "seen": 1794817770.6123004,
+    "ast_hash": "21b324aff54ed71d48a798abe35e31c8",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/SplashIntro.kt": {
+    "mtime": 1794823771.3244057,
+    "seen": 1794826263.8204734,
+    "ast_hash": "107ff1e4503daae848c0b5a519b74c4b",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/Storage.kt": {
+    "mtime": 1794823721.1403043,
+    "seen": 1794826263.820475,
+    "ast_hash": "7599c40654b8f1b665e40f5bab9b5634",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/TomTomSearch.kt": {
+    "mtime": 1794571968.492,
+    "seen": 1794811287.2363124,
+    "ast_hash": "7a025a6b59cb7871f733dbea98f85a98",
+    "semantic_hash": "7a025a6b59cb7871f733dbea98f85a98"
+  },
+  "app/src/main/java/com/motonav/app/VoiceGuide.kt": {
+    "mtime": 1793443260.0962112,
+    "seen": 1794811287.2363143,
+    "ast_hash": "04018fec036bb3b3b7ca5dd7dbc3bfe8",
+    "semantic_hash": "04018fec036bb3b3b7ca5dd7dbc3bfe8"
+  },
+  "app/src/main/java/com/motonav/app/ui/theme/Color.kt": {
+    "mtime": 1793008600.839,
+    "seen": 1794811287.2363167,
+    "ast_hash": "09f1b2fdcc043b3097239d836f805ceb",
+    "semantic_hash": "09f1b2fdcc043b3097239d836f805ceb"
+  },
+  "app/src/main/java/com/motonav/app/ui/theme/Theme.kt": {
+    "mtime": 1793008601.392,
+    "seen": 1794811287.236319,
+    "ast_hash": "f0f2c6a2cfa9c36c7e9f6b0f36dbf883",
+    "semantic_hash": "f0f2c6a2cfa9c36c7e9f6b0f36dbf883"
+  },
+  "app/src/main/java/com/motonav/app/ui/theme/Type.kt": {
+    "mtime": 1793008600.853,
+    "seen": 1794811287.2363212,
+    "ast_hash": "ebcaf7e5bbbe22c597a9eb89cece701e",
+    "semantic_hash": "ebcaf7e5bbbe22c597a9eb89cece701e"
+  },
+  "app/src/test/java/com/motonav/app/ExampleUnitTest.kt": {
+    "mtime": 1793008599.884,
+    "seen": 1794811287.2363236,
+    "ast_hash": "50cdc456c10f8a956b53fe244952a802",
+    "semantic_hash": "50cdc456c10f8a956b53fe244952a802"
+  },
+  "build.gradle.kts": {
+    "mtime": 1793008601.055,
+    "seen": 1794811287.2363262,
+    "ast_hash": "f49e4fcefdb4de67e72283440b2f3b75",
+    "semantic_hash": "f49e4fcefdb4de67e72283440b2f3b75"
+  },
+  "gradlew": {
+    "mtime": 1793008598.187,
+    "seen": 1794811287.2363284,
+    "ast_hash": "266606e78242737ef3da02a80ea0564d",
+    "semantic_hash": "266606e78242737ef3da02a80ea0564d"
+  },
+  "settings.gradle.kts": {
+    "mtime": 1793008599.24,
+    "seen": 1794811287.236331,
+    "ast_hash": "e43f9ef66e107e6d1f97632d98444aef",
+    "semantic_hash": "e43f9ef66e107e6d1f97632d98444aef"
+  },
+  "CLAUDE.md": {
+    "mtime": 1794811911.873039,
+    "seen": 1794811954.791135,
+    "ast_hash": "877c95a1a3a05085b0179ea35df0f1d1",
+    "semantic_hash": ""
+  },
+  ".claude/settings.json": {
+    "mtime": 1794811911.8941848,
+    "seen": 1794811954.791019,
+    "ast_hash": "4ba9222ea31933b30192094386af1fe0",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/motonav/app/MapScreenEffects.kt": {
+    "mtime": 1794811704.435201,
+    "seen": 1794811954.791083,
+    "ast_hash": "19147ee749d748dba8204a86fe64a26c",
+    "semantic_hash": ""
+  },
+  "app/src/main/ic_launcher-playstore.png": {
+    "mtime": 1793175634.811,
+    "seen": 1794811954.7911367,
+    "ast_hash": "fbc815035a97ffb6b4885a849b07b7e7",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-hdpi/ic_launcher.webp": {
+    "mtime": 1793175635.016,
+    "seen": 1794811954.7911384,
+    "ast_hash": "a8aaead7f6f3e71d58926662a79d97bb",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-hdpi/ic_launcher_foreground.webp": {
+    "mtime": 1793175634.981,
+    "seen": 1794811954.7911396,
+    "ast_hash": "4a04603e7a1624e629e448af3eb1fb8b",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-hdpi/ic_launcher_round.webp": {
+    "mtime": 1793175635.166,
+    "seen": 1794811954.791141,
+    "ast_hash": "e1d34aa89930345255b05647df9819cd",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-mdpi/ic_launcher.webp": {
+    "mtime": 1793175634.831,
+    "seen": 1794811954.7911427,
+    "ast_hash": "c09ac57f52352c1d4c2b34a27fccc6d1",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-mdpi/ic_launcher_foreground.webp": {
+    "mtime": 1793175635.491,
+    "seen": 1794811954.791144,
+    "ast_hash": "11b621eeed438cd14ddf37774f20815d",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-mdpi/ic_launcher_round.webp": {
+    "mtime": 1793175634.846,
+    "seen": 1794811954.7911453,
+    "ast_hash": "b04d28b868080e9cb50837d1447a462f",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xhdpi/ic_launcher.webp": {
+    "mtime": 1793175635.099,
+    "seen": 1794811954.7911468,
+    "ast_hash": "c18253981130d907f860a924b12a89ee",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1793175635.078,
+    "seen": 1794811954.7911482,
+    "ast_hash": "4d6072464efe3ee8760d985634a2bc4d",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp": {
+    "mtime": 1793175635.003,
+    "seen": 1794811954.7911499,
+    "ast_hash": "09510cbcc944ce6625b08ed6a5229b31",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxhdpi/ic_launcher.webp": {
+    "mtime": 1793175634.881,
+    "seen": 1794811954.791151,
+    "ast_hash": "77cfc253843f805a910c36af4c33e535",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1793175635.298,
+    "seen": 1794811954.7911525,
+    "ast_hash": "6c17d931dfdf3a4c9b1f2bacaa1bb41c",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp": {
+    "mtime": 1793175635.456,
+    "seen": 1794811954.791154,
+    "ast_hash": "2e6d46bf07c8221e20c423cd27ca5a2d",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp": {
+    "mtime": 1793175635.151,
+    "seen": 1794811954.7911558,
+    "ast_hash": "deeb8b120fe3dd4fa0b0638f71d92933",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1793175635.421,
+    "seen": 1794811954.791157,
+    "ast_hash": "dcf41689a55e2343e24594449880e3c6",
+    "semantic_hash": ""
+  },
+  "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp": {
+    "mtime": 1793175634.938,
+    "seen": 1794811954.7911582,
+    "ast_hash": "24e41448629f5d5a094587d051a23668",
+    "semantic_hash": ""
+  }
+}

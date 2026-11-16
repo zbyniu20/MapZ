@@ -1,0 +1,274 @@
+package com.motonav.app
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+const val MY_POSITION_LABEL = "Moja pozycja"
+
+/** Miejsce znalezione w wyszukiwarce, np. "Arnhem" albo "Dorpsstraat 12". */
+data class Place(val name: String, val detail: String, val point: GeoPoint, val city: String = "")
+
+/** Punkt trasy z nazwą wyświetlaną na liście. */
+data class Waypoint(val point: GeoPoint, val label: String)
+
+/** Trasa zapisana w historii. */
+data class SavedRoute(
+    val name: String,
+    val waypoints: List<Waypoint>,
+    val profile: String,
+    val distanceM: Double,
+    val timeMs: Long,
+    val savedAt: Long,
+    val folder: String = "",                    // folder w „Moich trasach”
+    val shape: List<GeoPoint> = emptyList()     // uproszczony kształt (miniatura)
+)
+
+/** Ustawienia aplikacji. */
+data class AppSettings(
+    val defaultProfile: String = "kreta",
+    val voiceOn: Boolean = true,
+    val voiceMode: String = "all",       // all = wszystkie dźwięki, important = tylko ważne alerty, off = cicho
+    val simulate: Boolean = false,
+    val mapStyle: String = "auto",       // auto = jasna w dzień, ciemna w nocy
+    val avoid: AvoidOptions = AvoidOptions(),
+    val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
+    val curveWarnings: Boolean = true,   // ostrzeżenia o ostrych zakrętach
+    val cameraWarnings: Boolean = true,  // fotoradary i odcinkowe pomiary
+    val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
+    val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
+    val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
+    val rideMode: Boolean = false,
+    val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
+    val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
+    val wetRoad: Boolean = false,
+    val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
+)
+
+/** Zapisuje dane w pamięci telefonu (zostają po zamknięciu aplikacji). */
+class AppStorage(context: Context) {
+
+    private val prefs = context.getSharedPreferences("motonav", Context.MODE_PRIVATE)
+
+    // ---------- Dom ----------
+
+    fun loadHome(): Place? {
+        val raw = prefs.getString(KEY_HOME, null) ?: return null
+        return try { placeFromJson(JSONObject(raw)) } catch (e: Exception) { null }
+    }
+
+    fun saveHome(place: Place?) {
+        val editor = prefs.edit()
+        if (place == null) editor.remove(KEY_HOME) else editor.putString(KEY_HOME, placeToJson(place).toString())
+        editor.apply()
+    }
+
+    // ---------- Praca ----------
+
+    fun loadWork(): Place? {
+        val raw = prefs.getString(KEY_WORK, null) ?: return null
+        return try { placeFromJson(JSONObject(raw)) } catch (e: Exception) { null }
+    }
+
+    fun saveWork(place: Place?) {
+        val editor = prefs.edit()
+        if (place == null) editor.remove(KEY_WORK) else editor.putString(KEY_WORK, placeToJson(place).toString())
+        editor.apply()
+    }
+
+    // ---------- Ulubione ----------
+
+    fun loadFavorites(): List<Place> = readArray(KEY_FAVORITES) { placeFromJson(it) }
+
+    fun saveFavorites(list: List<Place>) = writeArray(KEY_FAVORITES, list.map { placeToJson(it) })
+
+    fun isSamePlace(a: Place, b: Place) = samePlace(a, b)
+
+    // ---------- Ostatnie miejsca ----------
+
+    fun loadRecentPlaces(): List<Place> = readArray(KEY_PLACES) { placeFromJson(it) }
+
+    fun addRecentPlace(place: Place): List<Place> {
+        val list = (listOf(place) + loadRecentPlaces().filterNot { samePlace(it, place) }).take(MAX_ITEMS)
+        writeArray(KEY_PLACES, list.map { placeToJson(it) })
+        return list
+    }
+
+    fun clearRecentPlaces() = prefs.edit().remove(KEY_PLACES).apply()
+
+    // ---------- Ostatnie trasy ----------
+
+    fun loadRecentRoutes(): List<SavedRoute> = readArray(KEY_ROUTES) { routeFromJson(it) }
+
+    fun addRecentRoute(route: SavedRoute): List<SavedRoute> {
+        val list = (listOf(route) + loadRecentRoutes().filterNot { sameRoute(it, route) }).take(MAX_ITEMS)
+        writeArray(KEY_ROUTES, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun clearRecentRoutes() = prefs.edit().remove(KEY_ROUTES).apply()
+
+    // ---------- Ustawienia ----------
+
+    fun loadSettings(): AppSettings = AppSettings(
+        defaultProfile = prefs.getString("set_profile", "kreta") ?: "kreta",
+        voiceOn = prefs.getBoolean("set_voice", true),
+        voiceMode = prefs.getString("set_voice_mode", null) ?: (if (prefs.getBoolean("set_voice", true)) "all" else "off"),
+        simulate = prefs.getBoolean("set_simulate", false),
+        mapStyle = prefs.getString("set_map_style", "auto") ?: "auto",
+        avoid = AvoidOptions(
+            highways = prefs.getBoolean("avoid_highways", false),
+            ferries = prefs.getBoolean("avoid_ferries", false),
+            unpaved = prefs.getBoolean("avoid_unpaved", false)
+        ),
+        showFuel = prefs.getBoolean("set_show_fuel", true),
+        curveWarnings = prefs.getBoolean("set_curves", true),
+        cameraWarnings = prefs.getBoolean("set_cameras", true),
+        voiceName = prefs.getString("set_voice_name", "") ?: "",
+        tomtomKey = prefs.getString("set_tomtom_key", "") ?: "",
+        showTraffic = prefs.getBoolean("set_traffic", true),
+        rideMode = prefs.getBoolean("set_ride", false),
+        navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
+        panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
+        wetRoad = prefs.getBoolean("set_wet", false),
+        serverKey = prefs.getString("set_server_key", "") ?: ""
+    )
+
+    fun saveSettings(s: AppSettings) {
+        prefs.edit()
+            .putString("set_profile", s.defaultProfile)
+            .putBoolean("set_voice", s.voiceOn)
+            .putString("set_voice_mode", s.voiceMode)
+            .putBoolean("set_simulate", s.simulate)
+            .putString("set_map_style", s.mapStyle)
+            .putBoolean("avoid_highways", s.avoid.highways)
+            .putBoolean("avoid_ferries", s.avoid.ferries)
+            .putBoolean("avoid_unpaved", s.avoid.unpaved)
+            .putBoolean("set_show_fuel", s.showFuel)
+            .putBoolean("set_curves", s.curveWarnings)
+            .putBoolean("set_cameras", s.cameraWarnings)
+            .putString("set_voice_name", s.voiceName)
+            .putString("set_tomtom_key", s.tomtomKey.trim())
+            .putBoolean("set_traffic", s.showTraffic)
+            .putBoolean("set_ride", s.rideMode)
+            .putString("set_nav_style", s.navStyle)
+            .putString("set_panel_theme", s.panelTheme)
+            .putBoolean("set_wet", s.wetRoad)
+            .putString("set_server_key", s.serverKey.trim())
+            .apply()
+    }
+
+    // ---------- Pomocnicze ----------
+
+    private fun samePlace(a: Place, b: Place) =
+        a.name == b.name && Geo.distance(a.point, b.point) < 50
+
+    private fun sameRoute(a: SavedRoute, b: SavedRoute): Boolean {
+        if (a.profile != b.profile || a.waypoints.size != b.waypoints.size) return false
+        return a.waypoints.indices.all { i ->
+            Geo.distance(a.waypoints[i].point, b.waypoints[i].point) < 50
+        }
+    }
+
+    private fun <T> readArray(key: String, parse: (JSONObject) -> T): List<T> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { parse(arr.getJSONObject(it)) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun writeArray(key: String, items: List<JSONObject>) {
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    private fun pointToJson(p: GeoPoint) = JSONObject().put("lat", p.lat).put("lon", p.lon)
+    private fun pointFromJson(o: JSONObject) = GeoPoint(o.getDouble("lat"), o.getDouble("lon"))
+
+    private fun placeToJson(p: Place) = JSONObject()
+        .put("name", p.name).put("detail", p.detail).put("city", p.city).put("point", pointToJson(p.point))
+
+    private fun placeFromJson(o: JSONObject) = Place(
+        name = o.optString("name", ""),
+        detail = o.optString("detail", ""),
+        point = pointFromJson(o.getJSONObject("point")),
+        city = o.optString("city", "")
+    )
+
+    private fun routeToJson(r: SavedRoute): JSONObject {
+        val wps = JSONArray()
+        r.waypoints.forEach { wps.put(JSONObject().put("label", it.label).put("point", pointToJson(it.point))) }
+        return JSONObject()
+            .put("name", r.name).put("profile", r.profile)
+            .put("distance", r.distanceM).put("time", r.timeMs)
+            .put("savedAt", r.savedAt).put("waypoints", wps)
+            .put("folder", r.folder)
+            .put("shape", JSONArray().apply { r.shape.forEach { put(JSONArray().put(it.lat).put(it.lon)) } })
+    }
+
+    private fun routeFromJson(o: JSONObject): SavedRoute {
+        val wps = o.getJSONArray("waypoints")
+        return SavedRoute(
+            name = o.optString("name", "Trasa"),
+            waypoints = (0 until wps.length()).map { i ->
+                val w = wps.getJSONObject(i)
+                Waypoint(pointFromJson(w.getJSONObject("point")), w.optString("label", "Punkt"))
+            },
+            profile = o.optString("profile", "kreta"),
+            distanceM = o.optDouble("distance", 0.0),
+            timeMs = o.optLong("time", 0L),
+            savedAt = o.optLong("savedAt", 0L),
+            folder = o.optString("folder", ""),
+            shape = o.optJSONArray("shape")?.let { arr ->
+                (0 until arr.length()).map { i -> arr.getJSONArray(i).let { GeoPoint(it.getDouble(0), it.getDouble(1)) } }
+            } ?: emptyList()
+        )
+    }
+
+    // ---------- Moje trasy (biblioteka) ----------
+
+    fun loadLibrary(): List<SavedRoute> = readArray(KEY_LIBRARY) { routeFromJson(it) }
+
+    fun saveToLibrary(route: SavedRoute): List<SavedRoute> {
+        val list = listOf(route) + loadLibrary()
+        writeArray(KEY_LIBRARY, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun removeFromLibrary(savedAt: Long): List<SavedRoute> {
+        val list = loadLibrary().filterNot { it.savedAt == savedAt }
+        writeArray(KEY_LIBRARY, list.map { routeToJson(it) })
+        return list
+    }
+
+    // ---------- Zapisane pętle ----------
+
+    fun loadLoops(): List<SavedRoute> = readArray(KEY_LOOPS) { routeFromJson(it) }
+
+    fun addLoop(route: SavedRoute): List<SavedRoute> {
+        val list = (listOf(route) + loadLoops()).take(MAX_ITEMS)
+        writeArray(KEY_LOOPS, list.map { routeToJson(it) })
+        return list
+    }
+
+    fun removeLoop(savedAt: Long): List<SavedRoute> {
+        val list = loadLoops().filterNot { it.savedAt == savedAt }
+        writeArray(KEY_LOOPS, list.map { routeToJson(it) })
+        return list
+    }
+
+    companion object {
+        private const val KEY_HOME = "home"
+        private const val KEY_WORK = "work"
+        private const val KEY_LOOPS = "loops"
+        private const val KEY_LIBRARY = "library"
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_PLACES = "recent_places"
+        private const val KEY_ROUTES = "recent_routes"
+        private const val MAX_ITEMS = 20
+    }
+}

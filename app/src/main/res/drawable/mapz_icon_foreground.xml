@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Znak MapZ: kręta droga w kolorze limonki z przerywaną linią i strzałką nawigacji -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- poświata drogi -->
+    <path
+        android:pathData="M42,84 C33,71 45,65 55,61 C67,56 66,50 66,42"
+        android:strokeColor="#A8DD24"
+        android:strokeAlpha="0.22"
+        android:strokeWidth="15"
+        android:strokeLineCap="round" />
+    <!-- droga -->
+    <path
+        android:pathData="M42,84 C33,71 45,65 55,61 C67,56 66,50 66,42"
+        android:strokeColor="#A8DD24"
+        android:strokeWidth="8.5"
+        android:strokeLineCap="round" />
+    <!-- przerywana linia środkowa -->
+    <path
+        android:pathData="M40.60,81.73 L40.23,81.01 L39.91,80.31 L39.63,79.61 L39.39,78.94 M38.83,75.26 L38.89,74.47 L39.01,73.71 L39.20,72.97 L39.44,72.26 M41.38,69.12 L41.86,68.59 L42.38,68.07 L42.93,67.57 L43.51,67.08 L43.63,66.98 M46.70,64.90 L47.34,64.53 L47.99,64.18 L48.65,63.83 L49.32,63.49 L49.46,63.42 M52.80,61.90 L53.49,61.62 L54.17,61.33 L54.85,61.06 L55.62,60.74 M58.92,59.08 L59.63,58.64 L60.30,58.20 L60.92,57.75 L61.49,57.30 L61.54,57.25 M63.97,54.59 L64.38,53.92 L64.74,53.23 L65.04,52.53 L65.29,51.82 L65.32,51.72 M65.94,48.17 L65.98,47.43 L66.01,46.68 L66.02,45.91 L66.02,45.13 L66.02,45.02"
+        android:strokeColor="#14181E"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round" />
+    <!-- strzałka nawigacji -->
+    <path
+        android:pathData="M66,19 L75,37 L66,32 L57,37 Z"
+        android:fillColor="#FFFFFF"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.5"
+        android:strokeLineJoin="round" />
+</vector>

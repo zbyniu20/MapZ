@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   Reguły kopii zapasowej dla Androida 12 i nowszych.
+   Plik ustawień "motonav" zawiera klucz TomTom i hasło serwera tras,
+   więc nie trafia do kopii w chmurze Google. Przeniesienie z telefonu na telefon
+   (kablem) działa bez zmian.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="motonav.xml" />
+    </cloud-backup>
+</data-extraction-rules>

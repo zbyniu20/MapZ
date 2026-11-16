@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   Reguły kopii zapasowej dla Androida do 11 (od 12 działa data_extraction_rules.xml).
+   Plik ustawień "motonav" zawiera klucz TomTom i hasło serwera tras,
+   więc nie trafia do kopii w chmurze Google.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="motonav.xml" />
+</full-backup-content>
