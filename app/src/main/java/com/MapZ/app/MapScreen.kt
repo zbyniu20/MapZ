@@ -863,7 +863,7 @@ fun MapScreen(mapView: MapView) {
             m.uiSettings.isCompassEnabled = true
             m.uiSettings.setCompassMargins(0, with(density) { 150.dp.roundToPx() }, with(density) { 16.dp.roundToPx() }, 0)
             m.cameraPosition = CameraPosition.Builder()
-                .target(nav.location?.let { LatLng(it.lat, it.lon) } ?: LatLng(52.15, 5.3))
+                .target(nav.location?.let { LatLng(it.lat, it.lon) } ?: LatLng(52.2297, 21.0122))
                 .zoom(if (nav.location != null) 11.0 else 6.5)
                 .build()
 

@@ -315,7 +315,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             map = m
             m.uiSettings.isCompassEnabled = false
             m.addOnCameraIdleListener { scheduleViewFuel() }
-            m.cameraPosition = CameraPosition.Builder().target(LatLng(52.15, 5.3)).zoom(8.0).build()
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(52.2297, 21.0122)).zoom(8.0).build()
 
             loadStyle(m)
         }
