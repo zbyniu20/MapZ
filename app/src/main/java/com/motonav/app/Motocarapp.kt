@@ -175,7 +175,6 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
     private val navigationManager = carContext.getCarService(NavigationManager::class.java)
     private var state = NavSession.state.value
     private var hostKnowsWeNavigate = false
-    private val iconCache = mutableMapOf<Int, CarIcon>()
 
     init {
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
@@ -283,68 +282,8 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
             .setActionStrip(strip.build())
             .setMapActionStrip(mapStrip.build())
 
-        val progress = s.progress
-        when {
-            s.planning -> builder.setNavigationInfo(RoutingInfo.Builder().setLoading(true).build())
-
-            !s.navigating && s.message != null -> builder.setNavigationInfo(
-                MessageInfo.Builder("Uwaga").setText(s.message).build()
-            )
-
-            !s.navigating -> builder.setNavigationInfo(
-                MessageInfo.Builder("Dokąd jedziemy?")
-                    .setText("Stuknij „Cel” albo „Szukaj”, albo zaplanuj trasę w telefonie")
-                    .build()
-            )
-
-            s.arrived -> builder.setNavigationInfo(
-                MessageInfo.Builder("Jesteś u celu").setText(s.waypoints.lastOrNull()?.label ?: "").build()
-            )
-
-            progress == null -> builder.setNavigationInfo(RoutingInfo.Builder().setLoading(true).build())
-
-            else -> {
-                val p = progress ?: return builder.build()
-                val next = p.nextInstruction
-                val sign = next?.sign ?: Sign.CONTINUE
-                // Krótszy tekst (bez nazwy kierunku), żeby karta manewru była mniejsza
-                val baseText = if (s.rerouting) "Wyznaczam nową trasę…" else (next?.text ?: "Jedź dalej")
-                val full = s.delayNote?.let { "$it · $baseText" } ?: baseText
-                val text = full.substringBefore(" i jedź").substringBefore(" w kierunku")
-                val step = Step.Builder(text)
-                    .setManeuver(Maneuver.Builder(maneuverType(sign)).setIcon(arrowIcon(sign)).build())
-                    .build()
-                val routing = RoutingInfo.Builder().setCurrentStep(step, carDistance(p.distanceToNextM))
-                builder.setNavigationInfo(routing.build())
-                builder.setDestinationTravelEstimate(
-                    TravelEstimate.Builder(
-                        carDistance(p.remainingM),
-                        DateTimeWithZone.create(System.currentTimeMillis() + p.remainingTimeMs, TimeZone.getDefault())
-                    ).setRemainingTimeSeconds(p.remainingTimeMs / 1000).build()
-                )
-            }
-        }
+        // Kartę manewru i komunikaty (jak na telefonie, styl Cockpit) rysuje CarMapRenderer na mapie, więc bez kart hosta
         return builder.build()
-    }
-
-    private fun maneuverType(sign: Int): Int = when (sign) {
-        Sign.LEFT -> Maneuver.TYPE_TURN_NORMAL_LEFT
-        Sign.SLIGHT_LEFT -> Maneuver.TYPE_TURN_SLIGHT_LEFT
-        Sign.SHARP_LEFT -> Maneuver.TYPE_TURN_SHARP_LEFT
-        Sign.RIGHT -> Maneuver.TYPE_TURN_NORMAL_RIGHT
-        Sign.SLIGHT_RIGHT -> Maneuver.TYPE_TURN_SLIGHT_RIGHT
-        Sign.SHARP_RIGHT -> Maneuver.TYPE_TURN_SHARP_RIGHT
-        Sign.KEEP_LEFT -> Maneuver.TYPE_KEEP_LEFT
-        Sign.KEEP_RIGHT -> Maneuver.TYPE_KEEP_RIGHT
-        Sign.U_TURN_LEFT, Sign.U_TURN_UNKNOWN -> Maneuver.TYPE_U_TURN_LEFT
-        Sign.U_TURN_RIGHT -> Maneuver.TYPE_U_TURN_RIGHT
-        Sign.ROUNDABOUT -> Maneuver.TYPE_ROUNDABOUT_ENTER_CCW // w Holandii ronda są przeciwnie do wskazówek zegara
-        Sign.FINISH -> Maneuver.TYPE_DESTINATION
-        else -> Maneuver.TYPE_STRAIGHT
-    }
-
-    private fun arrowIcon(sign: Int): CarIcon = iconCache.getOrPut(sign) {
-        CarIcon.Builder(IconCompat.createWithBitmap(ManeuverIcons.bitmap(sign, 128))).build()
     }
 }
 

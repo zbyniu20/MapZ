@@ -36,7 +36,11 @@ data class FollowFrame(
  * Na trasie ruch idzie dokładnie po drodze (także po łukach zakrętów), nigdy po prostej „na skróty”.
  * Kierunek, zoom i przesunięcie kamery są wygładzone w czasie, a klatki liczone w rytm odświeżania ekranu.
  */
-class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
+class SmoothFollower(
+    /** Najkrótszy odstęp między klatkami: telefon ok. 60 klatek/s, ekran samochodu 30 (tyle, ile i tak pokaże). */
+    private val minFrameNs: Long = MIN_FRAME_NS,
+    private val onFrame: (FollowFrame) -> Unit
+) {
 
     /** Punkt i kierunek drogi w danym miejscu trasy: ruch po łukach drogi zamiast na skróty. */
     var routeProjector: ((Double) -> Pair<GeoPoint, Double>?)? = null
@@ -152,7 +156,7 @@ class SmoothFollower(private val onFrame: (FollowFrame) -> Unit) {
     private fun step(ns: Long): Boolean {
         val t = target ?: return false
         // Przy ekranach 90/120 Hz liczymy ok. 60 klatek/s: mapa nie nadąża szybciej, a rytm zostaje równy
-        if (lastNs != 0L && ns - lastNs < MIN_FRAME_NS) return true
+        if (lastNs != 0L && ns - lastNs < minFrameNs) return true
         val dt = if (lastNs == 0L) 0.016 else ((ns - lastNs) / 1e9).coerceIn(0.001, 0.1)
         lastNs = ns
 

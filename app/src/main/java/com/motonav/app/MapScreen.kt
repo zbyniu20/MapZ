@@ -1378,20 +1378,12 @@ fun MapScreen(mapView: MapView) {
 
     // Mapa przy skrzyżowaniu: w stylu GM latarnia pokazuje NASTĘPNY manewr po bieżącym (bieżący pokazuje górna karta
     // i strzałka na drodze); w stylu klasycznym zostaje dymek z nazwą ulicy bieżącego skrętu
-    fun streetOf(i: Instruction?): String? = i?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
-        ?.let { parseInstruction(it.text).road }
-        ?.let { r -> if (r.startsWith("Zjazd ")) (if (" · " in r) r.substringAfter(" · ") else null) else r }
+    fun streetOf(i: Instruction?): String? = beaconStreetOf(i)   // wspólne z Android Auto (BeaconText.kt)
     val thenInstr = nav.progress?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
     val nextStreet = if (classicNav) streetOf(nav.progress?.nextInstruction) else streetOf(thenInstr)
     // Latarnia stoi przy BIEŻĄCYM skręcie (zawsze na ekranie), a opisuje manewr PO nim: ikona, odległość między skrętami, ulica
     val nextPoint = nav.turnArrows.firstOrNull()?.first
-    val beaconDist = nav.progress?.thenDistanceM?.takeIf { it > 0.0 }?.let { d ->
-        when {
-            d < 100.0 -> (d / 5).toInt() * 5
-            d < 1000.0 -> (d / 10).toInt() * 10
-            else -> (d / 100).toInt() * 100
-        }
-    }
+    val beaconDist = beaconDistanceRounded(nav.progress?.thenDistanceM)
     val beaconSign = thenInstr?.sign
     // Pozycja latarni i to, czy jest teraz ukryta: callback klatek kamery chowa ją, gdy wypada pod dolnym panelem
     val beaconPoint = remember { arrayOfNulls<LatLng>(1) }
@@ -1412,9 +1404,8 @@ fun MapScreen(mapView: MapView) {
         val density = context.resources.displayMetrics.density
         val night = effectiveStyle == "dark"
         val img = if (showBeacon) {
-            val distText = if (beaconDist!! >= 1000) String.format(java.util.Locale.US, "%.1f km", beaconDist / 1000.0).replace('.', ',') else "$beaconDist m"
             // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
-            val thenText = "Potem $distText"
+            val thenText = beaconDistanceText(beaconDist!!)
             ManeuverIcons.beacon(thenInstr!!.sign, rampKind(thenInstr.text), thenText, nextStreet, night, density)
         } else {
             ManeuverIcons.streetLabel(nextStreet!!, night, density, classicNav)

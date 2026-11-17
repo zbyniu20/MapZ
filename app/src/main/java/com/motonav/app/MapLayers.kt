@@ -23,7 +23,9 @@ import org.maplibre.geojson.Point
 object MapLayers {
 
     // Darmowe style mapy bez klucza API (OpenFreeMap, dane OpenStreetMap)
-    fun styleUrl(style: String) = "https://tiles.openfreemap.org/styles/$style"
+    // Gotowy styl „dark” z OpenFreeMap jest bardzo ubogi (bez przystanków, ikon miejsc, budynków 3D i większości nazw ulic),
+    // więc tryb ciemny to pełny styl „liberty” przemalowany nocną paletą z MapStyleTweaks (nazwa stylu „dark” zostaje w aplikacji)
+    fun styleUrl(style: String) = "https://tiles.openfreemap.org/styles/${if (style == "dark") "liberty" else style}"
 
     const val ROUTE_SOURCE = "route-src"
     const val ALT_SOURCE = "alt-src"
