@@ -30,9 +30,9 @@
     "semantic_hash": "20a45f56a808746bbe0b30a5165e4d6a"
   },
   "app/src/main/java/com/motonav/app/CarMapRenderer.kt": {
-    "mtime": 1794919982.3331068,
-    "seen": 1794920084.7668312,
-    "ast_hash": "856fa2eb60eab6776636cbc8be644992",
+    "mtime": 1794920846.8400917,
+    "seen": 1794920993.2832613,
+    "ast_hash": "894312cbb3887ab18ca760c224105120",
     "semantic_hash": ""
   },
   "app/src/main/java/com/motonav/app/ClassicNav.kt": {

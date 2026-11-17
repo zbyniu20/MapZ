@@ -7,8 +7,8 @@
 - WARNING: 39 of 127 files seen (31%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 1487 nodes · 4253 edges · 83 communities (29 shown, 54 thin omitted)
-- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 433 edges (avg confidence: 0.85)
+- 1487 nodes · 4254 edges · 83 communities (29 shown, 54 thin omitted)
+- Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 434 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
@@ -221,7 +221,7 @@ Cohesion: 0.27
 Nodes (5): beaconDistanceRounded(), beaconDistanceText(), beaconStreetOf(), Instruction, BeaconTextTest
 
 ## Knowledge Gaps
-- **44 isolated node(s):** `ADD_STOP`, `DESTINATION`, `HOME`, `SET_POINT`, `WORK` (+39 more)
+- **44 isolated node(s):** `CAFE`, `FOOD`, `FUEL`, `GARAGE`, `MOTO_PARKING` (+39 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 293 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **54 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -229,15 +229,15 @@ Nodes (5): beaconDistanceRounded(), beaconDistanceText(), beaconStreetOf(), Inst
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `MapScreen()` connect `MapScreen` to `NavSession`, `Compose Map Screen`, `MapScreenEffects.kt`, `CarMapRenderer`, `OfflineMapsController`, `GeoPoint`, `ManeuverIcons`, `SmoothFollower.kt`, `ClassicNav.kt`, `MapStyleTweaks.kt`, `PoiCategory`, `CarRoutePreviewScreen`, `MapLayers.kt`, `Cockpit.kt`, `MapDrawer.kt`, `Place`, `Features.kt`, `RouteGradient`, `GeoPoint`, `Screens.kt`, `Key`, `Style`, `setvalue`, `Extras.kt`, `.build`, `Instruction`, `NetworkCallback`?**
-  _High betweenness centrality (0.253) - this node is a cross-community bridge._
+  _High betweenness centrality (0.241) - this node is a cross-community bridge._
 - **Are the 61 inferred relationships involving `MapScreen()` (e.g. with `.onCreate()` and `beaconDistanceRounded()`) actually correct?**
   _`MapScreen()` has 61 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `ADD_STOP`, `DESTINATION`, `HOME` to the rest of the system?**
+- **What connects `CAFE`, `FOOD`, `FUEL` to the rest of the system?**
   _44 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `NavSession` be split into smaller, more focused modules?**
   _Cohesion score 0.06205311542390194 - nodes in this community are weakly interconnected._
 - **Why does `NavSession` connect `NavSession` to `.build`, `NavForegroundService.kt`, `AnnouncementPlanner`, `Place`, `MapScreen`, `SafeScreen`, `Instruction`, `CarMapRenderer`, `GeoPoint`, `NavigationEngine`, `DefaultLifecycleObserver`, `OfflineMapsController`, `NavSession.kt`, `GeoPoint`, `Voice Guidance`, `Extras.kt`, `Style`, `Cockpit.kt`?**
-  _High betweenness centrality (0.091) - this node is a cross-community bridge._
+  _High betweenness centrality (0.085) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `GeoPoint` (e.g. with `.addStop_recalculatesRouteViaServer()` and `.p()`) actually correct?**
   _`GeoPoint` has 7 INFERRED edges - model-reasoned connections that need verification._
 - **Should `NavForegroundService.kt` be split into smaller, more focused modules?**
