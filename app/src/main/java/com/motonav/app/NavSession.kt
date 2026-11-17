@@ -532,6 +532,58 @@ object NavSession {
         }
     }
 
+    /**
+     * Pętla z aktualnej pozycji z powrotem do startu (np. wybrana w samochodzie): wyznacza ją i od razu rusza.
+     * Gdy wokół jest woda lub brak dróg, próbuje krótszej pętli (60% długości, do 10 km), jak ekran telefonu.
+     */
+    fun startLoop(distanceKm: Int, profile: String) {
+        val here = _state.value.location
+        if (here == null) {
+            update { it.copy(message = "Czekam na sygnał GPS… Pętla ruszy z Twojej pozycji.") }
+            return
+        }
+        update { it.copy(planning = true, message = null) }
+        scope.launch {
+            try {
+                val avoid = settings().avoid
+                val seed = System.currentTimeMillis() % 100_000
+                var usedKm = distanceKm
+                val loop = withContext(Dispatchers.IO) {
+                    var km = distanceKm
+                    var found: RouteResult? = null
+                    while (found == null) {
+                        try {
+                            found = RouteApi.roundTrip(here, km * 1000, seed, profile, avoid)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            val next = (km * 0.6).toInt()
+                            if (e.message?.contains("dużo wody") != true || next < 10) throw e
+                            km = next
+                        }
+                    }
+                    usedKm = km
+                    found
+                }
+                // Punkty pośrednie na pętli (jak na telefonie): po zjechaniu z trasy przeliczanie prowadzi przez nie z powrotem
+                val eng = NavigationEngine(loop, computeCurves = false)
+                val waypoints = buildList {
+                    add(Waypoint(here, "Moja pozycja"))
+                    listOf(0.2, 0.4, 0.6, 0.8).forEachIndexed { i, f -> add(Waypoint(eng.pointAlong(eng.totalM * f), "Pętla ${i + 1}")) }
+                    add(Waypoint(here, "Meta (start pętli)"))
+                }
+                update { it.copy(planning = false) }
+                start(loop, waypoints, profile)
+                if (usedKm != distanceKm) {
+                    update { it.copy(message = "Z tego miejsca nie ma dość dróg na $distanceKm km — pętla $usedKm km") }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                update { it.copy(planning = false, message = e.message ?: "Nie udało się wyznaczyć pętli") }
+            }
+        }
+    }
+
     /** Jedź do miejsca z aktualnej pozycji. */
     fun navigateTo(place: Place, profile: String? = null) {
         val here = _state.value.location

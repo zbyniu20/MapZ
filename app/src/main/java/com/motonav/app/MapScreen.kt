@@ -1125,6 +1125,7 @@ fun MapScreen(mapView: MapView) {
         if (waypoints.isEmpty()) sheetCollapsed = true   // nowe planowanie zawsze zaczyna od uproszczonego panelu
         weather = emptyList()
         if (waypoints.size < 2) {
+            showFuel = false        // bez trasy nie ma czego szukać: pasek stacji nie może zostać na pustej mapie
             routes = emptyMap()
             planPending.values.forEach { it.cancel() }
             planPending.clear()
@@ -1772,7 +1773,6 @@ fun MapScreen(mapView: MapView) {
             onDismiss = { showSaveRoute = false }
         )
     }
-
     // Po zakończeniu nagrywania: zapis jako GPX albo odrzucenie
     nav.finishedRecording?.let { track ->
         RecordingDoneDialog(

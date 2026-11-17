@@ -474,8 +474,8 @@ class AnnouncementPlanner {
 
 /** Tekst odległości na ekran, np. "350 m" albo "2,4 km". */
 fun formatDistanceShort(meters: Double): String =
-    if (meters < 1000) {
+    if (meters < 995) {   // od 995 m zaokrąglenie do 10 m dałoby „1000 m”, więc od razu pokazujemy km
         "${((meters / 10).roundToInt() * 10)} m"
     } else {
-        String.format("%.1f km", meters / 1000).replace('.', ',')
+        String.format(java.util.Locale.US, "%.1f km", meters / 1000).replace('.', ',')
     }

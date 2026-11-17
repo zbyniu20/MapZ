@@ -152,6 +152,7 @@ object RouteApi {
         var best: RouteResult? = null
         var bestShare = Double.MAX_VALUE
         var candidates = 0
+        var outOfRange = 0   // ile pętli odrzucono za zbyt dużą różnicę długości
         for (attempt in 0 until 8) {
             val build = { ex: Boolean ->
                 baseBody(listOf(start), profile, avoid, emptyList(), ex)
@@ -175,6 +176,14 @@ object RouteApi {
                     }
                 }
             }
+            // Pętla o długości daleko od zamówionej (np. 480 km zamiast 100 km, gdy start jest przy wodzie
+            // i serwer obchodzi zatokę dookoła) jest bezużyteczna: odrzucamy ją i losujemy kolejną
+            if (result != null &&
+                (result.distanceM > distanceM * LOOP_MAX_FACTOR || result.distanceM < distanceM * LOOP_MIN_FACTOR)
+            ) {
+                outOfRange++
+                result = null
+            }
             if (result != null) {
                 val share = try { repeatedShare(result) } catch (e: Exception) { 0.0 }
                 if (share < bestShare) {
@@ -186,6 +195,11 @@ object RouteApi {
             }
         }
         if (best != null) return best
+        if (outOfRange > 0 && lastError == null) {
+            // Komunikat zawiera „dużo wody”: ekran mapy sam spróbuje wtedy krótszej pętli
+            error("Pętla z tego miejsca wychodzi zbyt długa — wokół jest dużo wody lub brak dróg. " +
+                    "Spróbuj krótszej pętli albo zacznij kawałek dalej w głąb lądu.")
+        }
         val msg = lastError?.message ?: ""
         if (msg.contains("Could not find a valid point", ignoreCase = true) ||
             msg.contains("Cannot find point", ignoreCase = true)
@@ -198,6 +212,8 @@ object RouteApi {
 
     private const val REPEAT_OK_SHARE = 0.04      // pętla z mniej niż 4% powtórzonych dróg jest dla nas „bez powtórzeń”
     private const val MAX_LOOP_CANDIDATES = 5     // tyle pętli najwyżej losujemy (każda to zapytanie do serwera)
+    private const val LOOP_MAX_FACTOR = 1.6       // pętla dłuższa niż 160% zamówionej długości jest odrzucana
+    private const val LOOP_MIN_FACTOR = 0.5       // pętla krótsza niż 50% zamówionej długości też
 
     /**
      * Jaka część trasy (0.0 do 1.0) prowadzi drogami, którymi ta sama trasa przejechała już wcześniej,

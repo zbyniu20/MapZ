@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.Session
 import androidx.car.app.constraints.ConstraintManager
@@ -140,6 +141,21 @@ private object CarIcons {
                 p.style = Paint.Style.FILL
                 c.drawCircle(s / 2, s / 2, s * 0.09f, p)
             }
+            "home" -> {   // domek: dach i ściany
+                p.strokeJoin = Paint.Join.ROUND
+                c.drawLine(s * 0.18f, s * 0.5f, s * 0.5f, s * 0.2f, p)
+                c.drawLine(s * 0.5f, s * 0.2f, s * 0.82f, s * 0.5f, p)
+                c.drawRect(s * 0.28f, s * 0.5f, s * 0.72f, s * 0.8f, p)
+            }
+            "work" -> {   // teczka z rączką
+                c.drawRect(s * 0.18f, s * 0.38f, s * 0.82f, s * 0.78f, p)
+                c.drawRect(s * 0.38f, s * 0.22f, s * 0.62f, s * 0.38f, p)
+            }
+            "loop" -> {   // okrąg ze strzałką
+                c.drawArc(android.graphics.RectF(s * 0.22f, s * 0.22f, s * 0.78f, s * 0.78f), 40f, 280f, false, p)
+                c.drawLine(s * 0.72f, s * 0.32f, s * 0.56f, s * 0.3f, p)
+                c.drawLine(s * 0.72f, s * 0.32f, s * 0.75f, s * 0.48f, p)
+            }
             else -> { // cała trasa
                 p.strokeWidth = size * 0.08f
                 c.drawRect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f, p)
@@ -207,6 +223,15 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         }
     }
 
+    /** Dom / Praca z paska: podgląd trasy do zapisanego miejsca, a gdy go nie ma, krótki komunikat. */
+    private fun openQuickPlace(place: Place?, emptyText: String) {
+        if (place == null) {
+            CarToast.makeText(carContext, emptyText, CarToast.LENGTH_LONG).show()
+        } else {
+            screenManager.push(CarRoutePreviewScreen(carContext, renderer, place))
+        }
+    }
+
     override fun build(): Template {
         val s = state
 
@@ -227,13 +252,23 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                     .setOnClickListener { NavSession.stop() }.build()
             )
         } else {
+            // Szybki wybór: Dom, Praca i Pętla jednym stuknięciem (pasek pomieści najwyżej 4 przyciski).
+            // „Szukaj adresu” jest pierwszym wierszem po stuknięciu „Cel”.
+            strip.addAction(
+                Action.Builder().setIcon(CarIcons.get("home"))
+                    .setOnClickListener { openQuickPlace(AppStorage(carContext).loadHome(), "Ustaw dom w telefonie") }.build()
+            )
+            strip.addAction(
+                Action.Builder().setIcon(CarIcons.get("work"))
+                    .setOnClickListener { openQuickPlace(AppStorage(carContext).loadWork(), "Ustaw pracę w telefonie") }.build()
+            )
+            strip.addAction(
+                Action.Builder().setIcon(CarIcons.get("loop"))
+                    .setOnClickListener { screenManager.push(CarLoopScreen(carContext)) }.build()
+            )
             strip.addAction(
                 Action.Builder().setTitle("Cel")
                     .setOnClickListener { screenManager.push(CarDestinationScreen(carContext, renderer)) }.build()
-            )
-            strip.addAction(
-                Action.Builder().setTitle("Szukaj")
-                    .setOnClickListener { screenManager.push(CarSearchScreen(carContext, renderer)) }.build()
             )
         }
 
@@ -364,6 +399,32 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
             row.setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
         }
         return row.build()
+    }
+}
+
+/** Szybki wybór pętli w samochodzie: długość jednym stuknięciem, rodzaj (kręta / bardzo kręta) z ustawień trasy. */
+class CarLoopScreen(carContext: CarContext) : SafeScreen(carContext) {
+
+    override fun build(): Template {
+        val profile = if (NavSession.state.value.profile == "bardzo") "bardzo" else "kreta"
+        val list = ItemList.Builder()
+        listOf(50, 100, 150, 200).take(listLimit(carContext)).forEach { km ->
+            list.addItem(
+                Row.Builder()
+                    .setTitle("$km km")
+                    .addText("${profileLabel(profile)} · z Twojej pozycji z powrotem")
+                    .setOnClickListener {
+                        NavSession.startLoop(km, profile)
+                        screenManager.popToRoot()
+                    }
+                    .build()
+            )
+        }
+        return ListTemplate.Builder()
+            .setTitle("Pętla")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
     }
 }
 
