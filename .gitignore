@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Klucz podpisu aplikacji: nigdy do repozytorium
+keystore.properties
+*.jks
+*.keystore

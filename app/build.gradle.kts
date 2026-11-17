@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -13,14 +15,36 @@ android {
         applicationId = "com.MapZ.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 5
+        versionName = "1.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Podpis wersji do Sklepu Play: dane klucza wysyłkowego czytane z pliku keystore.properties (leży obok build.gradle.kts
+    // projektu głównego i NIE trafia do repozytorium). Bez tego pliku budowanie release daje paczkę niepodpisaną.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    signingConfigs {
+        if (keystoreProps.getProperty("storeFile") != null) {
+            create("upload") {
+                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                storePassword = keystoreProps.getProperty("storePassword")
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                keyPassword = keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Obok wersji ze Sklepu (ta sama nazwa pakietu, inny podpis) da się zainstalować wersję testową bez kasowania danych
+            applicationIdSuffix = ".debug"
+        }
         release {
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             // Optymalizacja wyłączona: psuła Android Auto i część bibliotek w wersji release
             optimization {
                 enable = false

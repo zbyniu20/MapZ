@@ -388,17 +388,19 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             tv.layoutParams = tl
         }
 
-        // Ostrzeżenie o przekroczeniu prędkości u góry, na środku widocznego obszaru
-        // Prawa strona, na wysokości ok. 40% widocznego obszaru: poza kartą manewru,
-        // przyciskami u góry, kartą czasu na dole i znacznikiem pojazdu na środku
+        // Ostrzeżenie o przekroczeniu prędkości: tuż pod kartą manewru, tej samej szerokości (jak na telefonie).
+        // Wcześniej wisiało po prawej na ok. 40% wysokości i nachodziło na dymek „Potem …” nad pojazdem.
         warnView?.let { w ->
             val wl = w.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            val visibleW = if (area != null) area.width() else surfaceWidth
-            val visibleH = if (area != null) area.height() else surfaceHeight
-            w.maxWidth = (visibleW * 0.34).toInt()
-            wl.rightMargin = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + margin
-            wl.leftMargin = 0
-            wl.topMargin = (area?.top ?: 0) + (visibleH * 0.40).toInt()
+            val card = topCard?.view
+            val cardH = (card?.height ?: 0).takeIf { it > 0 } ?: (130 * density).toInt()
+            val cardW = (card?.width ?: 0).takeIf { it > 0 } ?: (270 * density).toInt()
+            w.minWidth = cardW
+            w.maxWidth = cardW
+            wl.gravity = Gravity.TOP or Gravity.START
+            wl.leftMargin = margin
+            wl.rightMargin = 0
+            wl.topMargin = margin + cardH + (8 * density).toInt()
             w.layoutParams = wl
         }
     }
@@ -738,8 +740,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
         warnView?.let {
             val tooFarOver = limit != null && speed != null && speed > limit + 20
-            it.visibility = if (state.navigating && tooFarOver) View.VISIBLE else View.GONE
+            val show = state.navigating && tooFarOver
+            it.visibility = if (show) View.VISIBLE else View.GONE
             it.text = "Jedziesz zdecydowanie za szybko"
+            // Karta manewru zmienia wysokość (dłuższe nazwy ulic), więc baner ustawiamy pod nią po jej pomiarze
+            if (show) it.post { placeOverlay() }
         }
         hazardView?.let {
             val text = state.hazardText

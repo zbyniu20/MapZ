@@ -147,6 +147,7 @@ private enum class Screen { MAP, SEARCH, SAVED, RECENT_ROUTES, RECENT_PLACES, SE
 @Composable
 fun MapScreen(mapView: MapView) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current   // orientacja i szerokość ekranu (odświeżane przy obrocie)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val storage = remember { AppStorage(context) }
@@ -428,14 +429,14 @@ fun MapScreen(mapView: MapView) {
         // Trasa ma się zmieścić w wolnym miejscu między panelami (a nie pod nimi)
         val margin = with(density) { 24.dp.roundToPx() }
         val bubble = with(density) { 48.dp.roundToPx() }   // miejsce na dymki z czasem nad trasą
-        val land = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val land = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         var left = margin
         var right = margin
         var top = topPanelPx + margin + bubble
         var bottom = bottomPanelPx + margin
         if (land) {
             // Poziomo: lewa część zajęta przez panel, prawa krawędź przez okrągłe przyciski
-            left = with(density) { (context.resources.configuration.screenWidthDp * 0.42f).dp.roundToPx() } + margin
+            left = with(density) { (configuration.screenWidthDp * 0.42f).dp.roundToPx() } + margin
             right = with(density) { 96.dp.roundToPx() }
             top = margin * 2 + bubble
             bottom = margin * 2
