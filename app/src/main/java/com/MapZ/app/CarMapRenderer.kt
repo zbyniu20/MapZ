@@ -1,0 +1,810 @@
+package com.MapZ.app
+
+import android.app.Presentation
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.car.app.AppManager
+import androidx.car.app.CarContext
+import androidx.car.app.SurfaceCallback
+import androidx.car.app.SurfaceContainer
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import java.util.concurrent.Executors
+
+/** Skala mapy w aucie: ekran 1280×720 ma ok. 3,5× mniej pikseli na cal niż telefon, więc linie i ikony rysujemy 2× większe. */
+private const val CAR_PIXEL_RATIO = 2f
+/** Ekran samochodu pokazuje 30 klatek/s: mapa nie rysuje więcej, więc nie męczy układu graficznego telefonu. */
+private const val CAR_MAX_FPS = 30
+private const val CAR_FRAME_NS = 31_000_000L
+/**
+ * Ekran auta jest szeroki i niski (okno 640×360 przy skali 2), a telefon wąski i wysoki (384×854), więc przy tym samym
+ * zoomie auto widzi ok. 2,4× mniej drogi przed sobą. Oddalamy o log2(854/360) = 1,25 poziomu zoomu: auto pokazuje wtedy
+ * tyle samo drogi do przodu co telefon (zoom z tej samej tabeli roadClassZoom).
+ */
+private const val CAR_ZOOM_OFFSET = -1.6
+/** Pojazd leży nisko na ekranie auta: większy górny margines kamery (część wysokości), więc widać więcej drogi przed sobą bez dalszego oddalania. */
+private const val CAR_LOOKAHEAD_PAD = 0.7
+/** Dolny margines kamery w nawigacji (px): pojazd stoi nad panelem z przyjazdem i prędkością, nie pod nim. */
+private const val CAR_TRIP_PANEL_PAD_PX = 195.0
+/** Latarnia w aucie: mniejsza niż na telefonie, bo ekran jest niski (przy 3,5 zajmowała pół szerokości mapy). */
+private const val CAR_BEACON_DENSITY = 2.4f
+/** Kafelki stacji paliw z nazwą: ta sama wielkość co latarnia, żeby były czytelne z fotela kierowcy. */
+private const val CAR_TILE_DENSITY = 2.4f
+
+/**
+ * Mapa na ekranie samochodu.
+ * Android Auto daje "płótno" (Surface); wyświetlamy na nim mapę MapLibre przez wirtualny ekran,
+ * a na mapie: trasę, podgląd tras, stacje, fotoradary, ograniczenie prędkości i ostrzeżenia.
+ */
+class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObserver {
+
+    private var virtualDisplay: VirtualDisplay? = null
+    private var presentation: Presentation? = null
+    private var mapView: MapView? = null
+    private var map: MapLibreMap? = null
+    private var style: Style? = null
+
+    // Nakładki na mapie
+    private var topCard: CarTopCard? = null
+    private var tripPanel: CarTripPanel? = null
+    private var curveCard: CarCurveCard? = null
+    private var hazardView: TextView? = null
+    private var overlayBox: LinearLayout? = null
+    private var warnView: TextView? = null
+
+    private var lastState: NavSession.State? = null
+    private var drawnRoute: List<GeoPoint>? = null
+
+    // Wygląd jak na telefonie: te same warstwy (MapLayers), ten sam gradient trasy, strzałka manewru i latarnia
+    private var dark = false
+    private var styleDark = false      // tryb, w którym ładujemy (albo załadowaliśmy) styl mapy
+    private var classic = false
+    private var gradientStops: List<Pair<Double, Double>>? = null
+    private var passedBucket = -1
+    private var drawnManeuver: List<GeoPoint> = emptyList()
+    private var carpetOpacity = -1f
+    private var beaconKey: String? = null
+    private var navLook: Boolean? = null
+    private var lastFuel: List<FuelStation>? = null
+    // Stacje z kafelków mapy w kadrze (bez nawigacji), jak na telefonie
+    private var viewFuel: List<FuelStation> = emptyList()
+    private var lastCameras: List<SpeedCamera>? = null
+    private var settingsCache: AppSettings? = null
+    private var settingsAt = 0L
+    // Liczenie gradientu trasy poza głównym wątkiem (jak na telefonie)
+    private val background = Executors.newSingleThreadExecutor()
+    private var visibleArea: Rect? = null
+    private var surfaceWidth = 0
+    private var surfaceHeight = 0
+
+    // Sterowanie kamerą przyciskami na ekranie samochodu
+    private var zoomOffset = 0.0
+    var following = true
+        private set
+
+    // Podgląd tras przed startem
+    private var previewRoutes: List<RouteResult> = emptyList()
+    private var previewSelected = 0
+
+    private val surfaceCallback = object : SurfaceCallback {
+        override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
+            // Błąd przy rysowaniu mapy nie może rozłączyć Android Auto
+            try {
+                createMap(surfaceContainer)
+            } catch (e: Exception) {
+                try { destroyMap() } catch (e2: Exception) { }
+            }
+        }
+
+        override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+            try { destroyMap() } catch (e: Exception) { }
+        }
+
+        override fun onVisibleAreaChanged(visibleArea: Rect) {
+            this@CarMapRenderer.visibleArea = visibleArea
+            placeOverlay()
+            lastState?.let { update(it) }
+        }
+    }
+
+    override fun onCreate(owner: LifecycleOwner) {
+        carContext.getCarService(AppManager::class.java).setSurfaceCallback(surfaceCallback)
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        destroyMap()
+        background.shutdownNow()
+    }
+
+    /** Ustawienia z pamięci podręcznej (odczyt z dysku co kilka sekund, a nie przy każdym odświeżeniu). */
+    private fun settings(force: Boolean = false): AppSettings {
+        val now = android.os.SystemClock.uptimeMillis()
+        val c = settingsCache
+        if (c != null && !force && now - settingsAt < 5000) return c
+        return AppStorage(carContext).loadSettings().also { settingsCache = it; settingsAt = now }
+    }
+
+    // ---------------------------------------------------------------
+    // Sterowanie z przycisków na ekranie samochodu
+    // ---------------------------------------------------------------
+
+    fun zoomIn() { zoomOffset = (zoomOffset + 1).coerceAtMost(4.0); lastState?.let { update(it) } }
+    fun zoomOut() { zoomOffset = (zoomOffset - 1).coerceAtLeast(-6.0); lastState?.let { update(it) } }
+    fun recenter() {
+        handler.removeCallbacks(autoRecenter)
+        following = true
+        zoomOffset = 0.0
+        lastState?.let { update(it) }
+    }
+
+    /** Podgląd całej trasy. Po chwili kamera sama wraca do jazdy, jak w Mapach Google. */
+    fun overview() {
+        following = false
+        handler.removeCallbacks(autoRecenter)
+        handler.postDelayed(autoRecenter, 12_000L)
+        val r = lastState?.route ?: return
+        fitBounds(r.points)
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lastNavigating = false
+    private val carGate = FrameGate()
+    private val follower = SmoothFollower(minFrameNs = CAR_FRAME_NS) { f -> if (carGate.changed(f)) onCarFrame(f) }
+        .also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
+    /**
+     * Wywoływane po starcie nawigacji z ekranu samochodu (np. po wyborze celu).
+     * Czyści podgląd i ustawia kamerę na widok jazdy, a potem powtarza to po krótkiej chwili,
+     * żeby żadna wcześniejsza animacja nie zostawiła mapy oddalonej.
+     */
+    fun onNavigationStarted() {
+        previewRoutes = emptyList()
+        drawnRoute = null
+        following = true
+        zoomOffset = 0.0
+        lastNavigating = true
+        handler.removeCallbacks(autoRecenter)
+        lastState?.let { update(it) }
+        handler.removeCallbacks(reapplyNavView)
+        handler.postDelayed(reapplyNavView, 1200L)
+    }
+
+    private val reapplyNavView = Runnable {
+        val s = lastState
+        if (s != null && s.navigating) {
+            previewRoutes = emptyList()
+            following = true
+            update(s)
+        }
+    }
+
+    private val autoRecenter = Runnable {
+        following = true
+        zoomOffset = 0.0
+        lastState?.let { update(it) }
+    }
+
+    fun setPreview(routes: List<RouteResult>, selected: Int) {
+        previewRoutes = routes
+        previewSelected = selected
+        drawnRoute = null
+        lastState?.let { update(it) }
+        routes.getOrNull(selected)?.let { fitBounds(it.points) }
+    }
+
+    fun clearPreview() {
+        previewRoutes = emptyList()
+        drawnRoute = null
+        following = true
+        lastState?.let { update(it) }
+    }
+
+    // ---------------------------------------------------------------
+    // Tworzenie mapy
+    // ---------------------------------------------------------------
+
+    private fun createMap(container: SurfaceContainer) {
+        val surface = container.surface ?: return
+        destroyMap()
+        surfaceWidth = container.width
+        surfaceHeight = container.height
+
+        follower.start()
+        MapLibre.getInstance(carContext)
+        val displayManager = carContext.getSystemService(DisplayManager::class.java)
+        val display = displayManager.createVirtualDisplay(
+            "MotoNavCar", container.width, container.height, container.dpi,
+            surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        )
+        virtualDisplay = display
+
+        val pres = Presentation(carContext, display.display)
+        val ctx = pres.context
+        val root = FrameLayout(ctx)
+        val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(CAR_PIXEL_RATIO))
+        mv.setMaximumFps(CAR_MAX_FPS)
+        mv.onCreate(null)
+        root.addView(mv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        // Nakładka: ostrzeżenie + ograniczenie + prędkość (lewy dolny róg widocznej części)
+        val density = ctx.resources.displayMetrics.density
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        val hazard = TextView(ctx).apply {
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
+            visibility = View.GONE
+        }
+        val curve = CarCurveCard(ctx, density)
+        val trip = CarTripPanel(ctx, density)
+        val gap = (8 * density).toInt()
+        box.addView(hazard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
+        box.addView(curve.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.END))
+        // Karta manewru / komunikatów u góry jak na telefonie
+        val top = CarTopCard(ctx, density)
+        root.addView(top.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START))
+        topCard = top
+        // Dolny panel jak na telefonie: przyjazd, prędkościomierz z limitem, dystans do celu
+        root.addView(trip.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START))
+
+        // Ostrzeżenie na górze: "Jedziesz zdecydowanie za szybko"
+        val warn = TextView(ctx).apply {
+            textSize = 20f
+            maxLines = 2
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding((22 * density).toInt(), (10 * density).toInt(), (22 * density).toInt(), (10 * density).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 24 * density
+                setColor(Color.rgb(211, 47, 47))
+            }
+            visibility = View.GONE
+        }
+        root.addView(warn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END))
+        warnView = warn
+
+        pres.setContentView(root)
+        pres.show()
+        mv.onStart()
+        mv.onResume()
+        presentation = pres
+        mapView = mv
+        tripPanel = trip
+        curveCard = curve
+        hazardView = hazard
+        overlayBox = box
+        placeOverlay()
+
+        mv.getMapAsync { m ->
+            map = m
+            m.uiSettings.isCompassEnabled = false
+            m.addOnCameraIdleListener { scheduleViewFuel() }
+            m.cameraPosition = CameraPosition.Builder().target(LatLng(52.15, 5.3)).zoom(8.0).build()
+
+            loadStyle(m)
+        }
+    }
+
+    /**
+     * Styl mapy zgodny z trybem dzień/noc samego Android Auto (samochód sygnalizuje go sam: np. po włączeniu świateł),
+     * a nie z zegarem telefonu. Noc to ten sam pełny styl co dzień, tylko w ciemnej palecie (jak na telefonie).
+     */
+    private fun loadStyle(m: MapLibreMap) {
+        val night = carContext.isDarkMode
+        val styleName = if (night) "dark" else "liberty"
+        styleDark = night
+        m.setStyle(Style.Builder().fromUri(MapLayers.styleUrl(styleName))) { st ->
+            val set = settings(force = true)
+            dark = night
+            classic = set.navStyle == "classic"
+            MapStyleTweaks.apply(st, styleName, classic)
+            MapLayers.addAppLayers(st)          // te same warstwy co na telefonie
+            applyLook(st)
+            TrafficLayer.sync(st, set.tomtomKey, set.showTraffic, MapLayers.ALT_LAYER)
+            style = st
+            resetDrawn()
+            // Od razu pokaż pojazd w ostatniej znanej pozycji
+            carGate.reset()
+            follower.refresh()
+            lastState?.let { update(it) }
+            scheduleViewFuel()
+        }
+    }
+
+    private fun circleText(ctx: android.content.Context, bg: Int, fg: Int, stroke: Int, density: Float) =
+        TextView(ctx).apply {
+            gravity = Gravity.CENTER
+            textSize = 36f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(fg)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bg)
+                if (stroke != Color.TRANSPARENT) setStroke((6 * density).toInt(), stroke)
+            }
+            visibility = View.GONE
+        }
+
+    private fun placeOverlay() {
+        val box = overlayBox ?: return
+        val area = visibleArea
+        val density = box.resources.displayMetrics.density
+        val margin = (16 * density).toInt()
+        val lp = box.layoutParams as? FrameLayout.LayoutParams ?: return
+        // Prędkość po prawej stronie widocznego obszaru
+        lp.leftMargin = 0
+        lp.rightMargin = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + margin
+        lp.bottomMargin = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin
+        box.layoutParams = lp
+
+        // Dolny panel: lewy dolny róg widocznego obszaru
+        tripPanel?.view?.let { tv ->
+            val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            tl.leftMargin = margin
+            tl.bottomMargin = lp.bottomMargin
+            tl.rightMargin = 0
+            tv.layoutParams = tl
+        }
+        topCard?.view?.let { tv ->
+            val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            tl.leftMargin = margin
+            tl.topMargin = margin
+            tv.layoutParams = tl
+        }
+
+        // Ostrzeżenie o przekroczeniu prędkości u góry, na środku widocznego obszaru
+        // Prawa strona, na wysokości ok. 40% widocznego obszaru: poza kartą manewru,
+        // przyciskami u góry, kartą czasu na dole i znacznikiem pojazdu na środku
+        warnView?.let { w ->
+            val wl = w.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            val visibleW = if (area != null) area.width() else surfaceWidth
+            val visibleH = if (area != null) area.height() else surfaceHeight
+            w.maxWidth = (visibleW * 0.34).toInt()
+            wl.rightMargin = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + margin
+            wl.leftMargin = 0
+            wl.topMargin = (area?.top ?: 0) + (visibleH * 0.40).toInt()
+            w.layoutParams = wl
+        }
+    }
+
+    /** Wygląd pojazdu i trasy jak na telefonie (Cockpit albo klasyczny, zależnie od ustawień). */
+    private fun applyLook(st: Style) {
+        st.addImage("me-puck", if (classic) ManeuverIcons.navChevron(96, true) else CockpitMarker.puck(96))
+        // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
+        val haloHex = if (classic) "#1E6FE8" else "#A8DD24"
+        st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
+        st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
+        if (classic) {
+            st.getLayer("route-line")?.setProperties(
+                PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6"),
+                PropertyFactory.lineWidth(routeWidth(10f))
+            )
+            st.getLayer("route-casing")?.setProperties(
+                PropertyFactory.lineColor(if (dark) "#0B5C70" else "#1B0F9E"),
+                PropertyFactory.lineWidth(routeWidth(14f))
+            )
+            st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0f))
+        } else {
+            st.getLayer("route-line")?.setProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(10f))
+            )
+            st.getLayer("route-casing")?.setProperties(
+                PropertyFactory.lineColor(if (dark) "#05070A" else "#1C1F24"),
+                PropertyFactory.lineWidth(routeWidth(14f))
+            )
+            st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0.18f))
+        }
+    }
+
+    private val refreshViewFuel = Runnable { loadViewFuel(0) }
+
+    /** Po zatrzymaniu kamery (bez nawigacji) szukamy stacji w kadrze, jak na telefonie. */
+    private fun scheduleViewFuel() {
+        handler.removeCallbacks(refreshViewFuel)
+        if (lastNavigating || !settings().showFuel) {
+            if (viewFuel.isNotEmpty()) { viewFuel = emptyList(); lastState?.let { update(it) } }
+            return
+        }
+        handler.postDelayed(refreshViewFuel, 300L)
+    }
+
+    private fun loadViewFuel(attempt: Int) {
+        val st = style ?: return
+        val m = map ?: return
+        if (lastNavigating) return
+        if (m.cameraPosition.zoom < 12.0) {
+            if (viewFuel.isNotEmpty()) { viewFuel = emptyList(); lastState?.let { update(it) } }
+            return
+        }
+        val found = try { PoiSearch.fuelInView(st, m.projection.visibleRegion.latLngBounds) } catch (e: Exception) { emptyList() }
+        if (found != viewFuel) { viewFuel = found; lastState?.let { update(it) } }
+        // Kafelki mogą jeszcze się doczytywać: druga próba po chwili, gdy pierwsza nic nie znalazła
+        if (found.isEmpty() && attempt == 0) handler.postDelayed({ loadViewFuel(1) }, 900L)
+    }
+
+    /** Po nowym stylu wszystko trzeba narysować od zera. */
+    private fun resetDrawn() {
+        drawnRoute = null
+        gradientStops = null
+        passedBucket = -1
+        drawnManeuver = emptyList()
+        carpetOpacity = -1f
+        beaconKey = null
+        navLook = null
+        lastFuel = null
+        lastCameras = null
+    }
+
+    // ---------------------------------------------------------------
+    // Odświeżanie (co ok. sekundę w czasie jazdy)
+    // ---------------------------------------------------------------
+
+    fun update(state: NavSession.State) {
+        try {
+            updateUnsafe(state)
+        } catch (e: Exception) {
+            // pojedyncza nieudana klatka nie może zatrzymać nawigacji w aucie
+        }
+    }
+
+    private fun updateUnsafe(state: NavSession.State) {
+        lastState = state
+        // Start nawigacji: zawsze wracamy do trybu jazdy (zamiast zostać w podglądzie albo w przeglądzie)
+        if (state.navigating && !lastNavigating) {
+            previewRoutes = emptyList()
+            following = true
+            zoomOffset = 0.0
+            drawnRoute = null
+            handler.removeCallbacks(autoRecenter)
+            handler.removeCallbacks(reapplyNavView)
+            handler.postDelayed(reapplyNavView, 1200L)
+        }
+        val navEnded = lastNavigating && !state.navigating
+        lastNavigating = state.navigating
+        if (navEnded) scheduleViewFuel()
+        updateOverlay(state)
+        val st = style ?: return
+        val m = map ?: return
+        // Samochód przełączył dzień/noc: ładujemy styl od nowa w nowej palecie
+        if (carContext.isDarkMode != styleDark) {
+            style = null
+            loadStyle(m)
+            return
+        }
+
+        // Trasa: w podglądzie wybrana trasa + alternatywy, w czasie jazdy trasa nawigacji
+        val mainRoute = if (previewRoutes.isNotEmpty()) previewRoutes.getOrNull(previewSelected) else state.route
+        val mainPoints = mainRoute?.points ?: emptyList()
+        if (mainPoints !== drawnRoute) {
+            drawnRoute = mainPoints
+            gradientStops = null
+            passedBucket = -1
+            st.getSourceAs<GeoJsonSource>(MapLayers.ROUTE_SOURCE)?.setGeoJson(RouteGradient.line(mainRoute))
+            val alts = previewRoutes.filterIndexed { i, _ -> i != previewSelected }
+            st.getSourceAs<GeoJsonSource>(MapLayers.ALT_SOURCE)?.setGeoJson(
+                FeatureCollection.fromFeatures(alts.filter { it.points.size >= 2 }.map {
+                    Feature.fromGeometry(LineString.fromLngLats(it.points.map { p -> Point.fromLngLat(p.lon, p.lat) }))
+                })
+            )
+            if (mainRoute != null && mainPoints.size >= 2) computeGradient(st, mainRoute)
+        }
+        updatePassed(st, state)
+
+        val settings = settings()
+        // Stacje jak na telefonie: w nawigacji wzdłuż trasy, poza nią te z kafelków mapy w kadrze
+        val fuel = when {
+            !settings.showFuel -> emptyList()
+            state.navigating -> state.fuel
+            else -> viewFuel
+        }
+        if (fuel != lastFuel) {
+            lastFuel = fuel
+            st.getSourceAs<GeoJsonSource>(MapLayers.FUEL_SOURCE)?.setGeoJson(
+                FeatureCollection.fromFeatures(fuel.map { s ->
+                    // Kafelek z nazwą stacji: obraz robimy raz na nazwę
+                    val img = "fuel-tile-${s.name}"
+                    if (st.getImage(img) == null) st.addImage(img, FuelTile.bitmap(carContext, s.name, CAR_TILE_DENSITY))
+                    Feature.fromGeometry(Point.fromLngLat(s.point.lon, s.point.lat)).also { f ->
+                        f.addStringProperty("name", s.name)
+                        f.addStringProperty("img", img)
+                    }
+                })
+            )
+        }
+        val cameras = if (settings.cameraWarnings) state.cameras else emptyList()
+        if (cameras != lastCameras) {
+            lastCameras = cameras
+            st.getSourceAs<GeoJsonSource>(MapLayers.CAMERA_SOURCE)?.setGeoJson(
+                FeatureCollection.fromFeatures(cameras.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
+            )
+        }
+
+        // Pojazd w nawigacji: większy, ze stożkiem światła (tylko w wyglądzie Cockpit), jak na telefonie
+        if (state.navigating != navLook) {
+            navLook = state.navigating
+            st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconSize(if (state.navigating) 1.35f else 1.05f))
+            st.getLayer("me-beam")?.setProperties(
+                PropertyFactory.iconSize(if (state.navigating) 1f else 0.7f),
+                PropertyFactory.iconOpacity(if (state.navigating && !classic) 1f else 0f)
+            )
+        }
+        updateCarpet(st, state)
+        updateBeacon(st, state)
+
+        val loc = state.location
+        if (loc == null) {
+            st.getSourceAs<GeoJsonSource>(MapLayers.ME_SOURCE)?.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return
+        }
+
+        // Płynny ruch: pozycja, obrót i kamera dochodzą do celu w każdej klatce
+        val area = visibleArea
+        val left = (area?.left ?: 0).toDouble()
+        val right = if (area != null && surfaceWidth > 0) (surfaceWidth - area.right).toDouble() else 0.0
+        val top = (area?.top ?: 0).toDouble()
+        val bottom = if (area != null && surfaceHeight > 0) (surfaceHeight - area.bottom).toDouble() else 0.0
+        val moveCamera = previewRoutes.isEmpty() && following
+
+        if (state.navigating) {
+            // Zoom i pochylenie dokładnie jak na telefonie: zależne od rodzaju drogi, prędkości i zbliżania się do manewru
+            val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
+            val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
+            val nearest = minOf(toNext, toCurve)
+            val zoom = (roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest) + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
+            val tilt = navTilt(state.speedKmh, nearest)
+            val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
+            val snap = NavSession.snapToRoute(loc)
+            follower.setTarget(
+                FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left, top + extraTop, right,
+                    bottom + CAR_TRIP_PANEL_PAD_PX,
+                    moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
+                    speedMps = (state.speedKmh ?: 0) / 3.6)
+            )
+        } else {
+            follower.setTarget(
+                FollowFrame(loc.lat, loc.lon, 0.0, 15.0 + zoomOffset, 0.0, left, top, right, bottom, moveCamera,
+                    speedMps = (state.speedKmh ?: 0) / 3.6)
+            )
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Trasa, strzałka manewru i latarnia: jak na telefonie, tylko prościej
+    // ---------------------------------------------------------------
+
+    /** Gradient krętości liczony w tle; po policzeniu trasa dostaje te same kolory co na telefonie. */
+    private fun computeGradient(st: Style, route: RouteResult) {
+        val points = route.points
+        background.execute {
+            val stops = try { RouteCalcCache.get("gradient", route) { RouteGradient.stops(route) } } catch (e: Exception) { return@execute }
+            handler.post {
+                if (style === st && drawnRoute === points) {
+                    gradientStops = stops
+                    passedBucket = -1
+                    applyGradient(st, 0.0)
+                    lastState?.let { updatePassed(st, it) }
+                }
+            }
+        }
+    }
+
+    private fun applyGradient(st: Style, passed: Double) {
+        val stops = gradientStops ?: return
+        RouteGradient.apply(st, stops, 1.0, classic, dark, passed)
+    }
+
+    /** Przejechana część trasy blednie (jak na telefonie): odświeżane co ok. 40 m jazdy, nie przy każdym odczycie GPS. */
+    private fun updatePassed(st: Style, state: NavSession.State) {
+        if (gradientStops == null) return
+        val p = state.progress
+        val bucket = if (state.navigating && previewRoutes.isEmpty() && p != null) (p.alongM / 40.0).toInt() else 0
+        if (bucket == passedBucket) return
+        passedBucket = bucket
+        val total = (p?.alongM ?: 0.0) + (p?.remainingM ?: 0.0)
+        val passed = if (bucket > 0 && p != null && total > 0.0) p.alongM / total else 0.0
+        applyGradient(st, passed)
+    }
+
+    /** Strzałka manewru „jak farba na asfalcie”: wyłania się z drogi od ok. 320 m do skrętu (jak na telefonie). */
+    private fun updateCarpet(st: Style, state: NavSession.State) {
+        val line = if (state.navigating && previewRoutes.isEmpty()) state.maneuverLine else emptyList()
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.MAN_LINE_SOURCE) ?: return
+        if (line != drawnManeuver) {
+            drawnManeuver = line
+            carpetOpacity = -1f
+            if (line.size < 2) {
+                src.setGeoJson(ManeuverCarpet.empty())
+            } else {
+                src.setGeoJson(ManeuverCarpet.build(line))
+                val lat = line.first().lat
+                (st.getLayer("man-soft") as? LineLayer)?.setProperties(
+                    PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.SOFT_W, lat, ManeuverCarpet.SOFT_MIN_PX)))
+                (st.getLayer("man-core") as? LineLayer)?.setProperties(
+                    PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.BODY_W, lat, ManeuverCarpet.BODY_MIN_PX)))
+            }
+        }
+        if (line.size < 2) return
+        val appear = ((320.0 - (state.progress?.distanceToNextM ?: 1000.0)) / 120.0).coerceIn(0.0, 1.0).toFloat()
+        if (kotlin.math.abs(appear - carpetOpacity) <= 0.02f) return
+        carpetOpacity = appear
+        (st.getLayer("man-soft") as? LineLayer)?.setProperties(PropertyFactory.lineOpacity(appear))
+        (st.getLayer("man-core") as? LineLayer)?.setProperties(PropertyFactory.lineOpacity(appear))
+        (st.getLayer("man-head-soft") as? LineLayer)?.setProperties(PropertyFactory.lineOpacity(0.40f * appear))
+        (st.getLayer("man-head-edge") as? LineLayer)?.setProperties(PropertyFactory.lineOpacity(0.93f * appear))
+        (st.getLayer("man-head-fill") as? FillLayer)?.setProperties(PropertyFactory.fillOpacity(0.93f * appear))
+    }
+
+    /**
+     * Latarnia przy bieżącym skręcie, opisująca manewr PO nim: ikona, odległość między skrętami i ulica
+     * (w stylu klasycznym zostaje dymek z nazwą ulicy). Te same teksty i ten sam rysunek co na telefonie.
+     */
+    private fun updateBeacon(st: Style, state: NavSession.State) {
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.NEXT_STREET_SOURCE) ?: return
+        val p = state.progress
+        val thenInstr = p?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+        val dist = beaconDistanceRounded(p?.thenDistanceM)
+        val nextPoint = state.turnArrows.firstOrNull()?.first
+        val street = if (classic) beaconStreetOf(p?.nextInstruction) else beaconStreetOf(thenInstr)
+        val showBeacon = !classic && thenInstr != null && dist != null
+        val active = state.navigating && previewRoutes.isEmpty() && nextPoint != null && (street != null || showBeacon)
+        val key = if (!active) "-" else
+            "${thenInstr?.sign}|${rampKind(thenInstr?.text)}|$dist|$street|${nextPoint!!.lat},${nextPoint.lon}|$dark|$showBeacon"
+        if (key == beaconKey) return
+        beaconKey = key
+        if (!active) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return
+        }
+        val img = if (showBeacon) {
+            ManeuverIcons.beacon(thenInstr!!.sign, rampKind(thenInstr.text), beaconDistanceText(dist!!), street, dark, CAR_BEACON_DENSITY)
+        } else {
+            ManeuverIcons.streetLabel(street!!, dark, CAR_BEACON_DENSITY, classic)
+        }
+        st.addImage("next-street-img", img)
+        st.getLayer("next-street")?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
+        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint!!.lon, nextPoint.lat)).also {
+            it.addStringProperty("anchor", if (showBeacon) "bottom" else "bottom-left")
+        })
+    }
+
+    /** Jedna klatka ruchu: przesuwa znacznik pojazdu i kamerę mapy. */
+    private fun onCarFrame(f: FollowFrame) {
+        style?.let { st ->
+            // Pozycja i kierunek w jednej aktualizacji (kierunek jako właściwość „b” punktu, warstwa obraca strzałkę sama)
+            st.getSourceAs<GeoJsonSource>(MapLayers.ME_SOURCE)?.setGeoJson(
+                Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also { it.addNumberProperty("b", f.bearing) }
+            )
+            MapStyleTweaks.setBuildings(st, f.tilt > 1.0)
+        }
+        val m = map ?: return
+        if (f.moveCamera) {
+            m.moveCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(f.lat, f.lon))
+                        .zoom(f.zoom).tilt(f.tilt).bearing(f.bearing)
+                        .padding(f.padLeft, f.padTop, f.padRight, f.padBottom)
+                        .build()
+                )
+            )
+        }
+    }
+
+    private fun updateOverlay(state: NavSession.State) {
+        val limit = state.progress?.speedLimitKmh
+        val speed = state.speedKmh
+        // Jasny panel albo ciemny: to samo ustawienie co na telefonie
+        val light = settings(force = false).panelTheme == "light"
+        topCard?.update(state, light)
+        tripPanel?.update(state, light)
+        curveCard?.update(state, light)
+        // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
+        warnView?.let {
+            val tooFarOver = limit != null && speed != null && speed > limit + 20
+            it.visibility = if (state.navigating && tooFarOver) View.VISIBLE else View.GONE
+            it.text = "Jedziesz zdecydowanie za szybko"
+        }
+        hazardView?.let {
+            val text = state.hazardText
+            // Zakręty pokazuje karta serii zakrętów (jak na telefonie), tu zostają fotoradary, odcinki i korki
+            if (state.navigating && text != null && state.hazardKind != "curve") {
+                it.visibility = View.VISIBLE
+                val dist = if (state.hazardDistanceM > 5) " · ${formatDistanceShort(state.hazardDistanceM)}" else ""
+                // Jak na telefonie: karta panelu z kolorową kropką (fotoradar czerwona, odcinek fioletowa, korek pomarańczowa)
+                val pal = CarPalette(light)
+                val accent = when (state.hazardKind) {
+                    "camera" -> pal.danger
+                    "section" -> Color.rgb(181, 123, 255)
+                    "traffic" -> Color.rgb(255, 138, 61)
+                    else -> pal.accent
+                }
+                it.text = android.text.SpannableString("● $text$dist").apply {
+                    setSpan(android.text.style.ForegroundColorSpan(accent), 0, 1, 0)
+                }
+                it.textSize = 20f
+                it.setTextColor(pal.text)
+                val d = it.resources.displayMetrics.density
+                it.background = GradientDrawable().apply {
+                    cornerRadius = 100f
+                    setColor(pal.card)
+                    setStroke((2 * d).toInt(), accent)
+                }
+            } else {
+                it.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun fitBounds(points: List<GeoPoint>) {
+        val m = map ?: return
+        if (points.size < 2) return
+        val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.lat, it.lon) }).build()
+        val area = visibleArea
+        val pad = 40
+        val left = (area?.left ?: 0) + pad
+        val top = (area?.top ?: 0) + pad
+        val right = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + pad
+        val bottom = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + pad
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
+    }
+
+    private fun destroyMap() {
+        follower.stop()
+        mapView?.let {
+            it.onPause()
+            it.onStop()
+            it.onDestroy()
+        }
+        presentation?.dismiss()
+        virtualDisplay?.release()
+        mapView = null
+        presentation = null
+        virtualDisplay = null
+        map = null
+        style = null
+        resetDrawn()
+        topCard = null
+        tripPanel = null
+        curveCard = null
+        hazardView = null
+        overlayBox = null
+        warnView = null
+    }
+}

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-MapZ (Gradle root project name `MotoNav`, package `com.motonav.app`) is a motorcycle-oriented navigation app for Android with Android Auto support. Single module `:app`, Kotlin + Jetpack Compose + MapLibre. UI strings, comments and KDoc are in Polish; keep that convention when editing nearby code.
+MapZ (Gradle root project name `MotoNav`, package `com.MapZ.app`) is a motorcycle-oriented navigation app for Android with Android Auto support. Single module `:app`, Kotlin + Jetpack Compose + MapLibre. UI strings, comments and KDoc are in Polish; keep that convention when editing nearby code.
 
 ## Commands
 
@@ -12,14 +12,14 @@ Run from the repo root (`gradlew.bat` on Windows PowerShell, `./gradlew` in Bash
 
 - Build debug APK: `./gradlew assembleDebug`
 - Build the "fast" variant (debug-signed, non-debuggable, no R8; installs over the normal build and shares its data): `./gradlew assembleFast`
-- Unit tests: `./gradlew testDebugUnitTest` (single test: `./gradlew testDebugUnitTest --tests "com.motonav.app.ExampleUnitTest"`). Only the template `ExampleUnitTest` exists.
+- Unit tests: `./gradlew testDebugUnitTest` (single test: `./gradlew testDebugUnitTest --tests "com.MapZ.app.ExampleUnitTest"`). Only the template `ExampleUnitTest` exists.
 - Instrumented tests: `./gradlew connectedDebugAndroidTest` (requires a device; also only a template test).
 
 Config notes: AGP 9.5, Kotlin 2.2.10, compileSdk/targetSdk 37, minSdk 26, Java 11, configuration cache enabled. Release has R8 optimization deliberately **disabled** because it broke Android Auto and some libraries — don't re-enable it. Most dependencies in `app/build.gradle.kts` are declared inline rather than in the version catalog (`gradle/libs.versions.toml`).
 
 ## Architecture
 
-All source is flat in `app/src/main/java/com/motonav/app/` (no sub-packages except `ui/theme`, which is the unused template theme; the real theme is `MotoTheme.kt`).
+All source is flat in `app/src/main/java/com/MapZ/app/` (no sub-packages except `ui/theme`, which is the unused template theme; the real theme is `MotoTheme.kt`).
 
 **`NavSession` is the core (singleton `object`).** It owns GPS, route planning/rerouting, guidance, voice, and simulation, exposed as a `StateFlow<State>`. The phone UI (`MainActivity` → `MapScreen`) and Android Auto (`MotoCarApp.kt`, a `CarAppService`) are both thin readers of that state that issue commands back to it. This is why navigation keeps working with the phone screen off or when launched from the car. `NavForegroundService` keeps the process alive with a location foreground service. `CarBridge.kt` is a dead stub (superseded by `NavSession`).
 

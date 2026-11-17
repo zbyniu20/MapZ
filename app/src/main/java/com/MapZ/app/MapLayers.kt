@@ -1,0 +1,429 @@
+package com.MapZ.app
+
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+/**
+ * Warstwy mapy aplikacji: nazwy źródeł/warstw, adres stylu i dodawanie warstw do stylu.
+ * Przeniesione 1:1 z MapScreen.kt (Etap 1, paczka 1) — działanie bez zmian.
+ * Wszystko siedzi w obiekcie MapLayers, żeby nazwy nie zderzały się z innymi plikami.
+ */
+object MapLayers {
+
+    // Darmowe style mapy bez klucza API (OpenFreeMap, dane OpenStreetMap)
+    // Gotowy styl „dark” z OpenFreeMap jest bardzo ubogi (bez przystanków, ikon miejsc, budynków 3D i większości nazw ulic),
+    // więc tryb ciemny to pełny styl „liberty” przemalowany nocną paletą z MapStyleTweaks (nazwa stylu „dark” zostaje w aplikacji)
+    fun styleUrl(style: String) = "https://tiles.openfreemap.org/styles/${if (style == "dark") "liberty" else style}"
+
+    const val ROUTE_SOURCE = "route-src"
+    const val ALT_SOURCE = "alt-src"
+    const val ALT_LAYER = "alt-route-line"
+    const val WAYPOINT_SOURCE = "wp-src"
+    const val PIN_SOURCE = "pin-src"
+    const val SAVED_SOURCE = "saved-src"
+    const val ME_SOURCE = "me-src"
+    const val CURVE_SOURCE = "curve-src"
+    const val TURN_SOURCE = "turn-src"
+    const val MAN_LINE_SOURCE = "man-line-src"
+    const val MAN_HEAD_SOURCE = "man-head-src"
+    const val NEXT_STREET_SOURCE = "next-street-src"
+    const val ME_ARROW_LAYER = "me-arrow"
+    const val FUEL_SOURCE = "fuel-src"
+    const val INCIDENT_SOURCE = "incident-src"
+    const val POI_SOURCE = "poi-src"
+    const val POI_CLUSTER_LAYER = "poi-cluster"
+    const val POI_CLUSTER_MAX_ZOOM = 14
+    const val RIDE_SOURCE = "ride-src"
+    const val CAMERA_SOURCE = "camera-src"
+    const val ROUTE_LABEL_SOURCE = "route-label-src"
+    const val ROUTE_LABEL_LAYER = "route-label"
+    const val PROFILES = "kreta,bardzo,auto"
+
+    fun lineData(r: RouteResult?): FeatureCollection =
+        if (r == null) FeatureCollection.fromFeatures(emptyList<Feature>())
+        else FeatureCollection.fromFeature(
+            Feature.fromGeometry(LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) }))
+        )
+
+    /** Miękka poświata pod znacznikiem kołowym (głębia): większe, rozmyte, półprzezroczyste koło w kolorze znacznika. */
+    private fun glow(id: String, source: String, hex: String, radius: Float): CircleLayer =
+        CircleLayer(id, source).withProperties(
+            PropertyFactory.circleRadius(radius),
+            PropertyFactory.circleColor(hex),
+            PropertyFactory.circleOpacity(0.28f),
+            PropertyFactory.circleBlur(0.8f)
+        )
+
+    fun addAppLayers(style: Style) {
+        // Trasa alternatywna: szara, pod główną
+        style.addSource(GeoJsonSource(ALT_SOURCE))
+        // Ciemna obwódka pod szarą linią: warianty są czytelne także na jasnej mapie
+        style.addLayer(
+            LineLayer("alt-route-casing", ALT_SOURCE).withProperties(
+                PropertyFactory.lineColor("#2B2E33"),
+                PropertyFactory.lineWidth(10f),
+                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer(ALT_LAYER, ALT_SOURCE).withProperties(
+                PropertyFactory.lineColor("#8E9196"),
+                PropertyFactory.lineWidth(7f),
+                PropertyFactory.lineOpacity(0.85f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Wybrana trasa: jedna linia z gradientem krętości (lineMetrics = postęp wzdłuż linii, potrzebny do gradientu)
+        style.addSource(GeoJsonSource(ROUTE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
+        // Szeroka, bardzo miękka poświata (głębia): gradient i widoczność ustawia RouteGradient.apply
+        style.addLayer(
+            LineLayer("route-glow-wide", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(48f)),
+                PropertyFactory.lineOpacity(0.10f),
+                PropertyFactory.lineBlur(14f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("route-glow", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(28f)),
+                PropertyFactory.lineOpacity(0.18f),
+                PropertyFactory.lineBlur(6f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("route-casing", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#7A2E00"),
+                PropertyFactory.lineWidth(11f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("route-line", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor(MOTO_ORANGE_HEX),
+                PropertyFactory.lineWidth(7f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Jasny odblask pośrodku linii (świetlna „rurka”); podczas rysowania trasy ma jaśniejszą głowicę
+        style.addLayer(
+            LineLayer("route-shine", ROUTE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#FFFFFF"),
+                PropertyFactory.lineWidth(routeWidth(3f)),
+                PropertyFactory.lineOpacity(1f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Zapisane miejsca (Dom, Praca): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
+        style.addSource(GeoJsonSource(SAVED_SOURCE))
+        style.addImage("saved-home", CockpitMarker.badge(88, false))
+        style.addImage("saved-work", CockpitMarker.badge(88, true))
+        style.addLayer(
+            SymbolLayer("saved-places", SAVED_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.concat(Expression.literal("saved-"), Expression.get("k"))),
+                PropertyFactory.iconSize(1.0f),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
+        // Punkty trasy
+        style.addSource(GeoJsonSource(WAYPOINT_SOURCE))
+        style.addLayer(glow("wp-glow", WAYPOINT_SOURCE, "#FFFFFF", 17f))
+        // Pinezki Cockpit: cel (limonka z metą) i punkt pośredni (grafit z pierścieniem); rodzaj w właściwości „k”
+        style.addImage("wp-end", CockpitMarker.pin(72, true))
+        style.addImage("wp-via", CockpitMarker.pin(72, false))
+        style.addLayer(
+            SymbolLayer("wp-circle", WAYPOINT_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.concat(Expression.literal("wp-"), Expression.get("k"))),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconSize(1.3f),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
+        // Pinezka wybranego miejsca (czerwona, jak w Mapach Google)
+        style.addSource(GeoJsonSource(PIN_SOURCE))
+        style.addLayer(glow("pin-glow", PIN_SOURCE, "#EA4335", 24f))
+        style.addLayer(
+            CircleLayer("pin-circle", PIN_SOURCE).withProperties(
+                PropertyFactory.circleRadius(12f),
+                PropertyFactory.circleColor("#EA4335"),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(3f)
+            )
+        )
+        // Biała kropka pośrodku pinezki
+        style.addLayer(
+            CircleLayer("pin-dot", PIN_SOURCE).withProperties(
+                PropertyFactory.circleRadius(4.5f),
+                PropertyFactory.circleColor("#FFFFFF")
+            )
+        )
+        // Fotoradary i odcinkowe pomiary
+        style.addSource(GeoJsonSource(CAMERA_SOURCE))
+        style.addLayer(glow("camera-glow", CAMERA_SOURCE, "#C62828", 17f))
+        style.addLayer(
+            CircleLayer("camera-circle", CAMERA_SOURCE).withProperties(
+                PropertyFactory.circleRadius(8f),
+                PropertyFactory.circleColor("#C62828"),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        // Zapisany przejazd (pomarańczowa linia)
+        style.addSource(GeoJsonSource(RIDE_SOURCE))
+        style.addLayer(
+            LineLayer("ride-line", RIDE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#E8710A"),
+                PropertyFactory.lineWidth(5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Miejsca z kategorii (limonkowe kółka). Bliskie miejsca łączą się w grupy z liczbą
+        // (klastrowanie MapLibre); powyżej zoomu POI_CLUSTER_MAX_ZOOM każde miejsce jest osobno.
+        style.addSource(
+            GeoJsonSource(
+                POI_SOURCE,
+                GeoJsonOptions()
+                    .withCluster(true)
+                    .withClusterRadius(50)
+                    .withClusterMaxZoom(POI_CLUSTER_MAX_ZOOM)
+            )
+        )
+        val isCluster = Expression.has("point_count")
+        style.addLayer(glow("poi-glow", POI_SOURCE, "#A8DD24", 18f).withFilter(Expression.not(isCluster)))
+        style.addLayer(
+            CircleLayer("poi-circle", POI_SOURCE).withFilter(Expression.not(isCluster)).withProperties(
+                PropertyFactory.circleRadius(9f),
+                PropertyFactory.circleColor("#A8DD24"),
+                PropertyFactory.circleStrokeColor("#141A06"),
+                PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        // Grupa miejsc: większe kółko (rośnie z liczbą miejsc) w ciemnym stylu Cockpit z limonkową obwódką
+        style.addLayer(
+            CircleLayer(POI_CLUSTER_LAYER, POI_SOURCE).withFilter(isCluster).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.step(
+                        Expression.get("point_count"),
+                        Expression.literal(16f),
+                        Expression.stop(10, 20f),
+                        Expression.stop(30, 25f)
+                    )
+                ),
+                PropertyFactory.circleColor("#141A06"),
+                PropertyFactory.circleStrokeColor("#A8DD24"),
+                PropertyFactory.circleStrokeWidth(3f)
+            )
+        )
+        // Liczba miejsc w grupie. Gdy czcionki nie ma w stylu mapy, liczba się nie pokaże (samo kółko zostaje).
+        style.addLayer(
+            SymbolLayer("poi-cluster-count", POI_SOURCE).withFilter(isCluster).withProperties(
+                PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
+                PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+                PropertyFactory.textSize(13f),
+                PropertyFactory.textColor("#A8DD24"),
+                PropertyFactory.textAllowOverlap(true),
+                PropertyFactory.textIgnorePlacement(true)
+            )
+        )
+        // Utrudnienia (TomTom): czerwone kółka
+        style.addSource(GeoJsonSource(INCIDENT_SOURCE))
+        style.addLayer(glow("incident-glow", INCIDENT_SOURCE, "#D84315", 18f))
+        style.addLayer(
+            CircleLayer("incident-circle", INCIDENT_SOURCE).withProperties(
+                PropertyFactory.circleRadius(9f),
+                PropertyFactory.circleColor("#D84315"),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeWidth(2.5f)
+            )
+        )
+        // Stacje paliw na trasie
+        style.addSource(GeoJsonSource(FUEL_SOURCE))
+        // Kafelek z nazwą stacji (obraz „fuel-tile-<nazwa>” dodawany w MapScreen); id warstwy bez zmian,
+        // bo po nim działa stuknięcie w stację w czasie nawigacji
+        style.addLayer(
+            SymbolLayer("fuel-circle", FUEL_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.get("img")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconAllowOverlap(false),
+                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.iconPadding(2f)
+            )
+        )
+        // Strzałka manewru jak farba na asfalcie (geometria w ManeuverCarpet): pas o szerokości w metrach z gradientem
+        // wzdłuż linii (wyłania się z drogi), miękkie rozmyte krawędzie i prosty grot z zaokrąglonymi rogami.
+        // Bez ostrej obwódki, cienia i błysków: ma wyglądać jak oznakowanie, nie jak naklejka.
+        // lineMetrics jest potrzebne do gradientu wzdłuż linii.
+        style.addSource(GeoJsonSource(MAN_LINE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
+        val isBody = Expression.eq(Expression.geometryType(), Expression.literal("LineString"))
+        val isHead = Expression.eq(Expression.geometryType(), Expression.literal("Polygon"))
+        fun fade(alphaMax: Double) = Expression.interpolate(
+            Expression.linear(), Expression.lineProgress(),
+            Expression.stop(0.0, Expression.rgba(150, 204, 30, 0.0)),
+            Expression.stop(0.55, Expression.rgba(150, 204, 30, alphaMax * 0.85)),
+            Expression.stop(1.0, Expression.rgba(150, 204, 30, alphaMax))
+        )
+        style.addLayer(
+            LineLayer("man-soft", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineGradient(fade(0.40)),
+                PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.SOFT_W, 52.0, ManeuverCarpet.SOFT_MIN_PX)),
+                PropertyFactory.lineBlur(5f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            ).also { it.setFilter(isBody) }
+        )
+        style.addLayer(
+            LineLayer("man-core", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineGradient(fade(0.93)),
+                PropertyFactory.lineWidth(ManeuverCarpet.widthExpr(ManeuverCarpet.BODY_W, 52.0, ManeuverCarpet.BODY_MIN_PX)),
+                PropertyFactory.lineBlur(1.4f),
+                PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            ).also { it.setFilter(isBody) }
+        )
+        style.addLayer(
+            LineLayer("man-head-soft", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineOpacity(0.40f),
+                PropertyFactory.lineWidth(8f),
+                PropertyFactory.lineBlur(5f),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            ).also { it.setFilter(isHead) }
+        )
+        style.addLayer(
+            FillLayer("man-head-fill", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.fillColor("#96CC1E"),
+                PropertyFactory.fillOpacity(0.93f)
+            ).also { it.setFilter(isHead) }   // bez filtra wypełniałaby też linię pasa jako wielokąt
+        )
+        style.addLayer(
+            LineLayer("man-head-edge", MAN_LINE_SOURCE).withProperties(
+                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineOpacity(0.93f),
+                PropertyFactory.lineWidth(4f),
+                PropertyFactory.lineBlur(1.2f),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND)
+            ).also { it.setFilter(isHead) }
+        )
+        // Dymek z nazwą następnej ulicy
+        style.addSource(GeoJsonSource(NEXT_STREET_SOURCE))
+        style.addLayer(
+            SymbolLayer("next-street", NEXT_STREET_SOURCE).withProperties(
+                PropertyFactory.iconImage("next-street-img"),
+                // Latarnia: ogonek na środku ("bottom"), stary dymek: w lewym dolnym rogu ("bottom-left")
+                PropertyFactory.iconAnchor(Expression.get("anchor")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
+        // Podświetlenie zakrętu przed nami (nad trasą)
+        style.addSource(GeoJsonSource(CURVE_SOURCE))
+        style.addLayer(
+            LineLayer("curve-hl", CURVE_SOURCE).withProperties(
+                PropertyFactory.lineColor(Expression.get("color")),
+                PropertyFactory.lineWidth(9f),
+                PropertyFactory.lineOpacity(0f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Dymki z czasem przy wariantach trasy (wybrany wariant rysowany na wierzchu)
+        style.addSource(GeoJsonSource(ROUTE_LABEL_SOURCE))
+        style.addLayer(
+            SymbolLayer(ROUTE_LABEL_LAYER, ROUTE_LABEL_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.get("img")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                // Bąbelek zawsze się pokazuje, ale zajmuje miejsce na mapie: etykiety stacji paliw (warstwa niżej) ustępują mu
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.symbolSortKey(Expression.get("sort"))
+            )
+        )
+        // Moja pozycja
+        style.addSource(GeoJsonSource(ME_SOURCE))
+        // Dwa halo skalowane z zoomem (jak fizyczny zasięg), zewnętrzne bardzo miękkie, wewnętrzne z jasną obwódką
+        style.addLayer(
+            CircleLayer("me-halo-outer", ME_SOURCE).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.linear(), Expression.zoom(),
+                        Expression.stop(12, 18f), Expression.stop(16, 40f), Expression.stop(19, 66f)
+                    )
+                ),
+                PropertyFactory.circleColor("#1E6FE8"),
+                PropertyFactory.circleOpacity(0.08f),
+                PropertyFactory.circleBlur(0.9f)
+            )
+        )
+        style.addLayer(
+            CircleLayer("me-halo", ME_SOURCE).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.linear(), Expression.zoom(),
+                        Expression.stop(12, 11f), Expression.stop(16, 22f), Expression.stop(19, 34f)
+                    )
+                ),
+                PropertyFactory.circleColor("#1E6FE8"),
+                PropertyFactory.circleOpacity(0.22f),
+                PropertyFactory.circleBlur(0.35f),
+                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                PropertyFactory.circleStrokeOpacity(0.5f),
+                PropertyFactory.circleStrokeWidth(1.5f)
+            )
+        )
+        // Stożek światła przed pojazdem (tylko Cockpit, tylko w nawigacji): kierunek jazdy widać z daleka
+        style.addImage("me-beam", CockpitMarker.beam(256))
+        style.addLayer(
+            SymbolLayer("me-beam", ME_SOURCE).withProperties(
+                PropertyFactory.iconImage("me-beam"),
+                PropertyFactory.iconSize(0.7f),
+                PropertyFactory.iconOpacity(0f),
+                PropertyFactory.iconRotate(Expression.toNumber(Expression.get("b"))),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            )
+        )
+        // Strzałka pokazująca kierunek jazdy (obraca się razem z Tobą)
+        style.addImage("me-puck", ManeuverIcons.navChevron(96))
+        style.addLayer(
+            SymbolLayer(ME_ARROW_LAYER, ME_SOURCE).withProperties(
+                PropertyFactory.iconImage("me-puck"),
+                PropertyFactory.iconSize(1.35f),
+                // Kierunek jazdy z właściwości „b” punktu (ustawianej razem z pozycją w każdej klatce)
+                PropertyFactory.iconRotate(Expression.toNumber(Expression.get("b"))),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
+            )
+        )
+    }
+}
