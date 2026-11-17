@@ -443,7 +443,7 @@ fun SearchScreen(
                             onClick = { pick(home) }, onAdd = add?.let { a -> { a(home) } })
                     }
                     if (work != null) item {
-                        PlaceRow(work, AppIcon.Star, highlighted = true,
+                        PlaceRow(work, AppIcon.Work, highlighted = true,
                             onClick = { pick(work) }, onAdd = add?.let { a -> { a(work) } })
                     }
                 }
@@ -584,7 +584,7 @@ fun SavedPlacesScreen(
                 SavedSlot("Dom", home, AppIcon.Home, onOpen, onSetHome, onRemoveHome)
             }
             item {
-                SavedSlot("Praca", work, AppIcon.Star, onOpen, onSetWork, onRemoveWork)
+                SavedSlot("Praca", work, AppIcon.Work, onOpen, onSetWork, onRemoveWork)
             }
             item { SectionTitle("Pętle") }
             if (loops.isEmpty()) {
@@ -811,11 +811,23 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
             var keyText by remember { mutableStateOf(settings.tomtomKey) }
+            // Klucz jest zasłonięty (kropki), żeby nie wyciekał na zrzutach ekranu i nagraniach; „Pokaż” odsłania go na chwilę
+            var keyVisible by remember { mutableStateOf(false) }
             OutlinedTextField(
                 value = keyText,
                 onValueChange = { keyText = it.trim() },
                 label = { Text("Klucz TomTom") },
                 singleLine = true,
+                visualTransformation = if (keyVisible) androidx.compose.ui.text.input.VisualTransformation.None
+                else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                trailingIcon = {
+                    Text(
+                        if (keyVisible) "Ukryj" else "Pokaż",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clickable { keyVisible = !keyVisible }.padding(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                },
                 shape = CockpitShape.Card,
                 colors = screenFieldColors(),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)

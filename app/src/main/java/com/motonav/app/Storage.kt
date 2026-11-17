@@ -86,7 +86,12 @@ class AppStorage(context: Context) {
 
     // ---------- Ostatnie miejsca ----------
 
-    fun loadRecentPlaces(): List<Place> = readArray(KEY_PLACES) { placeFromJson(it) }
+    /** Ostatnie miejsca bez powtórzeń (także tych zapisanych wcześniej, zanim scalaliśmy duplikaty). */
+    fun loadRecentPlaces(): List<Place> =
+        readArray(KEY_PLACES) { placeFromJson(it) }.fold(ArrayList<Place>()) { acc, p ->
+            if (acc.none { samePlace(it, p) }) acc.add(p)
+            acc
+        }
 
     fun addRecentPlace(place: Place): List<Place> {
         val list = (listOf(place) + loadRecentPlaces().filterNot { samePlace(it, place) }).take(MAX_ITEMS)
@@ -160,8 +165,16 @@ class AppStorage(context: Context) {
 
     // ---------- Pomocnicze ----------
 
-    private fun samePlace(a: Place, b: Place) =
-        a.name == b.name && Geo.distance(a.point, b.point) < 50
+    /**
+     * To samo miejsce: ta sama nazwa i prawie ten sam punkt. Miejscowości i regiony (opis bez numeru, np. „Nederland”
+     * i „Holandia”) mają w różnych źródłach różne środki, więc dla nich wystarcza odległość do 5 km.
+     */
+    private fun samePlace(a: Place, b: Place): Boolean {
+        if (a.name != b.name) return false
+        val d = Geo.distance(a.point, b.point)
+        val area = a.detail.none { it.isDigit() } && b.detail.none { it.isDigit() }
+        return d < 50 || (area && d < 5000)
+    }
 
     private fun sameRoute(a: SavedRoute, b: SavedRoute): Boolean {
         if (a.profile != b.profile || a.waypoints.size != b.waypoints.size) return false

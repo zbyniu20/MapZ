@@ -50,9 +50,11 @@ private val DarkPalette = CockpitPalette(
     danger = Color(0xFFFF4D3D), cool = Color(0xFF4DA3FF), softRed = Color(0xFFFF8A7F)
 )
 
-// Jasny: ciemniejsza limonka (żeby tekst i ikony w kolorze akcentu miały kontrast na bieli), biały tekst na akcencie
+// Jasny: ciemniejsza limonka (żeby tekst i ikony w kolorze akcentu miały kontrast na bieli), biały tekst na akcencie.
+// Ta sama rodzina barw co limonka #A8DD24 z ciemnego wyglądu (odcień ok. 85°), więc obie wersje to jedna marka.
+// Kontrast białego tekstu na akcencie: ok. 4,8:1 (WCAG AA).
 private val LightPalette = CockpitPalette(
-    accent = Color(0xFF1F7A3A), accentSoft = Color(0xFF3E9B57), onAccent = Color(0xFFFFFFFF),
+    accent = Color(0xFF4A8000), accentSoft = Color(0xFF5C8E00), onAccent = Color(0xFFFFFFFF),
     sunken = Color(0xFFE3E6EA), ground = Color(0xFFF4F5F7), panel = Color(0xFFFFFFFF),
     panelHigh = Color(0xFFEEF0F3), inset = Color(0xFFDDE1E6), line = Color(0xFFD0D5DB),
     text = Color(0xFF14181D), textDim = Color(0xFF5A626D),

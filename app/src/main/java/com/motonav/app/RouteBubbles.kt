@@ -28,22 +28,38 @@ object RouteBubbles {
         else -> "#7F8C9E"
     }
 
-    /** Miejsce dymka dla każdego wariantu: punkt trasy najdalej od pozostałych wariantów. */
+    /**
+     * Miejsce dymka dla każdego wariantu: punkt trasy najdalej od pozostałych wariantów, a przy tym
+     * nie za blisko dymków już ustawionych (inaczej dymki Krętej i Bardzo krętej nachodzą na siebie).
+     */
     fun labelPoints(routes: Map<String, RouteResult>): Map<String, GeoPoint> {
         val sampled = routes.mapValues { (_, r) -> sample(r.points, 300) }
+        // Minimalny odstęp między dymkami: ok. 20% większego wymiaru obszaru wszystkich tras (dymek ma ok. 1/5 szerokości ekranu)
+        val all = sampled.values.flatten()
+        val minGap2 = if (all.isEmpty()) 0.0 else {
+            val k = Math.cos(Math.toRadians(all.first().lat))
+            val spanLat = all.maxOf { it.lat } - all.minOf { it.lat }
+            val spanLon = (all.maxOf { it.lon } - all.minOf { it.lon }) * k
+            val gap = 0.2 * maxOf(spanLat, spanLon)
+            gap * gap
+        }
         val out = mutableMapOf<String, GeoPoint>()
         for ((prof, r) in routes) {
             val pts = r.points
             if (pts.size < 2) continue
             val others = sampled.filterKeys { it != prof }.values.flatten()
+            val placed = out.values
             var best = pts[pts.size / 2]
-            var bestD = -1.0
+            var bestScore = -1.0
             var f = 0.15
             while (f <= 0.851) {
                 val p = pts[((pts.size - 1) * f).toInt()]
-                val d = if (others.isEmpty()) 0.0 else others.minOf { dist2(p, it) }
-                if (d > bestD) {
-                    bestD = d
+                val away = if (others.isEmpty()) 0.0 else others.minOf { dist2(p, it) }
+                // Odstęp od już ustawionych dymków: poniżej progu mocno obniża ocenę punktu
+                val fromBubbles = if (placed.isEmpty()) Double.MAX_VALUE else placed.minOf { dist2(p, it) }
+                val score = if (fromBubbles >= minGap2) away + 1.0 else fromBubbles / (minGap2 + 1e-18)
+                if (score > bestScore) {
+                    bestScore = score
                     best = p
                 }
                 f += 0.05

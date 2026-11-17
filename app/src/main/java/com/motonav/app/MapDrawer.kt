@@ -104,18 +104,38 @@ fun MapDrawerContent(
             }
             Spacer(Modifier.height(10.dp))
 
+            // Trzy grupy: planowanie, moje rzeczy, aplikacja (etykiety sekcji ułatwiają odnalezienie pozycji w rękawicach)
+            DrawerSection("Planuj")
             DrawerItem("Szukaj miejsca", AppIcon.Search) { onSearch() }
+            DrawerItem("Zaplanuj pętlę", AppIcon.Loop) { onRoundTrip() }
+            DrawerItem("Importuj trasę GPX", AppIcon.Add) { onImportGpx() }
+
+            DrawerSection("Moje")
             DrawerItem("Zapisane", AppIcon.Star) { onSaved() }
             DrawerItem("Moje trasy", AppIcon.Route) { onLibrary() }
             DrawerItem("Przejazdy", AppIcon.Play) { onRides() }
             DrawerItem("Ostatnie trasy", AppIcon.Pin) { onRecentRoutes() }
             DrawerItem("Historia wyszukiwania", AppIcon.History) { onRecentPlaces() }
-            DrawerItem("Zaplanuj pętlę", AppIcon.Loop) { onRoundTrip() }
-            DrawerItem("Importuj trasę GPX", AppIcon.Add) { onImportGpx() }
-            DrawerItem("Mapy offline", AppIcon.Locate) { onOffline() }
+
+            DrawerSection("Aplikacja")
+            DrawerItem("Mapy offline", AppIcon.Download) { onOffline() }
             DrawerItem("Ustawienia", AppIcon.Settings) { onSettings() }
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Etykieta grupy w menu: mały limonkowy napis wielkimi literami z cienką linią (jak nagłówki w Ustawieniach). */
+@Composable
+private fun DrawerSection(title: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp,
+            color = Cockpit.Accent)
+        Spacer(Modifier.width(10.dp))
+        Box(modifier = Modifier.weight(1f).height(1.dp).background(Cockpit.Line))
     }
 }
 

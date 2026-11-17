@@ -94,6 +94,13 @@ object AppIcon {
         outline(listOf(19f to 12f, 22f to 12f))
     } }
 
+    /** Pobieranie (mapy offline): strzałka w dół do tacki. Inna niż celownik GPS (Locate). */
+    val Download: ImageVector by lazy { icon("Download") {
+        outline(listOf(12f to 3f, 12f to 14f))
+        outline(listOf(7f to 9.5f, 12f to 14.5f, 17f to 9.5f))
+        outline(listOf(4f to 15f, 4f to 20f, 20f to 20f, 20f to 15f))
+    } }
+
     val Pin: ImageVector by lazy { icon("Pin") {
         outline(pinOutline(12f, 9f, 6.5f), closed = true)
         outline(circle(12f, 9f, 2.2f), closed = true)

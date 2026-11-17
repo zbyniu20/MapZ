@@ -291,6 +291,20 @@ fun roadZoomBonus(limitKmh: Int?, speedKmh: Int?): Double {
 }
 
 
+/**
+ * Pochylenie kamery w nawigacji zależne od prędkości (w stopniach).
+ * Wolno (miasto): 40°, szybko (od 90 km/h): 58° - motocyklista patrzy dalej przed siebie.
+ * Tuż przed manewrem (ostatnie 150 m) wraca łagodnie do 40°, żeby skrzyżowanie było czytelne.
+ * Funkcja jest ciągła (bez progów), więc kamera nie szarpie przy wahaniach prędkości z GPS.
+ */
+fun navTilt(speedKmh: Int?, nearestManeuverM: Double): Double {
+    val v = (speedKmh ?: 0).coerceIn(10, 90)
+    val bySpeed = 40.0 + (v - 10) / 80.0 * 18.0
+    val approach = ((nearestManeuverM - 50.0) / 100.0).coerceIn(0.0, 1.0)   // 0 przy <=50 m, 1 przy >=150 m
+    return 40.0 + (bySpeed - 40.0) * approach
+}
+
+
 /** Pomija klatki, w których nic się widocznie nie zmienia (mniej pracy dla mapy, ta sama płynność). */
 class FrameGate {
     private var last: FollowFrame? = null

@@ -87,9 +87,11 @@ object CockpitManeuverIcons {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        // Drogi, w które nie skręcasz: cienkie i bardzo blade (ok. 20%), tylko jako podpowiedź rozwidlenia
         val context = Paint(route).apply {
             this.color = android.graphics.Color.WHITE
-            alpha = 72   // ok. 28% — drogi, w które nie skręcasz
+            alpha = 52
+            strokeWidth = width * 0.7f
         }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color
@@ -107,7 +109,10 @@ object CockpitManeuverIcons {
                     val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f }
                     c.drawCircle(r[0] * s, r[1] * s, r[2] * s, ringPaint)
                 }
-                shape.context.forEach { c.drawPath(parse(it, s).path, context) }
+                // Zwykłe skręty (lewo, prawo, lekko, ostro) są czystą strzałką bez dróg w tle: tylko by zaśmiecały ikonę.
+                // Drogi w tle zostają tam, gdzie samo rozwidlenie jest informacją: „trzymaj się lewej/prawej” i zjazdy/wjazdy.
+                val fork = kind != 0 || sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
+                if (fork) shape.context.forEach { c.drawPath(parse(it, s).path, context) }
                 val parsed = parse(shape.route, s)
                 // Grot strzałki na końcu trasy, w kierunku ostatniego odcinka
                 val ex = parsed.endX

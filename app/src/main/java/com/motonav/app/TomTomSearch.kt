@@ -105,7 +105,9 @@ object CombinedSearch {
 
     private fun same(x: Place, y: Place): Boolean {
         val d = Geo.distance(x.point, y.point)
-        return d < 60 || (norm(x.name) == norm(y.name) && d < 500)
+        // Miejscowości (opis bez numeru) mają w różnych źródłach różne środki: wtedy wystarcza odległość do 5 km
+        val area = x.detail.none { it.isDigit() } && y.detail.none { it.isDigit() }
+        return d < 60 || (norm(x.name) == norm(y.name) && (d < 500 || (area && d < 5000)))
     }
 
     /** Na przemian: wynik Photona, wynik TomTom, itd. (oba są już uporządkowane wg trafności). */

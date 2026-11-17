@@ -366,8 +366,9 @@ fun Modifier.cockpitEdgeLight(
     if (d > 0.01f) {
         // Jasny wygląd: wąski, delikatny pas przy krawędzi (szeroka poświata dawała różową mgłę na bieli)
         val light = CockpitMode.light
-        val w = size.width * (if (light) 0.07f else 0.16f)
-        val a = (if (light) 0.34f else 0.5f) * d
+        // Wąski i delikatny pas: ostrzega, ale nie zalewa ekranu czerwienią (na motocyklu liczy się czytelność mapy)
+        val w = size.width * (if (light) 0.06f else 0.09f)
+        val a = (if (light) 0.28f else 0.32f) * d
         drawRect(
             Brush.horizontalGradient(listOf(danger.copy(alpha = a), Color.Transparent), startX = 0f, endX = w),
             topLeft = Offset(0f, 0f), size = Size(w, size.height)

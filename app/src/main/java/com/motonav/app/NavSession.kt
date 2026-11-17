@@ -205,15 +205,64 @@ object NavSession {
     private var gpsFixMs = 0L
     private var altSmoothed: Double? = null
 
-    private val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            if (simJob?.isActive == true) return // w symulacji ignorujemy prawdziwy GPS
-            gpsFixMs = System.currentTimeMillis()
-            val here = GeoPoint(location.latitude, location.longitude)
-            val s = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else null
-            handleLocation(here, movementBearing(location, here), s)
-            handleAltitude(location)
+    /** Wspólna obsługa odczytu pozycji (z systemowego GPS-u albo z Fused Location Provider). */
+    private fun onFix(location: Location) {
+        if (simJob?.isActive == true) return // w symulacji ignorujemy prawdziwy GPS
+        gpsFixMs = System.currentTimeMillis()
+        val here = GeoPoint(location.latitude, location.longitude)
+        val s = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else null
+        handleLocation(here, movementBearing(location, here), s)
+        handleAltitude(location)
+    }
+
+    // --- Fused provider systemu (Android 12+): GPS + Wi-Fi + sieć komórkowa + czujniki ruchu, bez dodatkowych bibliotek ---
+    private var fusedActive = false
+    private var fusedBroken = false   // po błędzie wracamy do systemowego GPS-u (do końca działania procesu)
+
+    private val fusedListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = onFusedFix(location)
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+        @Deprecated("Wymagane tylko na starszych Androidach")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+
+    /** Uruchamia fused provider. Zwraca false, gdy się nie da (wtedy działa systemowy GPS i sieć jak dotąd). */
+    @SuppressLint("MissingPermission")
+    private fun startFused(intervalMs: Long): Boolean {
+        val manager = locationManager ?: return false
+        if (fusedBroken || android.os.Build.VERSION.SDK_INT < 31) return false
+        return try {
+            if (!manager.isProviderEnabled(LocationManager.FUSED_PROVIDER)) return false
+            // Wysoka dokładność (jak dotychczasowy GPS): bez tego fused wybiera oszczędny tryb i gubi precyzję na zakrętach
+            val request = android.location.LocationRequest.Builder(intervalMs)
+                .setQuality(android.location.LocationRequest.QUALITY_HIGH_ACCURACY)
+                .build()
+            manager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, request, ContextCompat.getMainExecutor(app), fusedListener)
+            fusedActive = true
+            true
+        } catch (e: Throwable) {
+            fusedBroken = true
+            fusedActive = false
+            false
         }
+    }
+
+    private fun stopFused() {
+        if (!fusedActive) return
+        try { locationManager?.removeUpdates(fusedListener) } catch (e: Throwable) { }
+        fusedActive = false
+    }
+
+    /** Odczyt z Fused: w nawigacji pomijamy słabe odczyty z sieci (tunel, wąskie ulice), gdy dopiero co mieliśmy dobry. */
+    private fun onFusedFix(location: Location) {
+        val weak = location.hasAccuracy() && location.accuracy > 80f
+        if (_state.value.navigating && weak && System.currentTimeMillis() - gpsFixMs < 10_000L) return
+        onFix(location)
+    }
+
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) = onFix(location)
 
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {}
@@ -325,6 +374,7 @@ object NavSession {
             if (gpsOn && gpsIntervalMs != wanted) {
                 manager.removeUpdates(listener)
                 manager.removeUpdates(netListener)
+                stopFused()
                 gpsOn = false
             }
             if (!gpsOn) {
@@ -334,13 +384,17 @@ object NavSession {
                     if (last != null && _state.value.location == null) {
                         update { it.copy(location = GeoPoint(last.latitude, last.longitude)) }
                     }
-                    manager.requestLocationUpdates(
-                        LocationManager.GPS_PROVIDER, wanted, 0f, listener, Looper.getMainLooper()
-                    )
-                    if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                    // Główne źródło: Fused Location Provider. Gdy go nie ma (brak Usług Google Play) albo zawiedzie,
+                    // działa dotychczasowy układ: systemowy GPS, a sieć komórkowa i Wi-Fi jako zapas.
+                    if (!startFused(wanted)) {
                         manager.requestLocationUpdates(
-                            LocationManager.NETWORK_PROVIDER, 2000L, 0f, netListener, Looper.getMainLooper()
+                            LocationManager.GPS_PROVIDER, wanted, 0f, listener, Looper.getMainLooper()
                         )
+                        if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                            manager.requestLocationUpdates(
+                                LocationManager.NETWORK_PROVIDER, 2000L, 0f, netListener, Looper.getMainLooper()
+                            )
+                        }
                     }
                     gpsOn = true
                     gpsIntervalMs = wanted
@@ -351,6 +405,7 @@ object NavSession {
         } else if (!need && gpsOn) {
             manager.removeUpdates(listener)
             manager.removeUpdates(netListener)
+            stopFused()
             gpsOn = false
         }
     }

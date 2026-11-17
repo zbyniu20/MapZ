@@ -44,16 +44,16 @@ object MapStyleTweaks {
         label = "#2F353C", halo = "#FFFFFF", waterLabel = "#4F7390"
     )
 
-    // Noc w stylu nocnych Map Google: wyraźny granat (nie czarny ani szary), ciemniejsza niebieska woda,
-    // turkusowo-zielone parki, niebieskie drogi i ciepłe, bursztynowe autostrady, które odcinają się od granatu.
-    // Etykiety jaśniejsze niż w Google, bo na motocyklu czyta się je z daleka.
+    // Noc: chłodny grafit w odcieniu paneli Cockpit (#15181D), żeby mapa i panele były jedną całością.
+    // Woda i parki mocno wyciszone, szare drogi z lekką chłodną nutą, ciepłe bursztynowe autostrady,
+    // a trasa (limonka i jasny błękit) odcina się od tła. Etykiety jasne, bo na motocyklu czyta się je z daleka.
     private val NIGHT = Palette(
-        background = "#27406B",
-        water = "#14305F", waterway = "#1A3A6E",
-        landcover = "#25596B", building = "#37507F",
-        major = "#8F7F5C", mid = "#4D69A3", minor = "#3B5588",
-        casing = "#1B2D4F",
-        label = "#C3CEE6", halo = "#27406B", waterLabel = "#7F9CCB"
+        background = "#1C2129",
+        water = "#0E1722", waterway = "#132131",
+        landcover = "#1E2D2B", building = "#272E38",
+        major = "#A68A55", mid = "#617088", minor = "#454F5F",
+        casing = "#12161C",
+        label = "#C9D1DD", halo = "#1C2129", waterLabel = "#6F8BA8"
     )
 
     // Klasyczny wygląd (jak Mapy Google)

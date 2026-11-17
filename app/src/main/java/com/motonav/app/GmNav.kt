@@ -82,17 +82,19 @@ data class GmPalette(
 object GmColors {
     // Panele zawsze grafitowe (jak wyświetlacz motocykla); w dzień trochę jaśniejsze (PanelHigh), w nocy Panel,
     // z cieniem na jasnej mapie. Kolory ze wspólnej skali powierzchni Cockpit.
-    val Light = GmPalette(
+    // Palety są getterami (nie jednorazowymi wartościami): kolory Cockpit zależą od wyglądu paneli z Ustawień,
+    // więc zmiana motywu musi działać od razu, bez restartu aplikacji.
+    val Light: GmPalette get() = GmPalette(
         sheet = Cockpit.PanelHigh, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.AccentSoft,
-        button = Cockpit.PanelHigh, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        button = Cockpit.PanelHigh, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
         card = Cockpit.PanelHigh, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.PanelHigh, speedText = Cockpit.Text
     )
-    val Dark = GmPalette(
+    val Dark: GmPalette get() = GmPalette(
         sheet = Cockpit.Panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.AccentSoft,
-        button = Cockpit.Panel, buttonIcon = Color(0xFFE6E8EB), outline = Cockpit.Line,
+        button = Cockpit.Panel, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
         card = Cockpit.Panel, cardTab = Cockpit.Sunken, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.Panel, speedText = Cockpit.Text
     )
@@ -130,7 +132,7 @@ fun parseInstruction(text: String): InstructionParts {
  * Rodzaj ikony manewru: 1 = zjazd z autostrady, 0 = zwykły manewr (po początku tekstu polecenia).
  * Wjazd na autostradę ma zwykłą strzałkę skrętu (pokazuje, w którą stronę skręcasz na rampę), a nie ikonę włączania się do ruchu.
  */
-private fun rampKind(text: String?): Int {
+fun rampKind(text: String?): Int {
     val lead = text?.let { parseInstruction(it).lead } ?: return 0
     return if (lead.startsWith("Zjedź zjazdem")) 1 else 0
 }
@@ -139,6 +141,83 @@ private fun rampKind(text: String?): Int {
 private fun splitDistance(text: String): Pair<String, String> {
     val i = text.lastIndexOf(' ')
     return if (i > 0) text.substring(0, i) to text.substring(i + 1) else text to ""
+}
+
+/** Ostrzeżenia na ekranie nawigacji: baner przekroczenia prędkości i pastylka zagrożenia (fotoradar, korek...). */
+@Composable
+private fun WarningBanners(
+    limit: Int?,
+    speedKmh: Int?,
+    arrived: Boolean,
+    hazardText: String?,
+    hazardKind: String?,
+    hazardDistanceM: Double,
+    land: Boolean,
+    c: GmPalette
+) {
+    if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
+        val warn = rememberInfiniteTransition(label = "overspeed").animateFloat(
+            initialValue = 0.15f, targetValue = 0.6f,
+            animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "overspeedGlow"
+        )
+        Surface(
+            shape = RoundedCornerShape(50), color = Cockpit.Danger, shadowElevation = 6.dp,
+            // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu)
+            modifier = Modifier.drawBehind {
+                val g = 9.dp.toPx()
+                drawRoundRect(
+                    Cockpit.Danger.copy(alpha = warn.value),
+                    topLeft = Offset(-g, -g),
+                    size = Size(size.width + 2 * g, size.height + 2 * g),
+                    cornerRadius = CornerRadius(size.height / 2f + g)
+                )
+            }
+        ) {
+            Text(
+                "Jedziesz zdecydowanie za szybko",
+                color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
+            )
+        }
+    }
+
+    if (hazardText != null && !arrived && hazardKind != "curve") {
+        val accent = when (hazardKind) {
+            "camera" -> Cockpit.Danger
+            "section" -> Color(0xFFB57BFF)
+            "traffic" -> Color(0xFFFF8A3D)
+            else -> Cockpit.Accent
+        }
+        // Tuż przed zagrożeniem (do 300 m) kropka pulsuje
+        val hazardPulse: State<Float>? = if (hazardDistanceM in 5.0..300.0) {
+            rememberInfiniteTransition(label = "hazard").animateFloat(
+                initialValue = 0.25f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "hazardPulse"
+            )
+        } else null
+        Surface(shape = RoundedCornerShape(50), color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
+            shadowElevation = 6.dp) {
+            Row(
+                modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
+                    top = if (land) 8.dp else 10.dp, bottom = if (land) 8.dp else 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(18.dp).drawBehind {
+                    val p = hazardPulse?.value ?: 0.5f
+                    drawCircle(accent.copy(alpha = 0.35f * p), radius = size.minDimension / 2f)
+                    drawCircle(accent, radius = size.minDimension * 0.3f)
+                    drawCircle(Color.White.copy(alpha = 0.55f), radius = size.minDimension * 0.1f,
+                        center = Offset(size.width * 0.44f, size.height * 0.42f))
+                })
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
+                    color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = if (land) 16.sp else 19.sp,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
 }
 
 /** Ekran nawigacji MapZ Cockpit: HUD skrętu u góry, licznik z prędkością na dole. */
@@ -180,7 +259,6 @@ fun GmNavigationOverlay(
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
     val next = progress?.nextInstruction
-    val then = progress?.thenInstruction
     val limit = progress?.speedLimitKmh
     // Ręcznie narysowana trasa, a Ty jesteś jeszcze daleko od jej początku: NavSession podaje odległość w komunikacie
     val approach = if (progress == null) errorText?.takeIf { it.startsWith("Dojedź do startu trasy") } else null
@@ -208,8 +286,8 @@ fun GmNavigationOverlay(
     val edgeDangerBase = animateFloatAsState(if (speeding) 1f else 0f, tween(300), label = "edgeDanger")
     val edgePulse: State<Float>? = if (speeding) {
         rememberInfiniteTransition(label = "edgePulse").animateFloat(
-            initialValue = 0.45f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "edgePulseValue"
+            initialValue = 0.55f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "edgePulseValue"
         )
     } else null
     // Postęp trasy (przejechany dystans do całości) na górnej krawędzi dolnego panelu
@@ -240,76 +318,30 @@ fun GmNavigationOverlay(
                 .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth()),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CockpitTurnCard(next, then, progress, arrived, rerouting, land, rideMode, c, approach)
+            CockpitTurnCard(next, progress, arrived, rerouting, land, rideMode, c, approach)
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
-            if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
-                val warn = rememberInfiniteTransition(label = "overspeed").animateFloat(
-                    initialValue = 0.15f, targetValue = 0.6f,
-                    animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "overspeedGlow"
-                )
-                Surface(
-                    shape = RoundedCornerShape(50), color = Cockpit.Danger, shadowElevation = 6.dp,
-                    // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu)
-                    modifier = Modifier.drawBehind {
-                        val g = 9.dp.toPx()
-                        drawRoundRect(
-                            Cockpit.Danger.copy(alpha = warn.value),
-                            topLeft = Offset(-g, -g),
-                            size = Size(size.width + 2 * g, size.height + 2 * g),
-                            cornerRadius = CornerRadius(size.height / 2f + g)
-                        )
-                    }
-                ) {
-                    Text(
-                        "Jedziesz zdecydowanie za szybko",
-                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
-                    )
-                }
-            }
-
-            if (hazardText != null && !arrived && hazardKind != "curve") {
-                val accent = when (hazardKind) {
-                    "camera" -> Cockpit.Danger
-                    "section" -> Color(0xFFB57BFF)
-                    "traffic" -> Color(0xFFFF8A3D)
-                    else -> Cockpit.Accent
-                }
-                // Tuż przed zagrożeniem (do 300 m) kropka pulsuje
-                val hazardPulse: State<Float>? = if (hazardDistanceM in 5.0..300.0) {
-                    rememberInfiniteTransition(label = "hazard").animateFloat(
-                        initialValue = 0.25f, targetValue = 1f,
-                        animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "hazardPulse"
-                    )
-                } else null
-                Surface(shape = RoundedCornerShape(50), color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
-                    shadowElevation = 6.dp) {
-                    Row(
-                        modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
-                            top = if (land) 8.dp else 10.dp, bottom = if (land) 8.dp else 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.size(18.dp).drawBehind {
-                            val p = hazardPulse?.value ?: 0.5f
-                            drawCircle(accent.copy(alpha = 0.35f * p), radius = size.minDimension / 2f)
-                            drawCircle(accent, radius = size.minDimension * 0.3f)
-                            drawCircle(Color.White.copy(alpha = 0.55f), radius = size.minDimension * 0.1f,
-                                center = Offset(size.width * 0.44f, size.height * 0.42f))
-                        })
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
-                            color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = if (land) 16.sp else 19.sp,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+            // Pionowo ostrzeżenia są w tej kolumnie; poziomo stoją po stronie mapy (patrz niżej), bo dolny stos lewej kolumny
+            // przykrywał je przy małej wysokości ekranu
+            if (!land) WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c)
 
             if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0) {
                 CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
+            }
+        }
+
+        // ---------- Poziomo: ostrzeżenia po stronie mapy, obok lewej kolumny (nigdy pod dolnym panelem) ----------
+        if (land) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .padding(start = sideW + 24.dp, end = 84.dp, top = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, true, c)
             }
         }
 
@@ -604,7 +636,6 @@ private fun SpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifie
 @Composable
 private fun CockpitTurnCard(
     next: Instruction?,
-    then: Instruction?,
     progress: NavProgress?,
     arrived: Boolean,
     rerouting: Boolean,
@@ -719,20 +750,8 @@ private fun CockpitTurnCard(
                             Text(subLine, color = c.sheetSub, fontSize = if (land) 15.sp else 18.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        if (then != null) {
-                            // „Potem”: tylko ikona, odległość i (gdy jest) numer drogi lub zjazdu
-                            val tp = parseInstruction(then.text)
-                            val thenExit = then.exitNo
-                            val tag = if (tp.lead?.startsWith("Zjedź zjazdem") == true && thenExit != null) "Zjazd $thenExit"
-                            else tp.road?.takeIf { Regex("^[AENRS]\\d{1,3}[a-z]?$").matches(it) }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CockpitManeuverIcon(then.sign, 22, c.sheetSub, kind = rampKind(then.text))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Potem · ${formatDistanceShort(progress?.thenDistanceM ?: 0.0)}" + (tag?.let { " · $it" } ?: ""),
-                                    color = c.sheetSub, fontSize = if (land) 14.sp else 15.sp, fontWeight = FontWeight.Medium,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
+                        // Kolejny manewr („Potem”) pokazuje latarnia na mapie przy bieżącym skręcie,
+                        // więc na karcie nie powtarzamy go w osobnym wierszu.
                     }
                 }
                 if (rerouting) {

@@ -28,6 +28,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import org.maplibre.android.style.expressions.Expression
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,6 +119,7 @@ import com.motonav.app.MapLayers.ALT_SOURCE
 import com.motonav.app.MapLayers.ALT_LAYER
 import com.motonav.app.MapLayers.WAYPOINT_SOURCE
 import com.motonav.app.MapLayers.PIN_SOURCE
+import com.motonav.app.MapLayers.SAVED_SOURCE
 import com.motonav.app.MapLayers.ME_SOURCE
 import com.motonav.app.MapLayers.CURVE_SOURCE
 import com.motonav.app.MapLayers.TURN_SOURCE
@@ -180,6 +182,14 @@ fun MapScreen(mapView: MapView) {
     var importedTrack by remember { mutableStateOf<RouteResult?>(null) } // dokładny ślad z GPX
     var loading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    // Komunikat o błędzie sam znika po 8 s (można też zamknąć go przyciskiem); nie zostaje na mapie na zawsze
+    // Gdy trwa planowanie trasy (są punkty), błąd zostaje w arkuszu planowania: tam wyjaśnia, czemu nie ma trasy
+    LaunchedEffect(errorText, waypoints.size) {
+        if (errorText != null && waypoints.size < 2) {
+            delay(8000)
+            errorText = null
+        }
+    }
     var pendingStart by remember { mutableStateOf(false) }
     val route = routes[profile]
 
@@ -200,6 +210,9 @@ fun MapScreen(mapView: MapView) {
     val planCache = remember { HashMap<String, RouteResult>() }   // trasy już wyznaczone dla bieżącego planu, po rodzaju
     var planCacheKey by remember { mutableStateOf("") }            // punkty + opcje, dla których cache jest ważny
     var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
+    // Informacja o pętli obowiązuje tylko, dopóki trasa jest pętlą; zwykła trasa nie pokazuje „Inna pętla” i „Zapisz pętlę”
+    val isLoopRoute = waypoints.any { it.label == "Meta (start pętli)" }
+    LaunchedEffect(isLoopRoute) { if (!isLoopRoute) loopInfo = null }
     var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
     var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
     var drawnPts by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }  // punkty ostatniej ręcznie narysowanej trasy (kierunek jazdy z kolejności punktów)
@@ -236,6 +249,26 @@ fun MapScreen(mapView: MapView) {
 
     // --- Mapy offline ---
     val offline = remember { OfflineMapsController(context) }
+    // Bez internetu (brak zasięgu albo sieć bez dostępu) mapa od razu czyta pobrane regiony offline i pamięć podręczną,
+    // zamiast czekać na wygasanie żądań sieciowych; po powrocie sieci MapLibre znów sam wybiera źródło danych.
+    DisposableEffect(Unit) {
+        val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                val online = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                org.maplibre.android.MapLibre.setConnected(if (online) null else false)
+            }
+            override fun onLost(network: android.net.Network) {
+                org.maplibre.android.MapLibre.setConnected(false)
+            }
+        }
+        try { cm?.registerDefaultNetworkCallback(callback) } catch (e: Exception) { }
+        onDispose {
+            try { cm?.unregisterNetworkCallback(callback) } catch (e: Exception) { }
+            org.maplibre.android.MapLibre.setConnected(null)
+        }
+    }
 
     // --- Uprawnienia ---
     RequestStartupPermissions()
@@ -676,14 +709,39 @@ fun MapScreen(mapView: MapView) {
 
     fun planRoundTrip(distanceKm: Int, curvy: String, fromStart: GeoPoint? = null) {
         val start = fromStart ?: nav.location ?: map?.cameraPosition?.target?.let { GeoPoint(it.latitude, it.longitude) } ?: return
+        if (!Net.isOnline(context)) {
+            errorText = "Brak internetu — pętlę wyznacza się z zasięgiem."
+            showRoundTrip = false
+            return
+        }
         roundTripLoading = true
         errorText = null
         val avoid = settings.avoid
         scope.launch {
             try {
                 val seed = System.currentTimeMillis() % 100_000
+                // Gdy wokół startu jest woda lub brak dróg, próbujemy krótszej pętli (60% długości, do 10 km)
+                var usedKm = distanceKm
                 val loop = withContext(Dispatchers.IO) {
-                    RouteApi.roundTrip(start, distanceKm * 1000, seed, curvy, avoid)
+                    var km = distanceKm
+                    var found: RouteResult? = null
+                    while (found == null) {
+                        try {
+                            found = RouteApi.roundTrip(start, km * 1000, seed, curvy, avoid)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            val next = (km * 0.6).toInt()
+                            if (e.message?.contains("dużo wody") != true || next < 10) throw e
+                            km = next
+                        }
+                    }
+                    usedKm = km
+                    found
+                }
+                if (usedKm != distanceKm) {
+                    android.widget.Toast.makeText(context,
+                        "Z tego miejsca nie ma dość dróg na $distanceKm km — wyznaczono pętlę $usedKm km",
+                        android.widget.Toast.LENGTH_LONG).show()
                 }
                 val eng = NavigationEngine(loop, computeCurves = false)
                 val vias = listOf(0.2, 0.4, 0.6, 0.8).map { f -> eng.pointAlong(eng.totalM * f) }
@@ -694,7 +752,7 @@ fun MapScreen(mapView: MapView) {
                 vias.forEachIndexed { i, v -> waypoints.add(Waypoint(v, "Pętla ${i + 1}")) }
                 waypoints.add(Waypoint(start, "Meta (start pętli)"))
                 profile = curvy
-                loopInfo = distanceKm to curvy
+                loopInfo = usedKm to curvy
                 sheetCollapsed = true   // pętla: od razu widać trasę na mapie
             } catch (e: CancellationException) {
                 throw e
@@ -1079,6 +1137,12 @@ fun MapScreen(mapView: MapView) {
             routes = mapOf(profile to it)
             return@LaunchedEffect
         }
+        // Bez sieci nie liczymy trasy w nieskończoność: od razu mówimy, co się dzieje
+        if (!Net.isOnline(context)) {
+            routes = emptyMap()
+            errorText = "Brak internetu — trasę wyznacza się z zasięgiem. Wyznaczona trasa działa potem bez sieci."
+            return@LaunchedEffect
+        }
         val pts = waypoints.map { it.point }
         val avoid = settings.avoid
         // Zmiana punktów lub opcji unieważnia wszystkie zapamiętane trasy tego planu
@@ -1328,14 +1392,22 @@ fun MapScreen(mapView: MapView) {
         }
     }
     val beaconSign = thenInstr?.sign
+    // Pozycja latarni i to, czy jest teraz ukryta: callback klatek kamery chowa ją, gdy wypada pod dolnym panelem
+    val beaconPoint = remember { arrayOfNulls<LatLng>(1) }
+    val beaconHidden = remember { booleanArrayOf(false) }
     LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
         val showBeacon = !classicNav && thenInstr != null && beaconDist != null
         if (!nav.navigating || nextPoint == null || (nextStreet == null && !showBeacon)) {
+            beaconPoint[0] = null
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
             return@LaunchedEffect
         }
+        beaconPoint[0] = LatLng(nextPoint.lat, nextPoint.lon)
+        // Nowa latarnia startuje widoczna; ukrywanie pod panelem robi callback klatek kamery
+        beaconHidden[0] = false
+        st.getLayer("next-street")?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
         val density = context.resources.displayMetrics.density
         val night = effectiveStyle == "dark"
         val img = if (showBeacon) {
@@ -1437,11 +1509,30 @@ fun MapScreen(mapView: MapView) {
     }
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
-    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap) {
+    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap, home, work, nav.navigating) {
         val style = mapStyle ?: return@LaunchedEffect
+        // Zapisany dom i praca jako znaczniki z ikoną (w trakcie jazdy ukryte, żeby nie zaśmiecać mapy)
+        style.getSourceAs<GeoJsonSource>(SAVED_SOURCE)?.setGeoJson(
+            FeatureCollection.fromFeatures(
+                if (nav.navigating) emptyList<Feature>() else listOfNotNull(
+                    "home" to home, "work" to work
+                ).mapNotNull { (kind, p) ->
+                    // Pinezka punktu trasy w tym samym miejscu (np. cel = Praca) zastępuje znacznik zapisanego miejsca
+                    val covered = p != null && shownWaypoints.any {
+                        Math.abs(it.point.lat - p.point.lat) < 0.0005 && Math.abs(it.point.lon - p.point.lon) < 0.0008
+                    }
+                    if (p == null || covered) null
+                    else Feature.fromGeometry(Point.fromLngLat(p.point.lon, p.point.lat)).also { it.addStringProperty("k", kind) }
+                }
+            )
+        )
         style.getSourceAs<GeoJsonSource>(WAYPOINT_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(
-                shownWaypoints.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) }
+                shownWaypoints.mapIndexed { i, w ->
+                    Feature.fromGeometry(Point.fromLngLat(w.point.lon, w.point.lat)).also {
+                        it.addStringProperty("k", if (i == shownWaypoints.lastIndex) "end" else "via")
+                    }
+                }
             )
         )
         // Linia trasy (ROUTE_SOURCE) jest ustawiana niżej, razem z gradientem i animacją rysowania
@@ -1546,6 +1637,19 @@ fun MapScreen(mapView: MapView) {
                             .build()
                     )
                 )
+                // Latarnia „Potem …” stoi przy bieżącym skręcie. Gdy skręt zostaje za pojazdem i wypada pod dolnym panelem
+                // (pionowo), chowamy ją, żeby nie wystawała spod panelu; wraca, gdy znów jest nad panelem.
+                val bp = beaconPoint[0]
+                val st = mapStyle
+                if (bp != null && st != null && mapView.height >= mapView.width && navPanelPx > 0) {
+                    val hide = m.projection.toScreenLocation(bp).y > mapView.height - navPanelPx
+                    if (hide != beaconHidden[0]) {
+                        beaconHidden[0] = hide
+                        st.getLayer("next-street")?.setProperties(
+                            PropertyFactory.visibility(if (hide) Property.NONE else Property.VISIBLE)
+                        )
+                    }
+                }
             }
         }.also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
     }
@@ -1615,7 +1719,8 @@ fun MapScreen(mapView: MapView) {
         // Pokrętło: -0.3 = mapa trochę dalej, +0.3 = trochę bliżej (wszystkie drogi naraz).
         val navZoomOffset = 0.0
         val zoom = (zoomForRoad + navZoomOffset).coerceIn(13.5, 20.5)
-        val tilt = if (nav.navigating) 45.0 else 0.0   // widok 3D w nawigacji, jak w Mapach Google
+        // Widok 3D w nawigacji: pochylenie rośnie z prędkością (patrzysz dalej), przed manewrem wraca do 40°
+        val tilt = if (nav.navigating) navTilt(nav.speedKmh, minOf(toNext, toCurve)) else 0.0
         follower.setTarget(
             NavSession.snapToRoute(loc).let { snap ->
                 FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
@@ -1954,7 +2059,7 @@ fun MapScreen(mapView: MapView) {
                                                 !sheetCollapsed && route != null
                                         AnimatedVisibility(
                                             visible = !landPlan && !sheetExpanded,
-                                            enter = fadeIn(tween(200)),
+                                            enter = fadeIn(tween(180)),
                                             exit = fadeOut(tween(140))
                                         ) {
                                             Box(modifier = Modifier.padding(end = 8.dp, bottom = 12.dp)) {
@@ -2033,8 +2138,16 @@ fun MapScreen(mapView: MapView) {
                                             )
                                         } else if (errorText != null || nav.message != null) {
                                             BottomPanel {
-                                                Text(errorText ?: nav.message ?: "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                                                    color = Cockpit.Danger)
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(errorText ?: nav.message ?: "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                                        color = Cockpit.Danger, modifier = Modifier.weight(1f))
+                                                    if (errorText != null) {
+                                                        Text("Zamknij", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                                                            color = Cockpit.Accent,
+                                                            modifier = Modifier.clickable { errorText = null }
+                                                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -2062,8 +2175,8 @@ fun MapScreen(mapView: MapView) {
                             val lowerPanelDp = with(density) { (if (nav.navigating) navPanelPx else bottomPanelPx).toDp() }
                             AnimatedVisibility(
                                 visible = showFuel,
-                                enter = fadeIn(tween(200)) + slideInVertically(tween(220)) { it / 2 },
-                                exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { it / 2 },
+                                enter = fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 2 },
+                                exit = fadeOut(tween(140)) + slideOutVertically(tween(140)) { it / 2 },
                                 modifier = if (landPlan)
                                     Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
                                         .width((cfgPlan.screenWidthDp * 0.44f).dp).padding(end = 96.dp, bottom = 10.dp)

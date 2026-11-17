@@ -30,6 +30,7 @@ object MapLayers {
     const val ALT_LAYER = "alt-route-line"
     const val WAYPOINT_SOURCE = "wp-src"
     const val PIN_SOURCE = "pin-src"
+    const val SAVED_SOURCE = "saved-src"
     const val ME_SOURCE = "me-src"
     const val CURVE_SOURCE = "curve-src"
     const val TURN_SOURCE = "turn-src"
@@ -134,15 +135,31 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
+        // Zapisane miejsca (Dom, Praca): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
+        style.addSource(GeoJsonSource(SAVED_SOURCE))
+        style.addImage("saved-home", CockpitMarker.badge(88, false))
+        style.addImage("saved-work", CockpitMarker.badge(88, true))
+        style.addLayer(
+            SymbolLayer("saved-places", SAVED_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.concat(Expression.literal("saved-"), Expression.get("k"))),
+                PropertyFactory.iconSize(1.0f),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
         // Punkty trasy
         style.addSource(GeoJsonSource(WAYPOINT_SOURCE))
         style.addLayer(glow("wp-glow", WAYPOINT_SOURCE, "#FFFFFF", 17f))
+        // Pinezki Cockpit: cel (limonka z metą) i punkt pośredni (grafit z pierścieniem); rodzaj w właściwości „k”
+        style.addImage("wp-end", CockpitMarker.pin(72, true))
+        style.addImage("wp-via", CockpitMarker.pin(72, false))
         style.addLayer(
-            CircleLayer("wp-circle", WAYPOINT_SOURCE).withProperties(
-                PropertyFactory.circleRadius(8f),
-                PropertyFactory.circleColor("#FFFFFF"),
-                PropertyFactory.circleStrokeColor("#1C1D20"),
-                PropertyFactory.circleStrokeWidth(4f)
+            SymbolLayer("wp-circle", WAYPOINT_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.concat(Expression.literal("wp-"), Expression.get("k"))),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconSize(1.3f),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
             )
         )
         // Pinezka wybranego miejsca (czerwona, jak w Mapach Google)
@@ -340,8 +357,9 @@ object MapLayers {
             SymbolLayer(ROUTE_LABEL_LAYER, ROUTE_LABEL_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("img")),
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                // Bąbelek zawsze się pokazuje, ale zajmuje miejsce na mapie: etykiety stacji paliw (warstwa niżej) ustępują mu
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.iconIgnorePlacement(false),
                 PropertyFactory.symbolSortKey(Expression.get("sort"))
             )
         )
