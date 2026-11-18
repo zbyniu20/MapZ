@@ -18,7 +18,7 @@ object RouteGradient {
 
     private val COOL = android.graphics.Color.parseColor(CURVY_COOL)
     private val COOL_ON_DARK = android.graphics.Color.parseColor("#8FD8FF")   // jaśniejszy błękit na ciemnej mapie
-    private val MID = android.graphics.Color.parseColor(CURVY_MID)
+    private val MID: Int get() = android.graphics.Color.parseColor(CURVY_MID)
     private val HOT = android.graphics.Color.parseColor(CURVY_HOT)
     private const val FADE_M = 60.0   // na jakiej długości kolor płynnie przechodzi przed i za zakrętem
 

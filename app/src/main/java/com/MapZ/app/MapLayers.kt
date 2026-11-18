@@ -21,6 +21,9 @@ import org.maplibre.geojson.Point
  * Wszystko siedzi w obiekcie MapLayers, żeby nazwy nie zderzały się z innymi plikami.
  */
 object MapLayers {
+    /** Kolor akcentu na mapie: limonka (Klasyczny) albo bursztyn */
+    fun brandHex(): String = if (CockpitMode.amber) "#F6B53C" else "#A8DD24"
+
 
     // Darmowe style mapy bez klucza API (OpenFreeMap, dane OpenStreetMap)
     // Gotowy styl „dark” z OpenFreeMap jest bardzo ubogi (bez przystanków, ikon miejsc, budynków 3D i większości nazw ulic),
@@ -206,11 +209,11 @@ object MapLayers {
             )
         )
         val isCluster = Expression.has("point_count")
-        style.addLayer(glow("poi-glow", POI_SOURCE, "#A8DD24", 18f).withFilter(Expression.not(isCluster)))
+        style.addLayer(glow("poi-glow", POI_SOURCE, brandHex(), 18f).withFilter(Expression.not(isCluster)))
         style.addLayer(
             CircleLayer("poi-circle", POI_SOURCE).withFilter(Expression.not(isCluster)).withProperties(
                 PropertyFactory.circleRadius(9f),
-                PropertyFactory.circleColor("#A8DD24"),
+                PropertyFactory.circleColor(brandHex()),
                 PropertyFactory.circleStrokeColor("#141A06"),
                 PropertyFactory.circleStrokeWidth(2.5f)
             )
@@ -227,7 +230,7 @@ object MapLayers {
                     )
                 ),
                 PropertyFactory.circleColor("#141A06"),
-                PropertyFactory.circleStrokeColor("#A8DD24"),
+                PropertyFactory.circleStrokeColor(brandHex()),
                 PropertyFactory.circleStrokeWidth(3f)
             )
         )
@@ -237,7 +240,7 @@ object MapLayers {
                 PropertyFactory.textField(Expression.toString(Expression.get("point_count"))),
                 PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
                 PropertyFactory.textSize(13f),
-                PropertyFactory.textColor("#A8DD24"),
+                PropertyFactory.textColor(brandHex()),
                 PropertyFactory.textAllowOverlap(true),
                 PropertyFactory.textIgnorePlacement(true)
             )

@@ -18,7 +18,9 @@ import android.graphics.Shader
  */
 object CockpitMarker {
 
-    private const val LIME = 0xFFA8DD24.toInt()
+    private val LIME: Int get() = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()
+    /** Kolor akcentu z przezroczystością [alpha] (0-255) */
+    private fun lime(alpha: Int): Int = (alpha shl 24) or (LIME and 0xFFFFFF)
 
     /** Strzałka pojazdu. Siatka 128 × 128, skalowana do [sizePx]. */
     fun puck(sizePx: Int): Bitmap {
@@ -45,7 +47,7 @@ object CockpitMarker {
         })
         // Cienki limonkowy pierścień przy krawędzi tarczy
         c.drawCircle(cx, cy, rInner - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x55A8DD24
+            color = lime(0x55)
             style = Paint.Style.STROKE
             strokeWidth = 2f
         })
@@ -60,10 +62,10 @@ object CockpitMarker {
         val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }
         val right = Path().apply { moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); close() }
         c.drawPath(left, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(wlX, wingY, tipX, tipY, 0xFF7FAA14.toInt(), 0xFFA8DD24.toInt(), Shader.TileMode.CLAMP)
+            shader = LinearGradient(wlX, wingY, tipX, tipY, (if (CockpitMode.amber) 0xFFB87A10.toInt() else 0xFF7FAA14.toInt()), LIME, Shader.TileMode.CLAMP)
         })
         c.drawPath(right, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(wrX, wingY, tipX, tipY, 0xFFB9EA40.toInt(), 0xFFE2FA8A.toInt(), Shader.TileMode.CLAMP)
+            shader = LinearGradient(wrX, wingY, tipX, tipY, (if (CockpitMode.amber) 0xFFFFC85A.toInt() else 0xFFB9EA40.toInt()), (if (CockpitMode.amber) 0xFFFFE6B0.toInt() else 0xFFE2FA8A.toInt()), Shader.TileMode.CLAMP)
         })
         // Jasny kontur strzałki dla ostrości
         c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -181,7 +183,7 @@ object CockpitMarker {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 cx, cy, r,
-                intArrayOf(0x99A8DD24.toInt(), 0x44A8DD24, 0x00A8DD24),
+                intArrayOf(lime(0x99), lime(0x44), lime(0x00)),
                 floatArrayOf(0.12f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
         }

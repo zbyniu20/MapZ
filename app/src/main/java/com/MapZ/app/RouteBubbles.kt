@@ -98,7 +98,7 @@ object RouteBubbles {
             }
         } else {
             if (selected) {
-                bg = 0xFFA8DD24.toInt()      // limonka MapZ Cockpit
+                bg = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()      // limonka MapZ Cockpit / bursztyn
                 fg = 0xFF141A06.toInt()
                 sub = 0xFF3A4A10.toInt()
                 border = 0xFF141A06.toInt()
@@ -174,7 +174,7 @@ object RouteBubbles {
             style = Paint.Style.STROKE
             strokeWidth = stroke
             // Cień pod dymkiem; wybrany dymek Cockpit świeci limonką
-            if (selected && !classic) setShadowLayer(8f * density, 0f, 0f, 0xCCA8DD24.toInt())
+            if (selected && !classic) setShadowLayer(8f * density, 0f, 0f, (if (CockpitMode.amber) 0xCCF6B53C.toInt() else 0xCCA8DD24.toInt()))
             else setShadowLayer(5f * density, 0f, 1.5f * density, 0x66000000)
         }
         c.drawPath(shape, line)

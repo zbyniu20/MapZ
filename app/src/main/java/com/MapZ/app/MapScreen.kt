@@ -1336,7 +1336,7 @@ fun MapScreen(mapView: MapView) {
         MapStyleTweaks.apply(st, effectiveStyle, classicNav)
         st.addImage("me-puck", if (classicNav) ManeuverIcons.navChevron(96, true) else CockpitMarker.puck(96))
         // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
-        val haloHex = if (classicNav) "#1E6FE8" else "#A8DD24"
+        val haloHex = if (classicNav) "#1E6FE8" else MapLayers.brandHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
         if (classicNav) {

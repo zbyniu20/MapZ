@@ -28,7 +28,7 @@ import kotlin.math.max
 // =====================================================================
 
 const val CURVY_COOL = "#4DA3FF"    // prosto
-const val CURVY_MID = "#A8DD24"     // kręto (akcent)
+val CURVY_MID: String get() = MapLayers.brandHex()     // kręto (akcent: limonka lub bursztyn)
 const val CURVY_HOT = "#FF4D3D"     // bardzo kręto
 
 /** Kolor linii trasy zależny od krętości odcinka (właściwość „c”: 0 prosto, 1 kręto, 2 bardzo kręto). */
