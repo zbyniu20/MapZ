@@ -75,12 +75,16 @@ internal class CarLaneRow(ctx: Context, density: Float) {
             // Karta jak reszta HUD-u
             rect.set(0f, 0f, width.toFloat(), height.toFloat())
             fill.color = pal.card
-            c.drawRoundRect(rect, 22f * d, 22f * d, fill)
             stroke.strokeWidth = 1f * d
             stroke.color = pal.outline
             stroke.pathEffect = null
-            rect.inset(0.5f * d, 0.5f * d)
-            c.drawRoundRect(rect, 22f * d, 22f * d, stroke)
+            if (CockpitMode.amber) {
+                chamfer(c, 0.5f * d, 0.5f * d, width - 0.5f * d, height - 0.5f * d, 13f * d, fill, stroke)
+            } else {
+                c.drawRoundRect(rect, 22f * d, 22f * d, fill)
+                rect.inset(0.5f * d, 0.5f * d)
+                c.drawRoundRect(rect, 22f * d, 22f * d, stroke)
+            }
 
             val on = if (pal.light) Color.rgb(27, 31, 36) else Color.WHITE
             val off = Color.argb(66, Color.red(on), Color.green(on), Color.blue(on))
@@ -108,15 +112,35 @@ internal class CarLaneRow(ctx: Context, density: Float) {
                 if (lane.valid) {
                     rect.set(0f, 0f, laneW, laneH)
                     fill.color = Color.argb(70, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent))
-                    c.drawRoundRect(rect, 13f * d, 13f * d, fill)
                     stroke.color = pal.accent
                     stroke.strokeWidth = 1.6f * d
-                    c.drawRoundRect(rect, 13f * d, 13f * d, stroke)
+                    if (CockpitMode.amber) {
+                        // Bursztyn: fazowany kafel z paskiem światła przy dolnej krawędzi
+                        chamfer(c, 0f, 0f, laneW, laneH, 11f * d, fill, stroke)
+                        stroke.strokeCap = Paint.Cap.ROUND
+                        stroke.strokeWidth = 3f * d
+                        c.drawLine(11f * d, laneH - 3f * d, laneW - 4f * d, laneH - 3f * d, stroke)
+                        stroke.strokeCap = Paint.Cap.BUTT
+                    } else {
+                        c.drawRoundRect(rect, 13f * d, 13f * d, fill)
+                        c.drawRoundRect(rect, 13f * d, 13f * d, stroke)
+                    }
                 }
                 lane.glyph.forEach { drawArrow(c, it, if (lane.valid) on else off, laneW, laneH) }
                 c.restore()
                 x += laneW
             }
+        }
+
+        private val chamferPath = Path()
+
+        /** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem: wypełnienie [f] i obrys [s] */
+        private fun chamfer(c: Canvas, l: Float, t: Float, r: Float, b: Float, k: Float, f: Paint, s: Paint) {
+            chamferPath.rewind()
+            chamferPath.moveTo(l, t); chamferPath.lineTo(r - k, t); chamferPath.lineTo(r, t + k)
+            chamferPath.lineTo(r, b); chamferPath.lineTo(l + k, b); chamferPath.lineTo(l, b - k); chamferPath.close()
+            c.drawPath(chamferPath, f)
+            c.drawPath(chamferPath, s)
         }
 
         /** Jedna strzałka pasa: kształt wspólny z telefonem ([LaneArrowShape]). */

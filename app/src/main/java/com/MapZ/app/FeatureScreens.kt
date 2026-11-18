@@ -394,7 +394,18 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
                     )
                 }
                 Canvas(Modifier.size(width = 56.dp, height = 76.dp)) {
-                    if (lane.valid) {
+                    if (lane.valid && CockpitMode.amber) {
+                        // Bursztyn: fazowany kafel z paskiem światła przy dolnej krawędzi (jak kontrolka na zegarach)
+                        val cut = 11.dp.toPx()
+                        val p = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, 0f); lineTo(size.width - cut, 0f); lineTo(size.width, cut)
+                            lineTo(size.width, size.height); lineTo(cut, size.height); lineTo(0f, size.height - cut); close()
+                        }
+                        drawPath(p, Brush.verticalGradient(listOf(Cockpit.AccentFill.copy(alpha = 0.06f), Cockpit.AccentFill.copy(alpha = 0.38f))))
+                        drawPath(p, Cockpit.AccentFill.copy(alpha = 0.95f), style = Stroke(1.6.dp.toPx()))
+                        drawLine(Cockpit.AccentFill, Offset(cut, size.height - 3.dp.toPx()), Offset(size.width - 4.dp.toPx(), size.height - 3.dp.toPx()),
+                            strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                    } else if (lane.valid) {
                         val r = CornerRadius(13.dp.toPx())
                         drawRoundRect(
                             Brush.verticalGradient(listOf(Cockpit.Accent.copy(alpha = 0.04f), Cockpit.Accent.copy(alpha = 0.32f))),
