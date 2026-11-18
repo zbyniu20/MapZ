@@ -341,7 +341,8 @@ fun DirectionsSheet(
     collapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {},
     extra: @Composable () -> Unit = {},
-    onSaveRoute: (() -> Unit)? = null
+    onSaveRoute: (() -> Unit)? = null,
+    onRetry: (() -> Unit)? = null
 ) {
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Poziomo zawsze zwarty widok: czas, dystans i Start (bez szczegółów i bez przycisku zwijania)
@@ -384,12 +385,12 @@ fun DirectionsSheet(
             return@BottomPanel
         }
         when {
-            loading && route == null -> Row(verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp,
-                    color = Cockpit.Accent, trackColor = Color.Transparent)
-                Spacer(Modifier.width(12.dp))
-                Text("Wyznaczam trasy…", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
-            }
+            // Kształt wyniku jeszcze przed policzeniem trasy: panel nie skacze, gdy trasa się pojawi
+            loading && route == null -> CockpitSkeletonPanel("Wyznaczam trasy…")
+            route == null && errorText != null && onRetry != null -> CockpitEmptyState(
+                icon = AppIcon.Route, title = "Nie udało się wyznaczyć trasy", text = errorText,
+                compact = true, error = true, actionLabel = "Spróbuj ponownie", onAction = onRetry
+            )
             route == null -> Text(
                 errorText ?: "Dodaj cel, aby wyznaczyć trasę.",
                 color = if (errorText != null) Cockpit.SoftRed else Cockpit.Text, fontSize = 16.sp

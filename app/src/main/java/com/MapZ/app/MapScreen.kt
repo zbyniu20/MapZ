@@ -24,8 +24,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
 import org.maplibre.android.style.expressions.Expression
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.clickable
@@ -183,6 +186,7 @@ fun MapScreen(mapView: MapView) {
     var importedTrack by remember { mutableStateOf<RouteResult?>(null) } // dokładny ślad z GPX
     var loading by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
+    var routeRetry by remember { mutableStateOf(0) }   // zmiana wartości ponownie liczy trasę po błędzie
     // Komunikat o błędzie sam znika po 8 s (można też zamknąć go przyciskiem); nie zostaje na mapie na zawsze
     // Gdy trwa planowanie trasy (są punkty), błąd zostaje w arkuszu planowania: tam wyjaśnia, czemu nie ma trasy
     LaunchedEffect(errorText, waypoints.size) {
@@ -1142,10 +1146,10 @@ fun MapScreen(mapView: MapView) {
 
     // Liczenie trasy przy planowaniu: wszystkie trzy rodzaje (auto / kreta / bardzo) naraz, ale wybrany pokazujemy
     // jak tylko będzie gotowy. Zmiana rodzaju nie przerywa liczenia pozostałych (czekamy na już trwające zapytanie).
-    LaunchedEffect(waypoints.toList(), settings.avoid, profile) {
+    LaunchedEffect(waypoints.toList(), settings.avoid, profile, routeRetry) {
         if (nav.navigating) return@LaunchedEffect
         errorText = null
-        loading = false             // poprzednie liczenie mogło zostać przerwane zmianą rodzaju trasy
+        loading = false            // poprzednie liczenie mogło zostać przerwane zmianą rodzaju trasy
         planFuelGen[0]++            // trwające szukanie stacji dla starego planu jest już nieaktualne
         planFuel = emptyList()
         planFuelError = null
@@ -1904,7 +1908,19 @@ fun MapScreen(mapView: MapView) {
             AnimatedContent(
                 targetState = screen,
                 modifier = Modifier.fillMaxSize(),
-                transitionSpec = { fadeIn(tween(220, delayMillis = 50)) togetherWith fadeOut(tween(140)) },
+                transitionSpec = {
+                    // Wejście na podekran: wsuwa się z prawej o ok. 1/12 szerokości; powrót na mapę: odjeżdża w prawo.
+                    // Jedna krzywa (FastOutSlowIn) dla obu kierunków, więc ruch zawsze wygląda tak samo.
+                    if (targetState != Screen.MAP) {
+                        (fadeIn(tween(260, delayMillis = 40)) +
+                                slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 12 }) togetherWith
+                                fadeOut(tween(140))
+                    } else {
+                        fadeIn(tween(220, delayMillis = 40)) togetherWith
+                                (fadeOut(tween(200)) +
+                                        slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 12 })
+                    }
+                },
                 label = "screenSwitch"
             ) { shownScreen ->
                 when (shownScreen) {
@@ -2185,6 +2201,7 @@ fun MapScreen(mapView: MapView) {
                                                 profile = profile,
                                                 loading = loading,
                                                 errorText = errorText,
+                                                onRetry = { routeRetry++ },
                                                 simulate = settings.simulate,
                                                 avoid = settings.avoid,
                                                 weather = weather,

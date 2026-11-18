@@ -26,6 +26,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Android 12+: systemowy ekran startowy znika miękko (bez cięcia), bo zaraz po nim rusza animowany SplashIntro
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            splashScreen.setOnExitAnimationListener { splash ->
+                splash.animate().alpha(0f).setDuration(180L).withEndAction { splash.remove() }.start()
+            }
+        }
+
         // Rdzeń nawigacji (GPS, prowadzenie, głos) — wspólny z Android Auto
         NavSession.init(this)
 

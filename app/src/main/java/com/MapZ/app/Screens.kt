@@ -321,9 +321,12 @@ internal fun EmptyInfo(
     icon: ImageVector = AppIcon.Search,
     title: String = "",
     compact: Boolean = false,
-    error: Boolean = false
+    error: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
-    CockpitEmptyState(icon = icon, title = title, text = text, compact = compact, error = error)
+    CockpitEmptyState(icon = icon, title = title, text = text, compact = compact, error = error,
+        actionLabel = actionLabel, onAction = onAction)
 }
 
 // =====================================================================
@@ -350,13 +353,14 @@ fun SearchScreen(
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var retry by remember { mutableStateOf(0) }   // zmiana wartości ponawia wyszukiwanie po błędzie
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
     // Podpowiedzi: szukamy 0,35 s po tym, jak przestaniesz pisać
-    LaunchedEffect(query) {
+    LaunchedEffect(query, retry) {
         error = null
         val q = query.trim()
         if (q.length < 3) {
@@ -457,7 +461,12 @@ fun SearchScreen(
                     }
                 }
             } else {
-                error?.let { e -> item { EmptyInfo(e, AppIcon.Search, "Błąd wyszukiwania", error = true) } }
+                error?.let { e ->
+                    item {
+                        EmptyInfo(e, AppIcon.Search, "Błąd wyszukiwania", error = true,
+                            actionLabel = "Spróbuj ponownie", onAction = { retry++ })
+                    }
+                }
                 // Zanim przyjdą wyniki: szkielet listy zamiast pustego ekranu
                 if (searching && results.isEmpty() && error == null) item { CockpitSkeletonRows(4) }
                 if (!searching && error == null && results.isEmpty()) {

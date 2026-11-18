@@ -45,7 +45,9 @@ fun CockpitEmptyState(
     text: String,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
-    error: Boolean = false
+    error: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
     val tint = if (error) Cockpit.Danger else Cockpit.Accent
     val ring = if (compact) 44.dp else 64.dp
@@ -75,6 +77,40 @@ fun CockpitEmptyState(
         if (text.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(text, fontSize = 14.sp, color = Cockpit.TextDim, textAlign = TextAlign.Center)
+        }
+        // Jedna główna akcja pod komunikatem (np. „Spróbuj ponownie”), żeby błąd nie kończył się ślepą uliczką
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(if (compact) 10.dp else 16.dp))
+            CockpitOutlineButton(onClick = onAction, minHeight = 48.dp) {
+                Text(actionLabel, color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+/**
+ * Szkielet panelu trasy (czas dojazdu, dwie linie szczegółów i przycisk): pokazuje kształt wyniku
+ * jeszcze przed jego policzeniem, więc panel nie skacze, gdy trasa się pojawi. Tak samo pulsuje jak [CockpitSkeletonRows].
+ */
+@Composable
+fun CockpitSkeletonPanel(label: String, modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "skeletonPanel")
+    val pulse = transition.animateFloat(
+        initialValue = 0.35f, targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "skeletonPanelPulse"
+    )
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.TextDim)
+        Spacer(Modifier.height(10.dp))
+        Column(modifier = Modifier.graphicsLayer { alpha = pulse.value }) {
+            Box(Modifier.fillMaxWidth(0.46f).height(44.dp).clip(RoundedCornerShape(10.dp)).background(Cockpit.PanelHigh))
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth(0.70f).height(14.dp).clip(RoundedCornerShape(7.dp)).background(Cockpit.PanelHigh))
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(0.52f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Cockpit.PanelHigh.copy(alpha = 0.7f)))
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(Cockpit.PanelHigh))
         }
     }
 }
