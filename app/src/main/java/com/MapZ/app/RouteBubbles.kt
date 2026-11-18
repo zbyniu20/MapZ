@@ -158,7 +158,7 @@ object RouteBubbles {
         // Kształt: prostokąt + ogonek na dole pośrodku
         val box = RectF(m + stroke, m + stroke, m + stroke + boxW, m + stroke + boxH)
         val shape = Path().apply {
-            addRoundRect(box, radius, radius, Path.Direction.CW)
+            addPath(boxPath(box, radius))
             val cx = w / 2f
             moveTo(cx - tail, box.bottom - 1f)
             lineTo(cx, box.bottom + tail)
@@ -183,7 +183,7 @@ object RouteBubbles {
         val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(0f, box.top, 0f, box.bottom, 0x38FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         }
-        c.drawRoundRect(box, radius, radius, gloss)
+        c.drawPath(boxPath(box, radius), gloss)
 
         // Tekst: czas (duży) i nazwa wariantu (mała), wyśrodkowane
         val cx = w / 2f
@@ -200,6 +200,20 @@ object RouteBubbles {
         }
         c.drawText(label, gx + labelExtra, y, labelPaint)
         return bmp
+    }
+
+    /** Korpus dymka: zaokrąglony (Klasyczny) albo ze ściętym prawym górnym i lewym dolnym narożnikiem (Bursztyn) */
+    private fun boxPath(box: RectF, radius: Float): Path = Path().apply {
+        if (CockpitMode.amber) {
+            val k = radius * 0.9f
+            moveTo(box.left, box.top)
+            lineTo(box.right - k, box.top)
+            lineTo(box.right, box.top + k)
+            lineTo(box.right, box.bottom)
+            lineTo(box.left + k, box.bottom)
+            lineTo(box.left, box.bottom - k)
+            close()
+        } else addRoundRect(box, radius, radius, Path.Direction.CW)
     }
 
     private fun font(context: Context, id: Int, fallback: Typeface): Typeface =

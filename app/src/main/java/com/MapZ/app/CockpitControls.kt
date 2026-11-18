@@ -58,12 +58,10 @@ fun CockpitStartButton(
             .pressScale(source, 0.96f)
             .drawBehind {
                 val r = size.height / 2f
-                if (enabled) {
-                    // Płaskie wypełnienie akcentem (bez pulsującej poświaty i połysku)
-                    drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(r))
-                } else {
-                    drawRoundRect(Cockpit.Inset, cornerRadius = CornerRadius(r))
-                }
+                val fillColor = if (enabled) Cockpit.AccentFill else Cockpit.Inset   // bez pulsującej poświaty i połysku
+                val outline = CockpitShape.Pill.createOutline(size, layoutDirection, this)
+                if (outline is androidx.compose.ui.graphics.Outline.Generic) drawPath(outline.path, fillColor)
+                else drawRoundRect(fillColor, cornerRadius = CornerRadius(r))
             }
     ) {
         Row(
