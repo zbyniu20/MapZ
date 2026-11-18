@@ -1,8 +1,32 @@
 package com.MapZ.app
 
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import okhttp3.Response
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * Zapytanie OkHttp jako funkcja zawieszalna: nie blokuje wątku, a anulowanie korutyny od razu przerywa zapytanie
+ * (zamiast czekać na limit czasu). Odpowiedź zamyka wywołujący (`use { … }`).
+ */
+suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) {
+            if (cont.isActive) cont.resume(response) else response.close()
+        }
+
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+    })
+}
 
 /**
  * Jeden wspólny klient sieciowy dla całej aplikacji: wspólna pula połączeń i wątków.

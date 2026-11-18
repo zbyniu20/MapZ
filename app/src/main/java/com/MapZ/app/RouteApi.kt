@@ -37,7 +37,7 @@ object RouteApi {
      *
      * Profile: "auto" (najszybsza), "kreta", "bardzo" (bardzo kręta).
      */
-    fun route(
+    suspend fun route(
         waypoints: List<GeoPoint>,
         profile: String,
         avoid: AvoidOptions = AvoidOptions(),
@@ -71,7 +71,7 @@ object RouteApi {
         return first
     }
 
-    private fun routeOnce(
+    private suspend fun routeOnce(
         waypoints: List<GeoPoint>,
         profile: String,
         avoid: AvoidOptions,
@@ -86,7 +86,7 @@ object RouteApi {
     }
 
     /** Jak [routeOnce], ale gdy serwer nie przyjmie reguł dla przejechanych dróg, liczy trasę bez nich. */
-    private fun routeWithUsed(
+    private suspend fun routeWithUsed(
         waypoints: List<GeoPoint>,
         profile: String,
         avoid: AvoidOptions,
@@ -104,7 +104,7 @@ object RouteApi {
     }
 
     /** Trasa liczona odcinek po odcinku: każdy kolejny odcinek unika dróg, którymi już jechały poprzednie. */
-    private fun routeBySegments(
+    private suspend fun routeBySegments(
         waypoints: List<GeoPoint>,
         profile: String,
         avoid: AvoidOptions,
@@ -145,7 +145,7 @@ object RouteApi {
      * Serwer losuje kierunek. Gdy wylosowany punkt wypadnie np. w morzu
      * (częste przy wybrzeżu i na Afsluitdijk), próbujemy kilka razy z innym losowaniem.
      */
-    fun roundTrip(start: GeoPoint, distanceM: Int, seed: Long, profile: String, avoid: AvoidOptions): RouteResult {
+    suspend fun roundTrip(start: GeoPoint, distanceM: Int, seed: Long, profile: String, avoid: AvoidOptions): RouteResult {
         var lastError: Exception? = null
         // Pętla nie ma prowadzić dwa razy tą samą drogą: losujemy kilka pętli i bierzemy tę z najmniejszą
         // liczbą powtórzonych odcinków (przerywamy wcześniej, gdy trafi się pętla praktycznie bez powtórzeń)
@@ -410,7 +410,7 @@ object RouteApi {
      * Dokładne odwzorowanie śladu GPX (np. z Kurvigera, MyRoute-app, Calimoto):
      * serwer dopasowuje ślad do dróg i zwraca trasę z komunikatami głosowymi.
      */
-    fun matchTrack(gpx: String, profile: String): RouteResult {
+    suspend fun matchTrack(gpx: String, profile: String): RouteResult {
         val url = "${SERVER_URL.trim().trimEnd('/')}/match".toHttpUrl().newBuilder()
             .addQueryParameter("profile", if (profile == "bardzo") "kreta" else profile)
             .addQueryParameter("points_encoded", "false")
@@ -440,7 +440,7 @@ object RouteApi {
         return d
     }
 
-    private fun sendWithFallback(build: (Boolean) -> JSONObject): RouteResult {
+    private suspend fun sendWithFallback(build: (Boolean) -> JSONObject): RouteResult {
         try {
             return sendWithFallbackOnce(build)
         } catch (e: IllegalStateException) {
@@ -454,7 +454,7 @@ object RouteApi {
         }
     }
 
-    private fun sendWithFallbackOnce(build: (Boolean) -> JSONObject): RouteResult {
+    private suspend fun sendWithFallbackOnce(build: (Boolean) -> JSONObject): RouteResult {
         if (extrasSupported) {
             try {
                 return send(build(true))
@@ -470,7 +470,7 @@ object RouteApi {
         return send(build(false))
     }
 
-    private fun send(body: JSONObject): RouteResult {
+    private suspend fun send(body: JSONObject): RouteResult {
         val request = Request.Builder()
             .url("${SERVER_URL.trim().trimEnd('/')}/route")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -486,11 +486,11 @@ object RouteApi {
      * Zapytanie z ponowieniem przy chwilowym braku sieci (np. tunel, słaby zasięg):
      * do 3 prób z rosnącą przerwą. Nie ponawiamy, gdy serwer odpowiedział błędem.
      */
-    private fun callWithRetry(request: Request): okhttp3.Response {
+    private suspend fun callWithRetry(request: Request): okhttp3.Response {
         var last: java.io.IOException? = null
         repeat(3) { attempt ->
             try {
-                return client.newCall(request).execute()
+                return client.newCall(request).await()
             } catch (e: java.net.UnknownHostException) {
                 last = e
             } catch (e: java.net.ConnectException) {
@@ -500,12 +500,12 @@ object RouteApi {
             } catch (e: java.net.SocketException) {
                 last = e
             }
-            if (attempt < 2) Thread.sleep(800L * (attempt + 1))
+            if (attempt < 2) kotlinx.coroutines.delay(800L * (attempt + 1))   // anulowanie korutyny przerywa też przerwę
         }
         throw last ?: java.io.IOException("Brak połączenia z serwerem tras")
     }
 
-    private fun execute(original: Request): RouteResult {
+    private suspend fun execute(original: Request): RouteResult {
         val request = if (serverKey.isBlank()) original
         else original.newBuilder().header("X-MotoNav-Key", serverKey).build()
         callWithRetry(request).use { response ->
@@ -514,7 +514,7 @@ object RouteApi {
             val json = try {
                 JSONObject(text)
             } catch (e: Exception) {
-                error("Serwer nie odpowiada poprawnie (kod ${response.code}). Sprawdź, czy serwer działa (Started) i czy port 8989 jest Public.")
+                error("Serwer nie odpowiada poprawnie (kod ${response.code}). Sprawdź, czy serwer działa i czy nie osiągnął miesięcznego limitu ruchu.")
             }
             if (!response.isSuccessful) {
                 error(json.optString("message", "Błąd serwera ${response.code}"))
@@ -631,8 +631,8 @@ object RouteApi {
         val start = ins.optJSONArray("interval")?.optInt(0, 0) ?: 0
         val hasRoadData = link != null && cls != null
         // Po drodze szybkiej (autostrada / ekspresowa) zaczyna się łącznik
-        val byRoadData = hasRoadData && start > 0 && start < link!!.size && link[start] && !link[start - 1] &&
-                (cls!![start - 1] == "motorway" || cls[start - 1] == "trunk")
+        val byRoadData = link != null && cls != null && start > 0 && start < link.size && link[start] && !link[start - 1] &&
+                (cls[start - 1] == "motorway" || cls[start - 1] == "trunk")
         val byText = ins.has("motorway_junction") || (!hasRoadData && keep && name.isEmpty() && dest.isNotEmpty())
         if (!byRoadData && !byText) return null
         val side = if (sign < 0) "w lewo" else "w prawo"
@@ -664,8 +664,8 @@ object RouteApi {
         val keep = sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
         val start = ins.optJSONArray("interval")?.optInt(0, 0) ?: 0
         val hasRoadData = link != null && cls != null
-        val byRoadData = hasRoadData && start > 0 && start < link!!.size && link[start] && !link[start - 1] &&
-                (cls!![start - 1] == "motorway" || cls[start - 1] == "trunk")
+        val byRoadData = link != null && cls != null && start > 0 && start < link.size && link[start] && !link[start - 1] &&
+                (cls[start - 1] == "motorway" || cls[start - 1] == "trunk")
         val byText = ins.has("motorway_junction") || (!hasRoadData && keep && name.isEmpty() && dest.isNotEmpty())
         return byRoadData || byText
     }
@@ -741,8 +741,7 @@ object RouteApi {
                 }
                 for ((idx, p) in missing) {
                     val best = nodes.minByOrNull { Geo.distance(p, GeoPoint(it.first, it.second)) }
-                    val ok = best != null && Geo.distance(p, GeoPoint(best.first, best.second)) <= 300.0
-                    val ref = if (ok) best!!.third else ""
+                    val ref = if (best != null && Geo.distance(p, GeoPoint(best.first, best.second)) <= 300.0) best.third else ""
                     exitRefCache[key(p)] = ref
                     if (ref.isNotEmpty()) out[idx] = ref
                 }

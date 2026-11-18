@@ -388,7 +388,7 @@ class OfflineMapsController(private val context: Context) {
         val maxZoom: Double = first.maxZoom
         val styles: Set<String> = infos.map { it.style }.toSet()
         val complete: Boolean = infos.all { it.complete }
-        val version: String? = if (infos.any { it.version == null }) null else infos.minOf { it.version!! }
+        val version: String? = infos.map { it.version }.let { all -> if (all.any { it == null }) null else all.filterNotNull().minOrNull() }
 
         fun bounds(): LatLngBounds = LatLngBounds.from(first.north, first.east, first.south, first.west)
 

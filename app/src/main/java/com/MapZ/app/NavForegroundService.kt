@@ -55,14 +55,14 @@ class NavForegroundService : Service() {
                     if (!state.navigating && !state.recording) {
                         finish()
                     } else {
-                        val n = buildNotification(state)
-                        val text = n.extras.getCharSequence("android.text")?.toString()
-                        val title = n.extras.getCharSequence("android.title")?.toString()
+                        // Stan zmienia się kilka razy na sekundę (GPS), a tekst powiadomienia dużo rzadziej:
+                        // powiadomienie (z PendingIntentami) budujemy dopiero, gdy tekst się zmienił
+                        val (title, text) = notificationTexts(state)
                         val key = "$title|$text"
                         if (key != lastText) {
                             lastText = key
                             getSystemService(NotificationManager::class.java)
-                                .notify(NOTIFICATION_ID, n)
+                                .notify(NOTIFICATION_ID, buildNotification(title, text))
                         }
                     }
                 }
@@ -126,6 +126,11 @@ class NavForegroundService : Service() {
     }
 
     private fun buildNotification(st: NavSession.State): Notification {
+        val (title, text) = notificationTexts(st)
+        return buildNotification(title, text)
+    }
+
+    private fun buildNotification(title: String, text: String): Notification {
         ensureChannel()
 
         val openApp = PendingIntent.getActivity(
@@ -140,6 +145,24 @@ class NavForegroundService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Zakończ", stopIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
+    }
+
+    /** Tytuł i treść powiadomienia dla danego stanu (tanie obliczenie, bez budowania powiadomienia). */
+    private fun notificationTexts(st: NavSession.State): Pair<String, String> {
         val p = st.progress
         val title: String
         val text: String
@@ -165,21 +188,7 @@ class NavForegroundService : Service() {
                         "przyjazd ${arrivalClock(p.remainingTimeMs)}"
             }
         }
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(openApp)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Zakończ", stopIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .build()
+        return title to text
     }
 
     companion object {
