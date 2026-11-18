@@ -18,3 +18,10 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+
+# Artefakty wydania (budowane lokalnie, 30 MB): nie w repozytorium
+/app/release/
+
+# Pamięć podręczna graphify: odtwarzana przy aktualizacji grafu
+/graphify-out/cache/
+/graphify-out/2026-*/
