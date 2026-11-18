@@ -152,14 +152,14 @@ internal fun CardRow(
     if (onClick != null) {
         Surface(
             onClick = onClick, enabled = enabled,
-            shape = RoundedCornerShape(18.dp), color = Cockpit.Panel,
+            shape = cockpitPanelShape(18.dp), color = Cockpit.Panel,
             border = BorderStroke(1.dp, Cockpit.Line),
             interactionSource = source,
             modifier = outer.pressScale(source)
         ) { inner() }
     } else {
         Surface(
-            shape = RoundedCornerShape(18.dp), color = Cockpit.Panel,
+            shape = cockpitPanelShape(18.dp), color = Cockpit.Panel,
             border = BorderStroke(1.dp, Cockpit.Line),
             modifier = outer
         ) { inner() }
@@ -219,7 +219,7 @@ fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
         shape = cockpitRoundShape(44f),
         color = if (highlighted) Cockpit.Accent.copy(alpha = 0.18f) else Cockpit.PanelHigh,
         modifier = Modifier.size(44.dp).drawBehind {
-            if (highlighted) drawCircle(Cockpit.Accent.copy(alpha = 0.22f), size.minDimension / 2f + 4.dp.toPx())
+            if (highlighted && !CockpitMode.amber) drawCircle(Cockpit.Accent.copy(alpha = 0.22f), size.minDimension / 2f + 4.dp.toPx())
         }
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.cockpitDepth(22.dp)) {

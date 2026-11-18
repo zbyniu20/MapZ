@@ -276,7 +276,7 @@ fun CockpitCardRow(onClick: () -> Unit, modifier: Modifier = Modifier, content: 
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
+        shape = cockpitPanelShape(20.dp),
         color = Cockpit.Panel,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         shadowElevation = 3.dp,

@@ -111,7 +111,7 @@ fun OfflineMapsScreen(
             // Trwające pobieranie
             controller.downloadingName?.let { name ->
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = cockpitPanelShape(20.dp),
                     color = Cockpit.Panel,
                     border = BorderStroke(1.dp, Cockpit.Accent.copy(alpha = 0.45f)),
                     modifier = Modifier.padding(16.dp).fillMaxWidth()

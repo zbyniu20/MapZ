@@ -57,13 +57,13 @@ fun CockpitEmptyState(
     ) {
         Box(
             modifier = Modifier.size(ring).drawBehind {
-                drawCircle(tint.copy(alpha = 0.10f), radius = size.minDimension * 0.85f)
+                if (!CockpitMode.amber) drawCircle(tint.copy(alpha = 0.10f), radius = size.minDimension * 0.85f)
             },
             contentAlignment = Alignment.Center
         ) {
             Box(
-                modifier = Modifier.size(ring).clip(CircleShape).background(Cockpit.PanelHigh)
-                    .border(1.dp, tint.copy(alpha = 0.35f), CircleShape),
+                modifier = Modifier.size(ring).clip(cockpitRoundShape(ring.value)).background(Cockpit.PanelHigh)
+                    .border(1.dp, tint.copy(alpha = 0.35f), cockpitRoundShape(ring.value)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(if (compact) 22.dp else 30.dp))

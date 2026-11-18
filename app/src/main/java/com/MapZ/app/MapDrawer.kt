@@ -62,7 +62,7 @@ fun MapDrawerContent(
     onSettings: () -> Unit
 ) {
     ModalDrawerSheet(
-        drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+        drawerShape = if (CockpitMode.amber) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
         drawerContainerColor = Cockpit.Panel,
         drawerContentColor = Cockpit.Text,
         drawerTonalElevation = 0.dp
@@ -148,7 +148,7 @@ private fun DrawerItem(label: String, icon: ImageVector, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = cockpitPanelShape(18.dp),
         color = Color.Transparent,
         interactionSource = source,
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth().height(56.dp).pressScale(source)

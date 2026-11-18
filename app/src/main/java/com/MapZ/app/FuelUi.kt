@@ -173,7 +173,7 @@ fun FuelStrip(
     val ahead = stations.filter { it.distanceFromStartM >= alongM - 200 }.take(12)
     val failed = ahead.isEmpty() && !loading && error != null
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = cockpitPanelShape(22.dp),
         color = Cockpit.Panel.copy(alpha = 0.95f),
         contentColor = Cockpit.Text,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
