@@ -5,4 +5,10 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="motonav.xml" />
+    <!-- Historia przejazdów zawiera ślady GPS: nie trafia do kopii w chmurze -->
+    <exclude domain="file" path="rides" />
+    <!-- Dane techniczne do pobrania na nowo (radary, mapy offline): nie ma sensu ich kopiować -->
+    <exclude domain="file" path="cameras_server.json" />
+    <exclude domain="database" path="mbgl-offline.db" />
+    <exclude domain="file" path="mbgl-offline.db" />
 </full-backup-content>
