@@ -72,7 +72,7 @@ object CockpitManeuverIcons {
     }
 
     fun bitmap(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap =
-        cache.getOrPut("$sign-$sizePx-$color-$kind") { draw(sign, sizePx, color, kind) }
+        cache.getOrPut("$sign-$sizePx-$color-$kind-${CockpitMode.amber}") { draw(sign, sizePx, color, kind) }
 
     private fun draw(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -84,7 +84,8 @@ object CockpitManeuverIcons {
             this.color = color
             style = Paint.Style.STROKE
             strokeWidth = width
-            strokeCap = Paint.Cap.ROUND
+            // Bursztyn: równo ucięty początek jak malowany pas, a nie zaokrąglona rurka
+            strokeCap = if (CockpitMode.amber) Paint.Cap.BUTT else Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
         // Drogi, w które nie skręcasz: cienkie i bardzo blade (ok. 20%), tylko jako podpowiedź rozwidlenia
@@ -124,19 +125,22 @@ object CockpitManeuverIcons {
                 dy /= len
                 val nx = -dy
                 val ny = dx
-                val al = s * 0.22f
-                val aw = s * 0.17f
+                val amber = CockpitMode.amber
+                val al = s * (if (amber) 0.26f else 0.22f)
+                val aw = s * (if (amber) 0.19f else 0.17f)
                 val head = Path().apply {
                     moveTo(ex + dx * al, ey + dy * al)
                     lineTo(ex + nx * aw, ey + ny * aw)
+                    // Bursztyn: grot z wcięciem (jak strzałka pojazdu na mapie)
+                    if (amber) lineTo(ex + dx * al * 0.18f, ey + dy * al * 0.18f)
                     lineTo(ex - nx * aw, ey - ny * aw)
                     close()
                 }
                 // Poświata pod trasą i grotem (rozmyta), potem ostra trasa i jasny odblask pośrodku:
                 // strzałka wygląda jak świecąca rurka, a nie płaski rysunek
                 val glow = Paint(route).apply {
-                    strokeWidth = width * 1.7f
-                    alpha = 80
+                    strokeWidth = width * (if (amber) 1.5f else 1.7f)
+                    alpha = if (amber) 60 else 80
                     maskFilter = BlurMaskFilter(s * 0.05f, BlurMaskFilter.Blur.NORMAL)
                 }
                 val glowHead = Paint(fill).apply {
@@ -147,6 +151,7 @@ object CockpitManeuverIcons {
                 c.drawPath(head, glowHead)
                 c.drawPath(parsed.path, route)
                 c.drawPath(head, fill)
+                if (amber) return bmp   // bez białego odblasku: płaska, ostra linia jak farba drogowa
                 val shine = Paint(route).apply {
                     this.color = android.graphics.Color.WHITE
                     alpha = 85
