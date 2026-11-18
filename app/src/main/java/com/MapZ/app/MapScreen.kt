@@ -1014,7 +1014,9 @@ fun MapScreen(mapView: MapView) {
 
     // Styl mapy (także "auto": ciemna od 20:00 do 7:00) + rozjaśnione drogi w ciemnym stylu
     val effectiveStyle = if (settings.mapStyle == "auto") {
-        if (hourNow in 7..19) "liberty" else "dark"
+        // Bursztyn z ciemnymi panelami: ciemna mapa o każdej porze, jak na ekranie Android Auto
+        if (settings.uiStyle == "amber" && settings.panelTheme != "light") "dark"
+        else if (hourNow in 7..19) "liberty" else "dark"
     } else settings.mapStyle
 
     // Po zmianie wysokości paneli (np. zwinięcie), obrocie ekranu albo wyborze innego wariantu
