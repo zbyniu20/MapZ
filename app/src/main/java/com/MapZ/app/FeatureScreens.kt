@@ -246,7 +246,7 @@ fun RouteExtras(curv: Curviness?, elevation: List<Pair<Double, Double>>, onSave:
                             modifier = Modifier.width(22.dp).height(10.dp).drawBehind {
                                 val r = CornerRadius(5.dp.toPx())
                                 if (i <= curv.score) {
-                                    drawRoundRect(Cockpit.Accent, cornerRadius = r)
+                                    drawRoundRect(Cockpit.AccentFill, cornerRadius = r)
                                 } else {
                                     drawRoundRect(Cockpit.Inset, cornerRadius = r)
                                 }
@@ -448,7 +448,7 @@ private fun FeatureAccentButton(label: String, onClick: () -> Unit, modifier: Mo
             .heightIn(min = 52.dp)
             .pressScale(source)
             .clip(CockpitShape.Pill)
-            .background(Cockpit.Accent)
+            .background(Cockpit.AccentFill)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center

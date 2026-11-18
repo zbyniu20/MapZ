@@ -274,7 +274,7 @@ fun DirectionsTop(
                     modifier = Modifier.weight(1f).pressScale(tileSource, 0.95f).drawBehind {
                         if (sel) {
                             // Wybrany wariant: płaskie wypełnienie akcentem
-                            drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(16.dp.toPx()))
+                            drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(16.dp.toPx()))
                         }
                     }
                 ) {
@@ -310,7 +310,7 @@ fun DirectionsTop(
                     if (avoidCount > 0) {
                         Box(
                             modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(16.dp)
-                                .clip(CircleShape).background(Cockpit.Accent),
+                                .clip(CircleShape).background(Cockpit.AccentFill),
                             contentAlignment = Alignment.Center
                         ) { Text("$avoidCount", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Cockpit.OnAccent) }
                     }

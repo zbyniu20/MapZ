@@ -60,7 +60,7 @@ fun CockpitStartButton(
                 val r = size.height / 2f
                 if (enabled) {
                     // Płaskie wypełnienie akcentem (bez pulsującej poświaty i połysku)
-                    drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(r))
+                    drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(r))
                 } else {
                     drawRoundRect(Cockpit.Inset, cornerRadius = CornerRadius(r))
                 }

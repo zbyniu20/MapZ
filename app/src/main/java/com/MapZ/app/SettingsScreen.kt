@@ -161,6 +161,26 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
+            SectionTitle("Styl graficzny")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ProfilePill("Klasyczny", settings.uiStyle != "amber") {
+                    onSettingsChange(settings.copy(uiStyle = "classic"))
+                }
+                ProfilePill("Bursztyn", settings.uiStyle == "amber") {
+                    onSettingsChange(settings.copy(uiStyle = "amber"))
+                }
+            }
+            Text(
+                "Bursztyn to nowy wygląd: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
+                        "Działa razem z wyborem ciemny/jasny poniżej.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
             SectionTitle("Wygląd paneli")
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -436,7 +456,7 @@ internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, on
         Switch(
             checked = checked, onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.Accent, checkedBorderColor = Cockpit.Accent,
+                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.AccentFill, checkedBorderColor = Cockpit.Accent,
                 uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.Inset,
                 uncheckedBorderColor = Color.White.copy(alpha = 0.18f)
             )

@@ -1132,6 +1132,8 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(effectiveStyle) { ThemeState.dark = effectiveStyle == "dark" }
     // Wygląd paneli Cockpit (ciemny / jasny) wybrany w Ustawieniach
     LaunchedEffect(settings.panelTheme) { CockpitMode.light = settings.panelTheme == "light" }
+    // Styl graficzny: Klasyczny albo Bursztyn (kolory, kształty i pismo wszystkich paneli)
+    LaunchedEffect(settings.uiStyle) { CockpitMode.amber = settings.uiStyle == "amber" }
 
     LaunchedEffect(map, effectiveStyle) {
         val m = map ?: return@LaunchedEffect
@@ -2121,7 +2123,7 @@ fun MapScreen(mapView: MapView) {
                                                     MapRoundButton(
                                                         onClick = { openSearch(SearchPurpose.DESTINATION) },
                                                         size = 60,
-                                                        color = Cockpit.Accent
+                                                        color = Cockpit.AccentFill
                                                     ) {
                                                         Icon(AppIcon.Navigate, contentDescription = "Dokąd jedziemy?",
                                                             tint = Cockpit.OnAccent, modifier = Modifier.size(28.dp))

@@ -112,16 +112,18 @@ fun MapRoundButton(
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
+    // Styl Bursztyn: zaokrąglony kwadrat (jak przyciski na desce rozdzielczej) zamiast koła
+    val radius = if (CockpitMode.amber) size * 0.3f else size / 2f
     Surface(
         onClick = onClick,
-        shape = CircleShape,
+        shape = if (CockpitMode.amber) RoundedCornerShape(radius.dp) else CircleShape,
         color = color,
         shadowElevation = 8.dp,
         interactionSource = source,
         modifier = Modifier.size(size.dp).pressScale(source)
     ) {
         // Głębia (jasna krawędź od góry, ciemna od dołu) i zapadanie się przy dotyku
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(radius.dp)) { content() }
     }
 }
 
@@ -147,7 +149,7 @@ fun ChipButton(
             .pressScale(source, 0.95f).drawBehind {
             if (selected) {
                 // Płaskie wypełnienie akcentem (bez halo i połysku)
-                drawRoundRect(Cockpit.Accent, cornerRadius = CornerRadius(size.height / 2f))
+                drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(size.height / 2f))
             }
         }
     ) {
@@ -292,7 +294,7 @@ fun BrowseTop(
                 // Limonkowy „guzik” lupy z poświatą
                 Box(
                     modifier = Modifier.padding(end = 10.dp).size(42.dp).drawBehind {
-                        drawCircle(Cockpit.Accent, size.minDimension / 2f)
+                        drawCircle(Cockpit.AccentFill, size.minDimension / 2f)
                     },
                     contentAlignment = Alignment.Center
                 ) {
@@ -453,7 +455,7 @@ private fun OptionRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
         androidx.compose.material3.Switch(
             checked = checked, onCheckedChange = onChange,
             colors = androidx.compose.material3.SwitchDefaults.colors(
-                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.Accent,
+                checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.AccentFill,
                 uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.PanelHigh,
                 uncheckedBorderColor = Cockpit.Line
             )
@@ -579,7 +581,7 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
             Surface(
                 onClick = { scope.launch { state.animateScrollTo(state.value + 420) } },
                 shape = CircleShape,
-                color = Cockpit.Accent,
+                color = Cockpit.AccentFill,
                 shadowElevation = 6.dp,
                 modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
             ) {

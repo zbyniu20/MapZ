@@ -303,7 +303,7 @@ internal fun SectionTitle(text: String) {
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(Cockpit.Accent))
+        Box(Modifier.width(3.dp).height(14.dp).clip(RoundedCornerShape(2.dp)).background(Cockpit.AccentFill))
         Spacer(Modifier.width(8.dp))
         Text(
             text.uppercase(),

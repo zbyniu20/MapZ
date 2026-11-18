@@ -55,7 +55,9 @@ class MainActivity : ComponentActivity() {
         val firstStart = savedInstanceState == null
 
         // Wygląd paneli (ciemny / jasny) ustawiony przed pierwszą klatką
-        CockpitMode.light = AppStorage(this).loadSettings().panelTheme == "light"
+        val startSettings = AppStorage(this).loadSettings()
+        CockpitMode.light = startSettings.panelTheme == "light"
+        CockpitMode.amber = startSettings.uiStyle == "amber"
 
         enableEdgeToEdge()
         setContent {

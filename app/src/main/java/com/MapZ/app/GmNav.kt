@@ -912,8 +912,8 @@ private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land
                 onValueChange = { onChange(((it / 5f).toInt() * 5).coerceIn(10, 200)) },
                 valueRange = 10f..200f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Cockpit.Accent,
-                    activeTrackColor = Cockpit.Accent,
+                    thumbColor = Cockpit.AccentFill,
+                    activeTrackColor = Cockpit.AccentFill,
                     inactiveTrackColor = Cockpit.Inset
                 ),
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp)

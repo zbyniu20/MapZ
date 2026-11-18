@@ -170,7 +170,7 @@ fun CockpitSwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
             onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Cockpit.OnAccent,
-                checkedTrackColor = Cockpit.Accent,
+                checkedTrackColor = Cockpit.AccentFill,
                 checkedBorderColor = Color.Transparent,
                 uncheckedThumbColor = Cockpit.TextDim,
                 uncheckedTrackColor = CockpitInset,
@@ -196,8 +196,8 @@ fun CockpitSlider(
         steps = steps,
         modifier = modifier,
         colors = SliderDefaults.colors(
-            thumbColor = Cockpit.Accent,
-            activeTrackColor = Cockpit.Accent,
+            thumbColor = Cockpit.AccentFill,
+            activeTrackColor = Cockpit.AccentFill,
             inactiveTrackColor = CockpitInset,
             activeTickColor = Color.Transparent,
             inactiveTickColor = Color.Transparent
