@@ -43,28 +43,6 @@ fun zoomToShowAhead(latDeg: Double, aheadPx: Double, density: Double, distanceM:
     return Math.log(ratio) / Math.log(2.0)
 }
 
-/**
- * Zoom nawigacji zbliżony do Map Google: zależy od prędkości (w mieście bliżej, na szybkich drogach dalej),
- * na autostradzie dodatkowo oddalony, a przed skrętem lub zjazdem płynnie się zbliża (od 600 m do 150 m).
- */
-fun googleStyleZoom(speedKmh: Int?, limitKmh: Int?, distToNextM: Double, distToCurveM: Double): Double {
-    val v = (speedKmh ?: 0).toDouble()
-    val cruise = when {
-        v < 10 -> 16.8
-        v < 30 -> 16.5
-        v < 50 -> 16.1
-        v < 70 -> 15.6
-        v < 90 -> 15.1
-        v < 110 -> 14.5
-        else -> 14.0
-    }
-    val roadAdj = if ((limitKmh ?: 0) >= 100) -0.5 else 0.0
-    val base = cruise + roadAdj
-    val nearest = minOf(distToNextM, distToCurveM)
-    val t = ((600.0 - nearest) / 450.0).coerceIn(0.0, 1.0)   // 0 przy 600 m, 1 przy 150 m
-    return base + t * (17.4 - base)
-}
-
 /** Szerokość linii trasy rosnąca z przybliżeniem (jak w Mapach Google). */
 fun routeWidth(base: Float): Expression = Expression.interpolate(
     Expression.exponential(1.5f), Expression.zoom(),

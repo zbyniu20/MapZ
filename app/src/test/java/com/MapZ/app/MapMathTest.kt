@@ -58,38 +58,33 @@ class MapMathTest {
         assertTrue(zoomToShowAhead(52.0, 0.0, 3.0, 500.0).isFinite())
     }
 
-    // --- googleStyleZoom ---
+    // --- roadClassZoom / laneJunctionZoom ---
 
-    @Test fun googleStyleZoom_fasterMeansFurther() {
-        val slow = googleStyleZoom(5, null, 5000.0, 5000.0)
-        val mid = googleStyleZoom(60, null, 5000.0, 5000.0)
-        val fast = googleStyleZoom(130, null, 5000.0, 5000.0)
-        assertTrue(slow > mid && mid > fast)
-        assertEquals(16.8, slow, 1e-9)
-        assertEquals(14.0, fast, 1e-9)
+    @Test fun roadClassZoom_fasterRoadMeansFurther() {
+        val city = roadClassZoom(50, 50, 5000.0)
+        val rural = roadClassZoom(80, 80, 5000.0)
+        val motorway = roadClassZoom(120, 120, 5000.0)
+        assertTrue(city > rural && rural > motorway)
+        assertEquals(17.2, city, 1e-9)
+        assertEquals(15.0, motorway, 1e-9)
     }
 
-    @Test fun googleStyleZoom_motorwayIsHalfLevelFurther() {
-        val city = googleStyleZoom(100, 50, 5000.0, 5000.0)
-        val motorway = googleStyleZoom(100, 120, 5000.0, 5000.0)
-        assertEquals(0.5, city - motorway, 1e-9)
+    @Test fun roadClassZoom_standstill_isCloser() {
+        assertEquals(17.5, roadClassZoom(0, 50, 5000.0), 1e-9)
     }
 
-    @Test fun googleStyleZoom_approachingManeuver_zoomsInSmoothly() {
-        val far = googleStyleZoom(100, null, 700.0, 9999.0)
-        val mid = googleStyleZoom(100, null, 375.0, 9999.0)
-        val near = googleStyleZoom(100, null, 100.0, 9999.0)
-        assertEquals(14.5, far, 1e-9)
-        assertEquals(17.4, near, 1e-9)
-        assertEquals((14.5 + 17.4) / 2, mid, 1e-9)
+    @Test fun roadClassZoom_rightBeforeManeuver_zoomsIn() {
+        assertEquals(18.0, roadClassZoom(120, 120, 50.0), 1e-9)
+        assertTrue(roadClassZoom(120, 120, 250.0) > roadClassZoom(120, 120, 800.0))
     }
 
-    @Test fun googleStyleZoom_curveCountsLikeManeuver() {
-        assertEquals(17.4, googleStyleZoom(100, null, 9999.0, 100.0), 1e-9)
-    }
-
-    @Test fun googleStyleZoom_nullSpeed_isStandstill() {
-        assertEquals(16.8, googleStyleZoom(null, null, 9999.0, 9999.0), 1e-9)
+    @Test fun laneJunctionZoom_onlyWithLanesAndCloseToManeuver() {
+        val lanes = listOf(Lane("↑", true), Lane("↱", false))
+        assertEquals(16.0, laneJunctionZoom(16.0, null, 100.0), 1e-9)          // brak pasów
+        assertEquals(16.0, laneJunctionZoom(16.0, lanes, 400.0), 1e-9)         // za daleko
+        assertEquals(18.9, laneJunctionZoom(16.0, lanes, 150.0), 1e-9)         // w pełni
+        assertEquals(17.45, laneJunctionZoom(16.0, lanes, 225.0), 1e-9)        // w połowie
+        assertEquals(18.95, laneJunctionZoom(18.95, lanes, 100.0), 1e-9)       // nigdy nie oddala
     }
 
     // --- parseInstruction / splitInstruction / rampKind ---
