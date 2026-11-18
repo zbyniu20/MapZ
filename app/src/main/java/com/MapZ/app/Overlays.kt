@@ -520,7 +520,8 @@ fun NavigationOverlay(
                 curveProfile = curveProfile, night = night,
                 recording = recording, recordedM = recordedM, onRecord = onRecord,
                 curveSeries = curveSeries, altitudeM = altitudeM,
-                lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt
+                lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
+                onPanelHeight = onPanelHeight, onTopStack = onTopStack
             )
         } else {
             GmNavigationOverlay(

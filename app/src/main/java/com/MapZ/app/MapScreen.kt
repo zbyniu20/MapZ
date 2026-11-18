@@ -1758,12 +1758,12 @@ fun MapScreen(mapView: MapView) {
         var topPadding = pxPerCm * (if (portraitNow) 8.0 else 4.0)
         var bottomPadding = 0.0
         var leftPadding = 0.0
-        if (!portraitNow && nav.navigating && !classicNav) {
+        if (!portraitNow && nav.navigating) {
             // Poziomo: lewa kolumna (46% szerokości) jest zajęta, znacznik na środku prawej części
             leftPadding = mapView.width * 0.46 + with(density) { 24.dp.toPx() }.toDouble()
             topPadding = pxPerCm * 2.0
         }
-        if (portraitNow && navPanelPx > 0 && nav.navigating && !classicNav) {
+        if (portraitNow && navPanelPx > 0 && nav.navigating) {
             // Pionowo: znacznik ok. 2,5 cm nad dolnym licznikiem, z widokiem drogi przed sobą
             val h = mapView.height.toDouble()
             bottomPadding = navPanelPx + with(density) { 40.dp.toPx() }.toDouble()
@@ -1796,7 +1796,7 @@ fun MapScreen(mapView: MapView) {
         // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
         // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
         var coverComp = 0.0
-        if (portraitNow && nav.navigating && !classicNav && topStackBasePx > 0 && topStackPx > topStackBasePx) {
+        if (portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
             val h = mapView.height.toDouble()
             val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
             val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines

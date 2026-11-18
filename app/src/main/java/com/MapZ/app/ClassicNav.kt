@@ -95,7 +95,9 @@ fun ClassicNavigationOverlay(
     lanes: List<Lane>? = null,
     altSavingMin: Int? = null,
     onAcceptAlt: () -> Unit = {},
-    onDismissAlt: () -> Unit = {}
+    onDismissAlt: () -> Unit = {},
+    onPanelHeight: (Int) -> Unit = {},   // wysokość dolnego panelu: kamera ustawia pojazd i zoom jak w Cockpit
+    onTopStack: (Int) -> Unit = {}       // wysokość górnego stosu (karta, pasy, ostrzeżenia)
 ) {
     val c = if (night) ClassicColors.Dark else ClassicColors.Light
     val next = progress?.nextInstruction
@@ -117,6 +119,7 @@ fun ClassicNavigationOverlay(
                 .statusBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth())
+                .onSizeChanged { onTopStack(if (land) 0 else it.height) }
         ) {
             ClassicManeuverCard(next, then, progress, arrived, rerouting, land, rideMode, c)
 
@@ -285,7 +288,7 @@ fun ClassicNavigationOverlay(
                 shape = if (land) CockpitShape.Sheet else RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = c.sheet,
                 shadowElevation = 16.dp,
-                modifier = Modifier.fillMaxWidth().onSizeChanged { if (!land) sheetPx = it.height }
+                modifier = Modifier.fillMaxWidth().onSizeChanged { if (!land) sheetPx = it.height; onPanelHeight(if (land) 0 else it.height) }
             ) {
                 Column(
                     modifier = Modifier
