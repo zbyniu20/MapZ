@@ -235,6 +235,8 @@ fun MapScreen(mapView: MapView) {
     var sheetCollapsed by remember { mutableStateOf(true) }                 // dolny panel trasy: domyślnie uproszczony (czas, dystans, Start)
     var topPanelPx by remember { mutableStateOf(0) }                         // wysokość górnego panelu
     var navPanelPx by remember { mutableStateOf(0) }                         // wysokość licznika w nawigacji
+    var topStackPx by remember { mutableStateOf(0) }                         // wysokość górnego stosu (karta + pasy + ostrzeżenia)
+    var topStackBasePx by remember { mutableStateOf(0) }                     // najmniejsza dotąd widziana (sama karta manewru)
     var bottomPanelPx by remember { mutableStateOf(0) }                      // wysokość dolnego panelu
     var pendingFuel by remember { mutableStateOf<Pair<String, GeoPoint>?>(null) }  // stacja wybrana na mapie w nawigacji
     val loops = remember { mutableStateListOf<SavedRoute>() }
@@ -474,6 +476,18 @@ fun MapScreen(mapView: MapView) {
 
     fun fitToRoute(r: RouteResult) = fitToRoutes(listOf(r))
 
+    // Po przerwaniu jazdy wracamy do podglądu planowania: kamera zostawała przybliżona i przechylona jak w trakcie jazdy
+    var wasNavigating by remember { mutableStateOf(nav.navigating) }
+    LaunchedEffect(nav.navigating) {
+        val ended = wasNavigating && !nav.navigating
+        wasNavigating = nav.navigating
+        if (ended) {
+            showFuel = false   // pasek stacji z jazdy nie ma sensu w planowaniu (pokazywał „Brak stacji”)
+            delay(400)
+            route?.let { fitToRoute(it) }
+        }
+    }
+
     fun startNavigation() {
         val r = route ?: return
         // Trasa narysowana ręcznie: nawigacja zaczyna od pierwszego punktu, a kończy na ostatnim (nie od Twojej pozycji)
@@ -496,6 +510,17 @@ fun MapScreen(mapView: MapView) {
                 ),
                 600
             )
+        }
+    }
+
+    // Dotarcie do celu: po chwili kończymy nawigację i wracamy do zwykłej mapy (bez planowania trasy)
+    LaunchedEffect(nav.arrived) {
+        if (nav.arrived) {
+            delay(7000)
+            if (nav.arrived) {
+                stopNavigation()
+                exitDirections()
+            }
         }
     }
 
@@ -769,6 +794,8 @@ fun MapScreen(mapView: MapView) {
     /** Stacje paliw wzdłuż trasy: w czasie jazdy z rdzenia nawigacji, przy planowaniu — tutaj. */
     fun findFuel(force: Boolean = false) {
         showFuel = true
+        // Pasek stacji siedzi nad dolnym panelem: rozwinięty panel szczegółów wypychał go na nagłówek, więc zwijamy go
+        if (!nav.navigating) sheetCollapsed = true
         if (nav.navigating) {
             if (force || (nav.fuel.isEmpty() && !nav.fuelLoading)) NavSession.loadFuel()
             return
@@ -1389,6 +1416,9 @@ fun MapScreen(mapView: MapView) {
     // Pozycja latarni i to, czy jest teraz ukryta: callback klatek kamery chowa ją, gdy wypada pod dolnym panelem
     val beaconPoint = remember { arrayOfNulls<LatLng>(1) }
     val beaconHidden = remember { booleanArrayOf(false) }
+    val cameraPts = remember { mutableListOf<LatLng>() }          // położenia fotoradarów na mapie (do ukrywania ściętych plakietek)
+    val cameraAlong = remember { mutableListOf<Double>() }        // położenie każdego radaru wzdłuż trasy (okno widoczności)
+    val cameraHidden = remember { arrayOf("") }                 // aktualnie ukryte indeksy (klucz, by nie ustawiać filtra co klatkę)
     LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
@@ -1404,12 +1434,14 @@ fun MapScreen(mapView: MapView) {
         st.getLayer("next-street")?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
         val density = context.resources.displayMetrics.density
         val night = effectiveStyle == "dark"
-        val img = if (showBeacon) {
+        val img = if (showBeacon && thenInstr != null && beaconDist != null) {
             // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
-            val thenText = beaconDistanceText(beaconDist!!)
-            ManeuverIcons.beacon(thenInstr!!.sign, rampKind(thenInstr.text), thenText, nextStreet, night, density)
+            val thenText = beaconDistanceText(beaconDist)
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text), thenText, nextStreet, night, density)
+        } else if (nextStreet != null) {
+            ManeuverIcons.streetLabel(nextStreet, night, density, classicNav)
         } else {
-            ManeuverIcons.streetLabel(nextStreet!!, night, density, classicNav)
+            return@LaunchedEffect
         }
         st.addImage("next-street-img", img)
         src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)).also {
@@ -1493,16 +1525,21 @@ fun MapScreen(mapView: MapView) {
             if (found.isNotEmpty()) return@LaunchedEffect
         }
     }
-    val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, planFuel, viewFuel) {
+    val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, planFuel, viewFuel, shownRoute) {
         when {
             !settings.showFuel -> emptyList()
             nav.navigating -> nav.fuel
-            else -> planFuel + viewFuel.filter { v -> planFuel.none { Geo.distance(it.point, v.point) < 60.0 } }
+            else -> {
+                val all = planFuel + viewFuel.filter { v -> planFuel.none { Geo.distance(it.point, v.point) < 60.0 } }
+                // Przy podglądzie trasy kafelek stacji przy samym celu zasłaniałby pinezkę i koniec trasy
+                val end = shownRoute?.points?.lastOrNull()
+                if (end == null) all else all.filter { Geo.distance(it.point, end) > 350.0 }
+            }
         }
     }
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
-    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap, home, work, nav.navigating) {
+    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, nav.navigating) {
         val style = mapStyle ?: return@LaunchedEffect
         // Zapisany dom i praca jako znaczniki z ikoną (w trakcie jazdy ukryte, żeby nie zaśmiecać mapy)
         style.getSourceAs<GeoJsonSource>(SAVED_SOURCE)?.setGeoJson(
@@ -1560,12 +1597,23 @@ fun MapScreen(mapView: MapView) {
                 }
             })
         )
-        val incidentsOnMap = if (!settings.showTraffic) emptyList() else if (nav.navigating) nav.incidents else planIncidents
+        val incidentsOnMap = if (!settings.showTraffic) emptyList() else if (nav.navigating) nav.incidents + nav.ndwHazards else planIncidents
         style.getSourceAs<GeoJsonSource>(INCIDENT_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(incidentsOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
         )
+        cameraPts.clear()
+        cameraPts.addAll(camerasOnMap.map { LatLng(it.point.lat, it.point.lon) })
+        cameraAlong.clear()
+        cameraAlong.addAll(camerasOnMap.map { it.alongM })
+        cameraHidden[0] = ""
+        (style.getLayer("camera-circle") as? SymbolLayer)?.setFilter(Expression.literal(true))
         style.getSourceAs<GeoJsonSource>(CAMERA_SOURCE)?.setGeoJson(
-            FeatureCollection.fromFeatures(camerasOnMap.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
+            FeatureCollection.fromFeatures(camerasOnMap.mapIndexed { idx, cam ->
+                Feature.fromGeometry(Point.fromLngLat(cam.point.lon, cam.point.lat)).also {
+                    it.addStringProperty("img", CameraTile.ensure(style, context, cam, fuelDens))
+                    it.addNumberProperty("i", idx)
+                }
+            })
         )
         val pin = selectedPlace
         style.getSourceAs<GeoJsonSource>(PIN_SOURCE)?.setGeoJson(
@@ -1635,11 +1683,38 @@ fun MapScreen(mapView: MapView) {
                 val bp = beaconPoint[0]
                 val st = mapStyle
                 if (bp != null && st != null && mapView.height >= mapView.width && navPanelPx > 0) {
-                    val hide = m.projection.toScreenLocation(bp).y > mapView.height - navPanelPx
+                    // Pod dolnym panelem albo pod górnymi kartami (manewr + baner prędkości + pasek fotoradaru).
+                    // Dymek wystaje nad swoją kotwicę, stąd zapas: ok. 36% wysokości
+                    val by = m.projection.toScreenLocation(bp).y
+                    val hide = by > mapView.height - navPanelPx || by < mapView.height * 0.36f
                     if (hide != beaconHidden[0]) {
                         beaconHidden[0] = hide
                         st.getLayer("next-street")?.setProperties(
                             PropertyFactory.visibility(if (hide) Property.NONE else Property.VISIBLE)
+                        )
+                    }
+                }
+                // Plakietki fotoradarów: ta, której górna krawędź wchodziłaby pod górny stos kart (urwana w połowie),
+                // jest ukryta; pojawia się w całości, gdy tylko cała mieści się pod stosem
+                if (st != null && cameraPts.isNotEmpty() && mapView.height >= mapView.width && topStackPx > 0) {
+                    val d = mapView.resources.displayMetrics.density
+                    val limitY = (48f * d + topStackPx + 12f * d)
+                    val tileH = 66f * d
+                    // Histereza 24 dp: schowany wraca dopiero z zapasem, więc plakietka nie migocze na granicy
+                    val wasHidden = cameraHidden[0].split(',').mapNotNull { it.toIntOrNull() }.toSet()
+                    val vehicleAlong = NavSession.state.value.progress?.alongM
+                    val hidden = cameraPts.indices.filter {
+                        // Okno wokół pojazdu: dalekich radarów nie rzutujemy w każdej klatce (i tak nie ma ich w kadrze)
+                        if (!CameraPlacement.inWindow(cameraAlong.getOrElse(it) { 0.0 }, vehicleAlong)) return@filter false
+                        val top = m.projection.toScreenLocation(cameraPts[it]).y - tileH
+                        CameraPlacement.hiddenUnderStack(top, limitY, it in wasHidden, 24f * d)
+                    }
+                    val key = hidden.joinToString(",")
+                    if (key != cameraHidden[0]) {
+                        cameraHidden[0] = key
+                        (st.getLayer("camera-circle") as? SymbolLayer)?.setFilter(
+                            if (hidden.isEmpty()) Expression.literal(true)
+                            else Expression.all(*hidden.map { Expression.neq(Expression.get("i"), Expression.literal(it)) }.toTypedArray())
                         )
                     }
                 }
@@ -1659,7 +1734,7 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Cel dla płynnego ruchu: pozycja, obrót i inteligentny zoom (jak w Mapach Google)
-    LaunchedEffect(nav.location, nav.bearing, nav.navigating, following, nav.speedKmh, nav.progress) {
+    LaunchedEffect(nav.location, nav.bearing, nav.navigating, following, nav.speedKmh, nav.progress, topStackPx) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating) {
             follower.setTarget(
@@ -1704,14 +1779,24 @@ fun MapScreen(mapView: MapView) {
             else -> cruiseZoom
         }
         // Zoom jak w Mapach Google: zależny od prędkości i zbliżania się do manewru
-        // (stara googleStyleZoom zostaje w projekcie, ale nie jest już używana)
-        val zoomForRoad = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, minOf(toNext, toCurve))
+        val zoomForRoad = laneJunctionZoom(roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, minOf(toNext, toCurve)), nav.lanes, toNext)
         // Dopasowanie skali do Map Google na tej samej trasie (porównanie zrzutów na A7 przy 100 km/h:
         // MapZ pokazywał ok. 1,5-2x mniejszy obszar). Ujemna wartość = mapa dalej. Do strojenia: -0.5 ... -1.0
         // Teraz zoom zależy od rodzaju drogi (roadClassZoom), więc dodatkowa korekta jest zerowa.
         // Pokrętło: -0.3 = mapa trochę dalej, +0.3 = trochę bliżej (wszystkie drogi naraz).
         val navZoomOffset = 0.0
-        val zoom = (zoomForRoad + navZoomOffset).coerceIn(13.5, 20.5)
+        // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
+        // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
+        var coverComp = 0.0
+        if (portraitNow && nav.navigating && !classicNav && topStackBasePx > 0 && topStackPx > topStackBasePx) {
+            val h = mapView.height.toDouble()
+            val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
+            val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines
+            val freeBefore = vehicleY - (stackTop + topStackBasePx)
+            val freeNow = freeBefore - (topStackPx - topStackBasePx)
+            if (freeBefore > 100.0) coverComp = -kotlin.math.log2(freeBefore / freeNow.coerceAtLeast(freeBefore * 0.45))
+        }
+        val zoom = (zoomForRoad + navZoomOffset + coverComp).coerceIn(13.0, 20.5)
         // Widok 3D w nawigacji: pochylenie rośnie z prędkością (patrzysz dalej), przed manewrem wraca do 40°
         val tilt = if (nav.navigating) navTilt(nav.speedKmh, minOf(toNext, toCurve)) else 0.0
         follower.setTarget(
@@ -1868,6 +1953,10 @@ fun MapScreen(mapView: MapView) {
                                         onAcceptAlt = { NavSession.acceptAlternative() },
                                         onDismissAlt = { NavSession.dismissAlternative() },
                                         onPanelHeight = { navPanelPx = it },
+                                        onTopStack = { h ->
+                                            topStackPx = h
+                                            if (h > 0 && (topStackBasePx == 0 || h < topStackBasePx)) topStackBasePx = h
+                                        },
                                         // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
                                         stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
                                             ?.let { idx -> nav.route?.points?.getOrNull(idx) }

@@ -31,6 +31,7 @@ private val featureClient = Net.base.newBuilder()
     .build()
 
 private val OVERPASS_SERVERS = listOf(
+    "https://overpass.openstreetmap.fr/api/interpreter",   // najszybszy i najstabilniejszy w testach (ok. 0,3 s)
     "https://overpass-api.de/api/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -90,6 +91,7 @@ private fun overpassOne(url: String, query: String, client: OkHttpClient = fastC
 private fun overpassHostLabel(url: String): String = when {
     "lz4." in url -> "lz4"
     "//z.overpass" in url -> "z"
+    "openstreetmap.fr" in url -> "fr"
     "overpass-api.de" in url -> "de"
     "kumi" in url -> "kumi"
     "private.coffee" in url -> "coffee"
@@ -258,7 +260,7 @@ object PoiSearch {
      * 2) gdy Photon zawiedzie albo nic nie znajdzie: Overpass (pełniejsze dane, ale serwery bywają niedostępne).
      * Błąd tylko wtedy, gdy nie odpowie żadne źródło; komunikat zawiera przyczynę każdego z nich.
      */
-    fun nearby(center: GeoPoint, category: PoiCategory): List<Place> {
+    suspend fun nearby(center: GeoPoint, category: PoiCategory): List<Place> {
         val key = "${category.name}-${(center.lat * 50).toInt()}-${(center.lon * 50).toInt()}"
         synchronized(cache) {
             cache[key]?.let { (t, list) -> if (System.currentTimeMillis() - t < 15 * 60_000L) return list }
@@ -267,6 +269,8 @@ object PoiSearch {
         var list: List<Place>? = null
         try {
             list = dedupe(nearbyPhoton(center, category), center).take(25)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             photonError = e
         }
@@ -295,7 +299,7 @@ object PoiSearch {
         .build()
 
     /** Miejsca z Photona (reverse z filtrem osm_tag) w promieniu kategorii: nazwa, ulica, miasto. */
-    private fun nearbyPhoton(center: GeoPoint, category: PoiCategory): List<Place> {
+    private suspend fun nearbyPhoton(center: GeoPoint, category: PoiCategory): List<Place> {
         if (category.photonTags.isEmpty()) error("brak filtra")
         FuelSearch.photonThrottle()
         val b = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
@@ -436,6 +440,26 @@ fun curvinessDots(score: Int): String = "●".repeat(score) + "○".repeat(5 - s
 // =====================================================================
 
 data class Lane(val glyph: String, val valid: Boolean)
+
+/**
+ * Podpowiedź, którego pasa się trzymać („Jedź lewym pasem”, „Jedź pasem 2 z 4”, „Jedź pasami 2–3 z 4”).
+ * Null, gdy żaden pas nie jest oznaczony albo wszystkie są właściwe (wtedy podpowiedź nic nie wnosi).
+ */
+fun laneHint(lanes: List<Lane>): String? {
+    val idx = lanes.indices.filter { lanes[it].valid }
+    if (idx.isEmpty() || idx.size == lanes.size) return null
+    val n = lanes.size
+    val first = idx.first()
+    val last = idx.last()
+    return when {
+        idx.size == 1 && first == 0 -> "Jedź lewym pasem"
+        idx.size == 1 && first == n - 1 -> "Jedź prawym pasem"
+        idx.size == 1 -> "Jedź pasem ${first + 1} z $n"
+        first == 0 && last == idx.size - 1 -> "Jedź lewymi pasami (1–${last + 1} z $n)"
+        last == n - 1 && first == n - idx.size -> "Jedź prawymi pasami (${first + 1}–$n z $n)"
+        else -> "Jedź pasami ${first + 1}–${last + 1} z $n"
+    }
+}
 
 object LaneAssist {
 

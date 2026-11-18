@@ -60,6 +60,7 @@ object NavSession {
         val fuelError: String? = null,
         // Korki i utrudnienia (TomTom)
         val incidents: List<TrafficIncident> = emptyList(),
+        val ndwHazards: List<TrafficIncident> = emptyList(),   // wypadki, pojazdy i przeszkody z NDW (Holandia)
         val trafficDelaySec: Int = 0,
         val delayNote: String? = null,  // opóźnienie po przeliczeniu trasy
         val curveLine: List<GeoPoint> = emptyList(),  // odcinek zakrętu przed nami (do podświetlenia)
@@ -110,11 +111,13 @@ object NavSession {
 
     private val announcedCurves = mutableSetOf<Double>()
     private val announcedCameras = mutableSetOf<Double>()
+    private var arrivalStopScheduled = false
     private var fuelJob: Job? = null
     private var fuelRoute: RouteResult? = null     // trasa, dla której mamy (lub liczymy) stacje
     private var fuelCoveredToM = 0.0               // do jakiej odległości od startu trasy stacje są już wczytane
     private var cameraJob: Job? = null
     private var trafficJob: Job? = null
+    private var ndwJob: Job? = null
     private val announcedIncidents = mutableSetOf<String>()
     private var curveKeyShown: Double? = null
     private var wetRoad = false
@@ -422,7 +425,7 @@ object NavSession {
         voice?.setPreferredVoice(s.voiceName)
         RouteApi.serverKey = s.serverKey
         wetRoad = s.wetRoad
-        if (!s.showTraffic) update { it.copy(incidents = emptyList(), trafficDelaySec = 0) }
+        if (!s.showTraffic) update { it.copy(incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0) }
         update { it.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate) }
         if (!s.showFuel) update { it.copy(fuel = emptyList()) }
         if (!s.cameraWarnings) update { it.copy(cameras = emptyList()) }
@@ -500,7 +503,7 @@ object NavSession {
         avoidedClosures.clear()
         update {
             it.copy(hazardText = null, hazardKind = null, sectionActive = false, cameras = emptyList(),
-                fuel = emptyList(), incidents = emptyList(), trafficDelaySec = 0)
+                fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0)
         }
         loadExtras(route)
         say("Nawigacja rozpoczęta")
@@ -698,11 +701,12 @@ object NavSession {
         fuelJob?.cancel()
         cameraJob?.cancel()
         trafficJob?.cancel()
+        ndwJob?.cancel()
         update {
             it.copy(navigating = false, arrived = false, progress = null, route = null,
                 rerouting = false, planning = false, hazardText = null, hazardKind = null,
                 sectionActive = false, cameras = emptyList(), fuel = emptyList(),
-                incidents = emptyList(), trafficDelaySec = 0, lanes = null, altOffer = null)
+                incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0, lanes = null, altOffer = null)
         }
         laneCache.clear()
         laneLoading.clear()
@@ -824,7 +828,7 @@ object NavSession {
         if (laneMan != null && pr.distanceToNextM < 700.0) {
             val key = "$routeGen-${laneMan.startIndex}"
             if (laneCache.containsKey(key)) {
-                next = next.copy(lanes = if (pr.distanceToNextM < 500.0) laneCache[key] else null)
+                next = next.copy(lanes = if (pr.distanceToNextM < NavTuning.LANES_SHOW_M) laneCache[key] else null)
             } else {
                 next = next.copy(lanes = null)
                 if (laneLoading.add(key)) {
@@ -882,6 +886,15 @@ object NavSession {
             _state.value = next.copy(arrived = true)
             say("Jesteś u celu", important = true)
             stopSimulation()
+            // Po chwili kończymy nawigację sami (ekran „Jesteś u celu” zdąży się pokazać), także przy wygaszonym ekranie i w aucie
+            if (!arrivalStopScheduled) {
+                arrivalStopScheduled = true
+                scope.launch {
+                    delay(10_000L)
+                    arrivalStopScheduled = false
+                    if (_state.value.arrived) stop()
+                }
+            }
             return
         }
         val maneuverText = planner.check(pr, (speed ?: 0) / 3.6)
@@ -927,21 +940,31 @@ object NavSession {
 
         // Fotoradary
         if (s.cameraWarnings) {
-            val cam = cams.firstOrNull { it.alongM > along && it.alongM - along < 600 && it.kind != CameraKind.SECTION_END }
+            // Baner od ok. 30 s przed radarem (min. 1,2 km), głos od ok. 20 s (min. 900 m), potem krótkie przypomnienie
+            val showFrom = maxOf(NavTuning.HAZARD_SHOW_MIN_M, speedMs * NavTuning.HAZARD_SHOW_SEC)
+            val sayFrom = maxOf(NavTuning.HAZARD_SAY_MIN_M, speedMs * NavTuning.HAZARD_SAY_SEC)
+            val cam = cams.firstOrNull { it.alongM > along && it.alongM - along < showFrom && it.kind != CameraKind.SECTION_END }
             if (cam != null) {
                 dist = cam.alongM - along
                 val limitText = cam.maxSpeed?.let { ", ograniczenie $it" } ?: ""
+                val far = (Math.round(dist / 50.0) * 50).toInt()
+                val inText = if (far >= 1000) "za ${String.format(java.util.Locale.US, "%.1f", far / 1000.0).replace('.', ',')} kilometra" else "za $far metrów"
+                // Przypomnienie tuż przed radarem tylko przy przekroczeniu limitu (klucz ujemny, by nie zlewał się z pierwszym komunikatem)
+                val tooFast = cam.maxSpeed != null && speed != null && speed > cam.maxSpeed + 3
+                if (dist < 300 && tooFast && !justSpoke && announcedCameras.add(-cam.alongM - 1.0)) {
+                    say((if (cam.kind == CameraKind.FIXED) "Fotoradar" else "Odcinkowy pomiar") + ", zwolnij do ${cam.maxSpeed}", important = true)
+                }
                 if (cam.kind == CameraKind.FIXED) {
                     text = "Fotoradar$limitText"
                     kind = "camera"
-                    if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Fotoradar" + (cam.maxSpeed?.let { ", $it" } ?: ""), important = true)
+                    if (dist < sayFrom && !justSpoke && announcedCameras.add(cam.alongM)) {
+                        say("Fotoradar $inText" + (cam.maxSpeed?.let { ", ograniczenie $it" } ?: ""), important = true)
                     }
                 } else {
                     text = "Odcinkowy pomiar prędkości$limitText"
                     kind = "section"
-                    if (dist < 400 && announcedCameras.add(cam.alongM) && !justSpoke) {
-                        say("Odcinkowy pomiar prędkości", important = true)
+                    if (dist < sayFrom && !justSpoke && announcedCameras.add(cam.alongM)) {
+                        say("Odcinkowy pomiar prędkości $inText", important = true)
                     }
                 }
             }
@@ -966,7 +989,8 @@ object NavSession {
         }
 
         // Korki, wypadki, roboty drogowe (TomTom)
-        val inc = cur.incidents.firstOrNull { it.alongM > along - 20 && it.alongM - along < 3000 }
+        val inc = (cur.incidents + cur.ndwHazards).filter { it.alongM > along - 20 && it.alongM - along < 3000 }
+            .minByOrNull { it.alongM }
         if (inc != null) {
             val d = inc.alongM - along
             val warnAt = if (inc.jam) 2000.0 else 800.0
@@ -1121,6 +1145,24 @@ object NavSession {
         val s = settings()
         if (s.showFuel) loadFuel(route)
         trafficJob?.cancel()
+        ndwJob?.cancel()
+        if (s.showTraffic) {
+            // NDW (Holandia): bez klucza, mały plik z własnego serwera, odświeżany co 2 minuty
+            ndwJob = scope.launch {
+                while (isActive && _state.value.navigating) {
+                    try {
+                        val r = _state.value.route ?: route
+                        val list = withContext(Dispatchers.IO) { NdwHazards.alongRoute(r) }
+                        update { it.copy(ndwHazards = list) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // brak danych NDW nie przeszkadza w nawigacji
+                    }
+                    delay(2 * 60_000L)
+                }
+            }
+        }
         if (s.showTraffic && s.tomtomKey.isNotBlank()) {
             // Utrudnienia odświeżamy co 5 minut, dopóki trwa jazda
             trafficJob = scope.launch {

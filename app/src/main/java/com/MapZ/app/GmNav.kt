@@ -183,8 +183,7 @@ private fun WarningBanners(
 
     if (hazardText != null && !arrived && hazardKind != "curve") {
         val accent = when (hazardKind) {
-            "camera" -> Cockpit.Danger
-            "section" -> Color(0xFFB57BFF)
+            "camera", "section" -> Cockpit.Danger
             "traffic" -> Color(0xFFFF8A3D)
             else -> Cockpit.Accent
         }
@@ -202,17 +201,29 @@ private fun WarningBanners(
                     top = if (land) 8.dp else 10.dp, bottom = if (land) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(18.dp).drawBehind {
-                    val p = hazardPulse?.value ?: 0.5f
-                    drawCircle(accent.copy(alpha = 0.35f * p), radius = size.minDimension / 2f)
-                    drawCircle(accent, radius = size.minDimension * 0.3f)
-                    drawCircle(Color.White.copy(alpha = 0.55f), radius = size.minDimension * 0.1f,
-                        center = Offset(size.width * 0.44f, size.height * 0.42f))
-                })
-                Spacer(Modifier.width(8.dp))
+                if (hazardKind == "camera" || hazardKind == "section") {
+                    // Fotoradar / odcinkowy pomiar: wyraźna ikona aparatu w kolorowym kółku (pulsuje tuż przed radarem)
+                    Box(Modifier.size(if (land) 34.dp else 40.dp).drawBehind {
+                        val p = hazardPulse?.value ?: 0.5f
+                        drawCircle(accent.copy(alpha = 0.35f * p), radius = size.minDimension / 2f)
+                        drawCircle(accent, radius = size.minDimension * 0.42f)
+                    }, contentAlignment = Alignment.Center) {
+                        Icon(AppIcon.Camera, contentDescription = "Fotoradar", tint = Color.White,
+                            modifier = Modifier.size(if (land) 20.dp else 24.dp))
+                    }
+                } else {
+                    Box(Modifier.size(18.dp).drawBehind {
+                        val p = hazardPulse?.value ?: 0.5f
+                        drawCircle(accent.copy(alpha = 0.35f * p), radius = size.minDimension / 2f)
+                        drawCircle(accent, radius = size.minDimension * 0.3f)
+                        drawCircle(Color.White.copy(alpha = 0.55f), radius = size.minDimension * 0.1f,
+                            center = Offset(size.width * 0.44f, size.height * 0.42f))
+                    })
+                }
+                Spacer(Modifier.width(10.dp))
                 Text(
                     hazardText + if (hazardDistanceM > 5) " · ${formatDistanceShort(hazardDistanceM)}" else "",
-                    color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = if (land) 16.sp else 19.sp,
+                    color = c.sheetText, fontWeight = FontWeight.Bold, fontSize = if (land) 18.sp else 21.sp,
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -253,6 +264,7 @@ fun GmNavigationOverlay(
     onAcceptAlt: () -> Unit = {},
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},
+    onTopStack: (Int) -> Unit = {},
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
     stopLabel: String? = null
@@ -315,10 +327,16 @@ fun GmNavigationOverlay(
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
-                .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth()),
+                .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth())
+                // Wysokość całego górnego stosu: MapScreen dobiera zoom tak, by przy ostrzeżeniu widać było tyle samo drogi
+                .onSizeChanged { onTopStack(if (land) 0 else it.height) },
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CockpitTurnCard(next, progress, arrived, rerouting, land, rideMode, c, approach)
+            // Znak na karcie: przy fotoradarze/odcinkowym pomiarze jego limit (z tekstu ostrzeżenia), inaczej ograniczenie na drodze
+            val camAhead = !arrived && (hazardKind == "camera" || hazardKind == "section")
+            val camLimit = if (camAhead) hazardText?.let { Regex("ograniczenie (\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() } else null
+            CockpitTurnCard(next, progress, arrived, rerouting, land, rideMode, c, approach,
+                signLimit = camLimit ?: limit, signCamera = camAhead)
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
@@ -364,13 +382,8 @@ fun GmNavigationOverlay(
                 Icon(AppIcon.Fuel, contentDescription = "Stacje paliw",
                     tint = c.buttonIcon, modifier = Modifier.size(26.dp))
             }
-            if (!land) {
-                // Pionowo: „Cała trasa” tutaj, dzięki temu dolny licznik jest niższy i widać więcej mapy
-                GmRoundButton(c, s, onOverview) {
-                    Icon(AppIcon.Route, contentDescription = "Cała trasa",
-                        tint = c.buttonIcon, modifier = Modifier.size(26.dp))
-                }
-            }
+            // Przycisk „Cała trasa” (ikona trasy) usunięty z pionowego widoku jazdy: nie był potrzebny, a zajmował miejsce
+            // przy dymku „Potem…”. Poziomo „Trasa” zostaje w dolnym panelu (LandscapeCockpit).
         }
 
         // ---------- Dół: „Wyśrodkuj”, szybsza trasa i licznik ----------
@@ -445,12 +458,12 @@ fun GmNavigationOverlay(
                         }
                         Spacer(Modifier.width(6.dp))
                         // Przyjazd
-                        Column(modifier = Modifier.width(76.dp)) {
-                            Text("PRZYJAZD", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                        Column(modifier = Modifier.width(92.dp)) {
+                            Text("PRZYJAZD", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                             if (progress != null && !arrived) {
-                                NavFitText(arrivalClock(panelTimeMs), c.sheetText, 32.sp, 22.sp,
+                                NavFitText(arrivalClock(panelTimeMs), c.sheetText, 40.sp, 26.sp,
                                     fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, lineHeightFactor = 1.0f)
-                                NavFitText(formatDuration(panelTimeMs), c.eta, 17.sp, 13.sp,
+                                NavFitText(formatDuration(panelTimeMs), c.eta, 22.sp, 15.sp,
                                     fontWeight = FontWeight.SemiBold)
                             } else {
                                 Text("—", fontFamily = NumberFont, fontSize = 34.sp, color = c.sheetText)
@@ -475,18 +488,18 @@ fun GmNavigationOverlay(
                             }
                         }
                         // Do celu
-                        Column(modifier = Modifier.widthIn(min = 76.dp), horizontalAlignment = Alignment.End) {
-                            Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                        Column(modifier = Modifier.widthIn(min = 92.dp), horizontalAlignment = Alignment.End) {
+                            Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                             if (progress != null && !arrived) {
                                 val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                                NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 32.sp, 20.sp,
+                                NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 40.sp, 24.sp,
                                     fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End,
                                     lineHeightFactor = 1.0f)
                             } else {
                                 Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 28.sp, color = c.sheetText)
                             }
                             if (altitudeM != null) {
-                                Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
+                                Text("▲ ${Math.round(altitudeM)} m", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
                             }
                         }
                     }
@@ -536,9 +549,9 @@ private fun LandscapeCockpit(
             Row {
                 // Przyjazd
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("PRZYJAZD", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text("PRZYJAZD", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (progress != null && !arrived) {
-                        NavFitText(arrivalClock(panelTimeMs), c.sheetText, 32.sp, 22.sp,
+                        NavFitText(arrivalClock(panelTimeMs), c.sheetText, 38.sp, 24.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.SemiBold)
                     } else {
                         Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 28.sp, color = c.sheetText)
@@ -547,17 +560,17 @@ private fun LandscapeCockpit(
                 Spacer(Modifier.width(6.dp))
                 // Do celu
                 Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                    Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (progress != null && !arrived) {
                         val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                        NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 32.sp, 20.sp,
+                        NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 38.sp, 24.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
                     }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (progress != null && !arrived) {
-                    Text(formatDuration(panelTimeMs), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    Text(formatDuration(panelTimeMs), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                         color = c.eta, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
@@ -632,6 +645,37 @@ private fun SpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * Znak w prawym górnym rogu karty manewru: ograniczenie prędkości (biała tarcza z czerwonym obramowaniem).
+ * Przy fotoradarze lub odcinkowym pomiarze dochodzi czerwona odznaka z aparatem; bez znanego limitu jest sam aparat.
+ */
+@Composable
+private fun SpeedSign(limit: Int?, camera: Boolean, land: Boolean) {
+    val d = if (land) 58.dp else 72.dp
+    Box(Modifier.size(d + 8.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = CircleShape, color = Color.White, border = BorderStroke(if (land) 5.dp else 6.dp, Cockpit.Danger),
+            shadowElevation = 4.dp, modifier = Modifier.size(d)) {
+            Box(contentAlignment = Alignment.Center) {
+                if (limit != null) {
+                    Text(limit.toString(), color = Color(0xFF111111), fontWeight = FontWeight.ExtraBold,
+                        fontFamily = NumberFont, fontSize = if (limit >= 100) (if (land) 20.sp else 26.sp) else (if (land) 24.sp else 32.sp),
+                        maxLines = 1)
+                } else {
+                    Icon(AppIcon.Camera, contentDescription = "Fotoradar", tint = Cockpit.Danger, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
+        if (camera && limit != null) {
+            Surface(shape = CircleShape, color = Cockpit.Danger, border = BorderStroke(1.5.dp, Color.White),
+                modifier = Modifier.align(Alignment.BottomEnd).size(34.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(AppIcon.Camera, contentDescription = "Fotoradar", tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+            }
+        }
+    }
+}
+
 /** HUD skrętu: strzałka w pierścieniu, który zamyka się w miarę zbliżania do skrętu. */
 @Composable
 private fun CockpitTurnCard(
@@ -642,7 +686,9 @@ private fun CockpitTurnCard(
     land: Boolean,
     rideMode: Boolean,
     c: GmPalette,
-    approach: String? = null
+    approach: String? = null,
+    signLimit: Int? = null,      // limit na znaku (ograniczenie na drodze albo przy fotoradarze)
+    signCamera: Boolean = false  // fotoradar / odcinkowy pomiar przed nami
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -758,6 +804,11 @@ private fun CockpitTurnCard(
                     Text("Wyznaczam nową trasę…", color = Cockpit.Accent, fontSize = if (land) 15.sp else 17.sp,
                         fontWeight = FontWeight.SemiBold)
                 }
+            }
+            // Wolne miejsce po prawej: znak ograniczenia / fotoradaru (nazwa ulicy w razie potrzeby się skraca)
+            if (!arrived && approach == null && progress != null && (signLimit != null || signCamera)) {
+                Spacer(Modifier.width(8.dp))
+                SpeedSign(signLimit, signCamera, land)
             }
         }
     }

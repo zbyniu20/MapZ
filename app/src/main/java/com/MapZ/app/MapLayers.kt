@@ -184,15 +184,6 @@ object MapLayers {
         )
         // Fotoradary i odcinkowe pomiary
         style.addSource(GeoJsonSource(CAMERA_SOURCE))
-        style.addLayer(glow("camera-glow", CAMERA_SOURCE, "#C62828", 17f))
-        style.addLayer(
-            CircleLayer("camera-circle", CAMERA_SOURCE).withProperties(
-                PropertyFactory.circleRadius(8f),
-                PropertyFactory.circleColor("#C62828"),
-                PropertyFactory.circleStrokeColor("#FFFFFF"),
-                PropertyFactory.circleStrokeWidth(2.5f)
-            )
-        )
         // Zapisany przejazd (pomarańczowa linia)
         style.addSource(GeoJsonSource(RIDE_SOURCE))
         style.addLayer(
@@ -338,6 +329,16 @@ object MapLayers {
                 PropertyFactory.iconImage("next-street-img"),
                 // Latarnia: ogonek na środku ("bottom"), stary dymek: w lewym dolnym rogu ("bottom-left")
                 PropertyFactory.iconAnchor(Expression.get("anchor")),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
+        // Plakietka fotoradaru jak przy stacjach (obraz „cam-tile-…” z CameraTile, dodawany w MapScreen i CarMapRenderer).
+        // Fotoradar jest ważny, więc zawsze się rysuje (bez ukrywania przy nakładaniu), także nad dymkiem następnej ulicy.
+        style.addLayer(
+            SymbolLayer("camera-circle", CAMERA_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.get("img")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 PropertyFactory.iconAllowOverlap(true),
                 PropertyFactory.iconIgnorePlacement(true)
             )

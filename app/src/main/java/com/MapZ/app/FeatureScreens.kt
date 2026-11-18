@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -354,55 +355,71 @@ fun RouteThumbnail(shape: List<GeoPoint>, modifier: Modifier = Modifier) {
 // =====================================================================
 
 /**
- * Pasy ruchu pod kartą manewru: każdy pas to osobne pole z przerywanymi liniami między pasami.
- * Właściwe pasy są podświetlone (limonkowa ramka i tło), pozostałe przygaszone.
+ * Pasy ruchu pod kartą manewru w stylu Cockpit: pasy rozdzielone przerywanymi liniami jak oznakowanie na jezdni,
+ * strzałki rysowane wektorowo (zaokrąglone linie i pełny grot). Właściwe pasy mają limonkową poświatę i pełną
+ * strzałkę, pozostałe są przygaszone. Kolory dopasowują się do jasnej i ciemnej karty.
+ * Kierunki bierzemy ze znaków w [Lane.glyph] (↑ ↖ ↗ ↰ ↱ ↶).
  */
 @Composable
 fun LaneRow(lanes: List<Lane>, background: Color) {
-    Surface(shape = RoundedCornerShape(18.dp), color = background, shadowElevation = 6.dp) {
-        Row(
-            modifier = Modifier.cockpitDepth(18.dp).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+    val dark = background.luminance() < 0.5f
+    val on = if (dark) Color.White else Color(0xFF1B1F24)
+    val off = on.copy(alpha = 0.26f)
+    val marking = on.copy(alpha = 0.34f)
+    val hint = laneHint(lanes)
+    Surface(shape = RoundedCornerShape(22.dp), color = background, shadowElevation = 8.dp) {
+      Column(
+          modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+          horizontalAlignment = Alignment.CenterHorizontally
+      ) {
+        if (hint != null) {
+            Text(
+                hint, color = Cockpit.Accent, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             lanes.forEachIndexed { i, lane ->
                 if (i > 0) {
-                    // Przerywana linia między pasami
                     Box(
-                        Modifier.width(2.dp).height(44.dp).drawBehind {
+                        Modifier.width(2.dp).height(62.dp).drawBehind {
                             drawLine(
-                                Color.White.copy(alpha = 0.35f),
+                                marking,
                                 Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height),
                                 strokeWidth = size.width,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))
+                                cap = StrokeCap.Round,
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 9f))
                             )
                         }
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = 46.dp)
-                        .height(52.dp)
-                        .drawBehind {
-                            if (lane.valid) {
-                                val r = CornerRadius(10.dp.toPx())
-                                drawRoundRect(Cockpit.Accent.copy(alpha = 0.22f), cornerRadius = r)
-                                drawRoundRect(Cockpit.Accent.copy(alpha = 0.9f), cornerRadius = r, style = Stroke(1.5.dp.toPx()))
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        lane.glyph,
-                        fontSize = if (lane.glyph.length > 1) 22.sp else 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                        color = if (lane.valid) Color.White else Color.White.copy(alpha = 0.3f)
-                    )
+                Canvas(Modifier.size(width = 56.dp, height = 76.dp)) {
+                    if (lane.valid) {
+                        val r = CornerRadius(13.dp.toPx())
+                        drawRoundRect(
+                            Brush.verticalGradient(listOf(Cockpit.Accent.copy(alpha = 0.04f), Cockpit.Accent.copy(alpha = 0.32f))),
+                            cornerRadius = r
+                        )
+                        drawRoundRect(Cockpit.Accent.copy(alpha = 0.95f), cornerRadius = r, style = Stroke(1.6.dp.toPx()))
+                    }
+                    val color = if (lane.valid) on else off
+                    lane.glyph.forEach { drawLaneArrow(it, color, size.width, size.height) }
                 }
             }
         }
+      }
     }
+}
+
+/** Jedna strzałka pasa: kształt wspólny z Android Auto ([LaneArrowShape]). */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLaneArrow(g: Char, color: Color, w: Float, h: Float) {
+    val head = 8.dp.toPx()
+    val shape = LaneArrowShape.shape(g, w, h, head)
+    drawPath(
+        shape.stem.asComposePath(), color,
+        style = Stroke(width = 4.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+    drawPath(LaneArrowShape.headTriangle(shape.head, head).asComposePath(), color)
 }
 
 /** Tekstowy przycisk w stylu Cockpit (pigułka, min. 52 dp wysokości, zapada się przy dotyku). */

@@ -274,7 +274,7 @@ object ManeuverIcons {
      * Latarnia przy skrzyżowaniu: szklana plakietka z ikoną skrętu (limonkowe koło), odległością i nazwą ulicy.
      * Ogonek na środku dołu wskazuje miejsce skrętu (kotwica "bottom").
      */
-    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float): Bitmap {
+    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0): Bitmap {
         val d = density * 1.22f   // latarnia ma być wyraźnie większa od zwykłego dymka
         val lime = android.graphics.Color.rgb(150, 204, 30)
         val ink = if (night) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 28)
@@ -316,10 +316,12 @@ object ManeuverIcons {
         c.drawRoundRect(RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad, rad,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(if (night) 110 else 45, 0, 0, 0); maskFilter = android.graphics.BlurMaskFilter(4f * d, android.graphics.BlurMaskFilter.Blur.NORMAL) })
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgCol }
+        // side: 0 ogonek na środku, 1 przy lewym końcu (plakietka na prawo od punktu), -1 przy prawym (na lewo od punktu)
+        val tailX = when (side) { 1 -> rect.left + rad; -1 -> rect.right - rad; else -> rect.centerX() }
         val tailPath = Path().apply {
-            moveTo(rect.centerX() - 11f * d, rect.bottom - 2f)
-            lineTo(rect.centerX(), h - 3f)
-            lineTo(rect.centerX() + 11f * d, rect.bottom - 2f)
+            moveTo(tailX - 11f * d, rect.bottom - 2f)
+            lineTo(tailX, h - 3f)
+            lineTo(tailX + 11f * d, rect.bottom - 2f)
             close()
         }
         c.drawRoundRect(rect, rad, rad, bg)

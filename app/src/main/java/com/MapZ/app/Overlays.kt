@@ -1074,6 +1074,7 @@ fun NavigationOverlay(
     onAcceptAlt: () -> Unit = {},
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},
+    onTopStack: (Int) -> Unit = {},
     classic: Boolean = false,
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
@@ -1107,7 +1108,7 @@ fun NavigationOverlay(
                 recording = recording, recordedM = recordedM, onRecord = onRecord,
                 curveSeries = curveSeries, altitudeM = altitudeM,
                 lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
-                onPanelHeight = onPanelHeight,
+                onPanelHeight = onPanelHeight, onTopStack = onTopStack,
                 simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
                 stopLabel = stopLabel
             )

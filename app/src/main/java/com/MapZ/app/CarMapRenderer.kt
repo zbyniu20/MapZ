@@ -24,6 +24,8 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -49,13 +51,14 @@ private const val CAR_FRAME_NS = 31_000_000L
  * zoomie auto widzi ok. 2,4× mniej drogi przed sobą. Oddalamy o log2(854/360) = 1,25 poziomu zoomu: auto pokazuje wtedy
  * tyle samo drogi do przodu co telefon (zoom z tej samej tabeli roadClassZoom).
  */
-private const val CAR_ZOOM_OFFSET = -1.6
+private const val CAR_ZOOM_OFFSET = NavTuning.CAR_ZOOM_OFFSET
 /** Pojazd leży nisko na ekranie auta: większy górny margines kamery (część wysokości), więc widać więcej drogi przed sobą bez dalszego oddalania. */
 private const val CAR_LOOKAHEAD_PAD = 0.7
 /** Dolny margines kamery w nawigacji (px): pojazd stoi nad panelem z przyjazdem i prędkością, nie pod nim. */
 private const val CAR_TRIP_PANEL_PAD_PX = 195.0
 /** Latarnia w aucie: mniejsza niż na telefonie, bo ekran jest niski (przy 3,5 zajmowała pół szerokości mapy). */
 private const val CAR_BEACON_DENSITY = 2.4f
+private val LEFT_SIGNS = setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
 /** Kafelki stacji paliw z nazwą: ta sama wielkość co latarnia, żeby były czytelne z fotela kierowcy. */
 private const val CAR_TILE_DENSITY = 2.4f
 
@@ -76,7 +79,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var topCard: CarTopCard? = null
     private var tripPanel: CarTripPanel? = null
     private var curveCard: CarCurveCard? = null
-    private var hazardView: TextView? = null
+    private var hazardPill: CarHazardPill? = null
+    private var laneRow: CarLaneRow? = null
+    private var topStack: LinearLayout? = null
     private var overlayBox: LinearLayout? = null
     private var warnView: TextView? = null
 
@@ -104,6 +109,17 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var visibleArea: Rect? = null
     private var surfaceWidth = 0
     private var surfaceHeight = 0
+    private var carScale = 1f          // skala interfejsu względem 1280x720 (patrz createMap)
+    // Fotoradary na mapie: położenia i rozmiary plakietek (do ukrywania tych, które wchodziłyby pod karty)
+    private var camPts: List<LatLng> = emptyList()
+    private var camAlong = DoubleArray(0)          // położenie każdego radaru wzdłuż trasy (do okna widoczności)
+    private var vehicleAlongM: Double? = null      // ile przejechano po trasie (null poza nawigacją)
+    private var camSizes: List<Pair<Int, Int>> = emptyList()
+    private var camBadgeSizes: List<Pair<Int, Int>> = emptyList()
+    private var camFull: List<String> = emptyList()
+    private var camBadge: List<String> = emptyList()
+    private var camPlacedKey = ""
+    private var camMode = IntArray(0)      // 0 ukryty, 1 pełna plakietka, 2 odznaka (z histerezą)
 
     // Sterowanie kamerą przyciskami na ekranie samochodu
     private var zoomOffset = 0.0
@@ -132,6 +148,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             this@CarMapRenderer.visibleArea = visibleArea
             placeOverlay()
             lastState?.let { update(it) }
+            if (previewRoutes.isNotEmpty()) {
+                handler.removeCallbacks(refitPreview)
+                handler.postDelayed(refitPreview, 300L)
+            }
         }
     }
 
@@ -217,6 +237,13 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         drawnRoute = null
         lastState?.let { update(it) }
         routes.getOrNull(selected)?.let { fitBounds(it.points) }
+        // Panel wariantów zmienia widoczny obszar dopiero po załadowaniu tras, więc kadr dopasowujemy jeszcze raz
+        handler.removeCallbacks(refitPreview)
+        handler.postDelayed(refitPreview, 900L)
+    }
+
+    private val refitPreview = Runnable {
+        previewRoutes.getOrNull(previewSelected)?.let { fitBounds(it.points) }
     }
 
     fun clearPreview() {
@@ -239,8 +266,13 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         follower.start()
         MapLibre.getInstance(carContext)
         val displayManager = carContext.getSystemService(DisplayManager::class.java)
+        // Każdy ekran ma pokazywać to samo: karty, teksty i marginesy zajmują stały ułamek WYSOKOŚCI powierzchni
+        // (wzorzec: 1280x720 = gęstość 1,0). Zgłaszane dpi pomijamy, bo zestawy często je zaniżają albo zawyżają,
+        // a przy tej samej rozdzielczości dawało to inny wygląd. Podbijamy gęstość wirtualnego ekranu, więc wszystko
+        // (karty, teksty w sp, marginesy) rośnie razem; kafelki i latarnia mają tę samą skalę.
+        carScale = (container.height / 720f).coerceIn(0.8f, 2.4f)
         val display = displayManager.createVirtualDisplay(
-            "MotoNavCar", container.width, container.height, container.dpi,
+            "MotoNavCar", container.width, container.height, (160 * carScale).toInt(),
             surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
         )
         virtualDisplay = display
@@ -259,24 +291,18 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
         }
-        val hazard = TextView(ctx).apply {
-            textSize = 16f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding((14 * density).toInt(), (8 * density).toInt(), (14 * density).toInt(), (8 * density).toInt())
-            visibility = View.GONE
-        }
         val curve = CarCurveCard(ctx, density)
         val trip = CarTripPanel(ctx, density)
         val gap = (8 * density).toInt()
-        box.addView(hazard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = gap })
         box.addView(curve.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END))
-        // Karta manewru / komunikatów u góry jak na telefonie
+        // Karta manewru / komunikatów u góry jak na telefonie, pod nią pasy ruchu, ostrzeżenie o prędkości i pastylka
+        // zagrożenia (fotoradar, odcinek, korek): jeden stos, więc nic na siebie nie nachodzi
         val top = CarTopCard(ctx, density)
-        root.addView(top.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START))
         topCard = top
+        val lanes = CarLaneRow(ctx, density)
+        val hazard = CarHazardPill(ctx, density)
         // Dolny panel jak na telefonie: przyjazd, prędkościomierz z limitem, dystans do celu
         root.addView(trip.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START))
@@ -295,9 +321,16 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             }
             visibility = View.GONE
         }
-        root.addView(warn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END))
         warnView = warn
+        val stack = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        stack.addView(top.view, LinearLayout.LayoutParams(-2, -2))
+        stack.addView(lanes.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        stack.addView(warn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        stack.addView(hazard.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        root.addView(stack, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START))
+        topStack = stack
+        laneRow = lanes
 
         pres.setContentView(root)
         pres.show()
@@ -307,7 +340,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         mapView = mv
         tripPanel = trip
         curveCard = curve
-        hazardView = hazard
+        hazardPill = hazard
         overlayBox = box
         placeOverlay()
 
@@ -381,27 +414,19 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             tl.rightMargin = 0
             tv.layoutParams = tl
         }
-        topCard?.view?.let { tv ->
-            val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            tl.leftMargin = margin
-            tl.topMargin = margin
-            tv.layoutParams = tl
+        // Stos u góry po lewej: karta manewru, pasy, ostrzeżenie o prędkości, pastylka zagrożenia
+        topStack?.let { s ->
+            val sl = s.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            sl.leftMargin = margin
+            sl.topMargin = margin
+            s.layoutParams = sl
         }
 
-        // Ostrzeżenie o przekroczeniu prędkości: tuż pod kartą manewru, tej samej szerokości (jak na telefonie).
-        // Wcześniej wisiało po prawej na ok. 40% wysokości i nachodziło na dymek „Potem …” nad pojazdem.
+        // Ostrzeżenie o przekroczeniu prędkości: tej samej szerokości co karta manewru (jak na telefonie)
         warnView?.let { w ->
-            val wl = w.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            val card = topCard?.view
-            val cardH = (card?.height ?: 0).takeIf { it > 0 } ?: (130 * density).toInt()
-            val cardW = (card?.width ?: 0).takeIf { it > 0 } ?: (270 * density).toInt()
+            val cardW = (topCard?.view?.width ?: 0).takeIf { it > 0 } ?: (270 * density).toInt()
             w.minWidth = cardW
             w.maxWidth = cardW
-            wl.gravity = Gravity.TOP or Gravity.START
-            wl.leftMargin = margin
-            wl.rightMargin = 0
-            wl.topMargin = margin + cardH + (8 * density).toInt()
-            w.layoutParams = wl
         }
     }
 
@@ -542,7 +567,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 FeatureCollection.fromFeatures(fuel.map { s ->
                     // Kafelek z nazwą stacji: obraz robimy raz na nazwę
                     val img = "fuel-tile-${s.name}"
-                    if (st.getImage(img) == null) st.addImage(img, FuelTile.bitmap(carContext, s.name, CAR_TILE_DENSITY))
+                    if (st.getImage(img) == null) st.addImage(img, FuelTile.bitmap(carContext, s.name, CAR_TILE_DENSITY * carScale))
                     Feature.fromGeometry(Point.fromLngLat(s.point.lon, s.point.lat)).also { f ->
                         f.addStringProperty("name", s.name)
                         f.addStringProperty("img", img)
@@ -551,19 +576,28 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             )
         }
         val cameras = if (settings.cameraWarnings) state.cameras else emptyList()
+        vehicleAlongM = if (state.navigating) state.progress?.alongM else null
         if (cameras != lastCameras) {
             lastCameras = cameras
-            st.getSourceAs<GeoJsonSource>(MapLayers.CAMERA_SOURCE)?.setGeoJson(
-                FeatureCollection.fromFeatures(cameras.map { Feature.fromGeometry(Point.fromLngLat(it.point.lon, it.point.lat)) })
-            )
+            camPts = cameras.map { LatLng(it.point.lat, it.point.lon) }
+            camAlong = DoubleArray(cameras.size) { cameras[it].alongM }
+            val density = CAR_TILE_DENSITY * carScale
+            camFull = cameras.map { CameraTile.ensure(st, carContext, it, density) }
+            camBadge = cameras.map { CameraTile.ensureBadge(st, it, density) }
+            camSizes = camFull.map { n -> st.getImage(n)?.let { b -> Pair(b.width, b.height) } ?: Pair(0, 0) }
+            camBadgeSizes = camBadge.map { n -> st.getImage(n)?.let { b -> Pair(b.width, b.height) } ?: Pair(0, 0) }
+            camMode = IntArray(cameras.size)
+            camPlacedKey = "-"     // wymusza przebudowanie źródła przy najbliższym rozmieszczeniu
+            map?.let { updateCameraTiles(it) }
         }
 
         // Pojazd w nawigacji: większy, ze stożkiem światła (tylko w wyglądzie Cockpit), jak na telefonie
         if (state.navigating != navLook) {
             navLook = state.navigating
-            st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconSize(if (state.navigating) 1.35f else 1.05f))
+            val k = minOf(carScale, 1.6f)    // marker pojazdu rośnie z ekranem, ale nie przesadnie
+            st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconSize((if (state.navigating) 1.35f else 1.05f) * k))
             st.getLayer("me-beam")?.setProperties(
-                PropertyFactory.iconSize(if (state.navigating) 1f else 0.7f),
+                PropertyFactory.iconSize((if (state.navigating) 1f else 0.7f) * k),
                 PropertyFactory.iconOpacity(if (state.navigating && !classic) 1f else 0f)
             )
         }
@@ -589,13 +623,14 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
             val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
             val nearest = minOf(toNext, toCurve)
-            val zoom = (roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest) + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
+            val roadZoom = laneJunctionZoom(roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest), state.lanes, toNext)
+            val zoom = (roadZoom + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
             val tilt = navTilt(state.speedKmh, nearest)
             val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
             val snap = NavSession.snapToRoute(loc)
             follower.setTarget(
                 FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left, top + extraTop, right,
-                    bottom + CAR_TRIP_PANEL_PAD_PX,
+                    bottom + CAR_TRIP_PANEL_PAD_PX * carScale,
                     moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
                     speedMps = (state.speedKmh ?: 0) / 3.6)
             )
@@ -686,23 +721,42 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val street = if (classic) beaconStreetOf(p?.nextInstruction) else beaconStreetOf(thenInstr)
         val showBeacon = !classic && thenInstr != null && dist != null
         val active = state.navigating && previewRoutes.isEmpty() && nextPoint != null && (street != null || showBeacon)
+        // Latarnia stoi z boku drogi, po stronie przeciwnej do skrętu (trasa idzie w stronę skrętu), żeby nie zasłaniać
+        // nawigacji. Gdy po tej stronie brakuje miejsca na ekranie, przechodzi na drugą.
+        var side = 1
+        val turn = p?.nextInstruction?.sign
+        val turnsLeft = turn != null && turn in LEFT_SIGNS
+        side = if (turnsLeft) 1 else -1
+        if (active && showBeacon) {
+            val m = map
+            val mv = mapView
+            if (m != null && mv != null && nextPoint != null) {
+                val pt = m.projection.toScreenLocation(LatLng(nextPoint.lat, nextPoint.lon))
+                val est = (mv.width * 0.34f).toInt()   // przybliżona szerokość latarni
+                if (side == 1 && pt.x + est > mv.width) side = -1
+                else if (side == -1 && pt.x - est < 0) side = 1
+            }
+        }
         val key = if (!active) "-" else
-            "${thenInstr?.sign}|${rampKind(thenInstr?.text)}|$dist|$street|${nextPoint!!.lat},${nextPoint.lon}|$dark|$showBeacon"
+            "${thenInstr?.sign}|${rampKind(thenInstr?.text)}|$dist|$street|${nextPoint?.lat},${nextPoint?.lon}|$dark|$showBeacon|$side"
         if (key == beaconKey) return
         beaconKey = key
-        if (!active) {
+        if (!active || nextPoint == null) {
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
             return
         }
-        val img = if (showBeacon) {
-            ManeuverIcons.beacon(thenInstr!!.sign, rampKind(thenInstr.text), beaconDistanceText(dist!!), street, dark, CAR_BEACON_DENSITY)
+        val img = if (showBeacon && thenInstr != null && dist != null) {
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text), beaconDistanceText(dist), street, dark, CAR_BEACON_DENSITY * carScale, side)
+        } else if (street != null) {
+            ManeuverIcons.streetLabel(street, dark, CAR_BEACON_DENSITY * carScale, classic)
         } else {
-            ManeuverIcons.streetLabel(street!!, dark, CAR_BEACON_DENSITY, classic)
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return
         }
         st.addImage("next-street-img", img)
         st.getLayer("next-street")?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
-        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint!!.lon, nextPoint.lat)).also {
-            it.addStringProperty("anchor", if (showBeacon) "bottom" else "bottom-left")
+        src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)).also {
+            it.addStringProperty("anchor", if (!showBeacon) "bottom-left" else if (side == 1) "bottom-left" else "bottom-right")
         })
     }
 
@@ -727,6 +781,57 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 )
             )
         }
+        updateCameraTiles(m)
+    }
+
+    /**
+     * Rozmieszcza fotoradary na mapie tak, żeby żaden nie był ucięty ani zasłonięty przez kartę:
+     *  - pełna plakietka („Fotoradar 70”), gdy mieści się w widoku obok kart;
+     *  - w przeciwnym razie wąska odznaka (aparat + limit), która mieści się wyżej na ekranie niż plakietka;
+     *  - ani jedno, ani drugie: ukryty. Znaczniki zawsze stoją dokładnie na radarze (nigdy nie „pływają” po ekranie),
+     *    a zmiana trybu ma histerezę, więc nie migają.
+     */
+    private fun updateCameraTiles(m: MapLibreMap) {
+        val st = style ?: return
+        val mv = mapView ?: return
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.CAMERA_SOURCE) ?: return
+        if (camPts.isEmpty()) {
+            if (camPlacedKey.isNotEmpty()) { camPlacedKey = ""; src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>())) }
+            return
+        }
+        val origin = IntArray(2).also { mv.getLocationInWindow(it) }
+        val cards = listOfNotNull(topCard?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
+            .filter { it.visibility == View.VISIBLE && it.width > 0 }
+            .map { v ->
+                val l = IntArray(2).also { v.getLocationInWindow(it) }
+                CameraPlacement.Box(l[0] - origin[0], l[1] - origin[1], l[0] - origin[0] + v.width, l[1] - origin[1] + v.height)
+            }
+        val margin = (8 * carScale * 2).toInt()
+        val keyParts = ArrayList<String>()
+        val feats = ArrayList<Feature>()
+        camPts.indices.forEach { i ->
+            val (w, h) = camSizes.getOrNull(i) ?: return@forEach
+            val (bw, bh) = camBadgeSizes.getOrNull(i) ?: return@forEach
+            if (w == 0 || bw == 0) return@forEach
+            // Okno wokół pojazdu: dalekich i dawno minionych radarów nie rzutujemy w każdej klatce
+            if (!CameraPlacement.inWindow(camAlong.getOrElse(i) { 0.0 }, vehicleAlongM)) { camMode[i] = 0; return@forEach }
+            val p = m.projection.toScreenLocation(camPts[i])
+            if (p.y > mv.height) return@forEach        // już za nami
+            val mode = CameraPlacement.chooseMode(
+                p.x, p.y, w, h, bw, bh, camMode.getOrNull(i) ?: 0, mv.width, mv.height, cards, margin
+            )
+            camMode[i] = mode
+            if (mode == CameraPlacement.MODE_HIDDEN) return@forEach
+            keyParts.add("$i:$mode")
+            // Zawsze dokładnie na miejscu radaru (zakotwiczone w świecie, bez przesuwania po ekranie)
+            feats.add(Feature.fromGeometry(Point.fromLngLat(camPts[i].longitude, camPts[i].latitude)).also {
+                it.addStringProperty("img", if (mode == 1) camFull[i] else camBadge[i])
+            })
+        }
+        val key = keyParts.joinToString("|")
+        if (key == camPlacedKey) return
+        camPlacedKey = key
+        src.setGeoJson(FeatureCollection.fromFeatures(feats))
     }
 
     private fun updateOverlay(state: NavSession.State) {
@@ -735,6 +840,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Jasny panel albo ciemny: to samo ustawienie co na telefonie
         val light = settings(force = false).panelTheme == "light"
         topCard?.update(state, light)
+        // W podglądzie tras panel z wariantami zajmuje lewą stronę, więc karta „Dokąd jedziemy?” wystawałaby zza niego
+        topCard?.view?.visibility = if (previewRoutes.isEmpty()) View.VISIBLE else View.GONE
         tripPanel?.update(state, light)
         curveCard?.update(state, light)
         // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
@@ -746,35 +853,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             // Karta manewru zmienia wysokość (dłuższe nazwy ulic), więc baner ustawiamy pod nią po jej pomiarze
             if (show) it.post { placeOverlay() }
         }
-        hazardView?.let {
-            val text = state.hazardText
-            // Zakręty pokazuje karta serii zakrętów (jak na telefonie), tu zostają fotoradary, odcinki i korki
-            if (state.navigating && text != null && state.hazardKind != "curve") {
-                it.visibility = View.VISIBLE
-                val dist = if (state.hazardDistanceM > 5) " · ${formatDistanceShort(state.hazardDistanceM)}" else ""
-                // Jak na telefonie: karta panelu z kolorową kropką (fotoradar czerwona, odcinek fioletowa, korek pomarańczowa)
-                val pal = CarPalette(light)
-                val accent = when (state.hazardKind) {
-                    "camera" -> pal.danger
-                    "section" -> Color.rgb(181, 123, 255)
-                    "traffic" -> Color.rgb(255, 138, 61)
-                    else -> pal.accent
-                }
-                it.text = android.text.SpannableString("● $text$dist").apply {
-                    setSpan(android.text.style.ForegroundColorSpan(accent), 0, 1, 0)
-                }
-                it.textSize = 20f
-                it.setTextColor(pal.text)
-                val d = it.resources.displayMetrics.density
-                it.background = GradientDrawable().apply {
-                    cornerRadius = 100f
-                    setColor(pal.card)
-                    setStroke((2 * d).toInt(), accent)
-                }
-            } else {
-                it.visibility = View.GONE
-            }
-        }
+        // Pasy ruchu przed manewrem i ostrzeżenie o zagrożeniu (fotoradar, odcinek, korek): jak na telefonie.
+        // Zakręty pokazuje karta serii zakrętów.
+        laneRow?.update(state, light)
+        hazardPill?.update(state, light)
     }
 
     private fun fitBounds(points: List<GeoPoint>) {
@@ -808,7 +890,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         topCard = null
         tripPanel = null
         curveCard = null
-        hazardView = null
+        hazardPill = null
+        laneRow = null
+        topStack = null
         overlayBox = null
         warnView = null
     }

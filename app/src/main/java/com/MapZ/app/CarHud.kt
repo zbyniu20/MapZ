@@ -70,6 +70,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val note = TextView(ctx).apply { includeFontPadding = false; setTypeface(typeface, Typeface.BOLD) }
+    private val limitSign = LimitSignView(ctx)
     val view = LinearLayout(ctx)
     private var iconKey = ""
 
@@ -89,6 +90,9 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         }
         view.addView(ringBox, LinearLayout.LayoutParams((100 * d).toInt(), (100 * d).toInt()))
         view.addView(texts, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (14 * d).toInt() })
+        // Duży znak ograniczenia prędkości po prawej (tylko w nawigacji, gdy limit jest znany)
+        limitSign.visibility = View.GONE
+        view.addView(limitSign, LinearLayout.LayoutParams((92 * d).toInt(), (92 * d).toInt()).apply { leftMargin = (18 * d).toInt() })
     }
 
     private fun setIcon(sign: Int, kind: Int, color: Int) {
@@ -108,6 +112,10 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         ring.pal = pal
         dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); note.setTextColor(pal.accent)
         val p = state.progress
+        val signLimit = if (state.navigating && !state.arrived) p?.speedLimitKmh else null
+        limitSign.limit = signLimit
+        limitSign.camera = signLimit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
+        limitSign.visibility = if (signLimit != null) View.VISIBLE else View.GONE
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
@@ -206,8 +214,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val speedText = text(ctx, 46f, true)
     private val limitText = text(ctx, 12f, true)
     private val etaLabel = text(ctx, 14f, true)
-    private val etaClock = text(ctx, 46f, true)
-    private val etaDur = text(ctx, 28f, true)
+    // Duża liczba minut do końca, pod nią godzina przyjazdu (wcześniej odwrotnie)
+    private val etaClock = text(ctx, 28f, true)
+    private val etaDur = text(ctx, 46f, true)
     private val distLabel = text(ctx, 14f, true)
     private val distValue = text(ctx, 46f, true)
     private val simLabel = text(ctx, 11f, true)
@@ -232,16 +241,22 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             v.forEach { addView(it) }
         }
         etaLabel.text = "PRZYJAZD"
-        val left = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
+        val left = col(etaLabel, etaDur, etaClock, simLabel, gravity = Gravity.START)
         val gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
             val mid = col(speedText, limitText, gravity = Gravity.CENTER_HORIZONTAL)
             addView(mid, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         val right = col(distLabel, distValue, gravity = Gravity.END)
+        // Pola na całą szerokość kolumny, tekst wyśrodkowany: dystans w prawo, ale nie przyklejony do krawędzi
+        listOf(distLabel, distValue).forEach {
+            it.gravity = Gravity.CENTER_HORIZONTAL
+            it.layoutParams = LinearLayout.LayoutParams(-1, -2)
+        }
         view.addView(left, LinearLayout.LayoutParams((190 * d).toInt(), -2))
         view.addView(gaugeBox, LinearLayout.LayoutParams((124 * d).toInt(), (124 * d).toInt()))
-        view.addView(right, LinearLayout.LayoutParams((190 * d).toInt(), -2))
+        // Dystans dalej w prawo: dodatkowy odstęp od prędkościomierza, wyrównany do prawej krawędzi panelu
+        view.addView(right, LinearLayout.LayoutParams((190 * d).toInt(), -2).apply { leftMargin = (44 * d).toInt() })
         applyPalette(pal0)
     }
 
@@ -258,6 +273,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         listOf(etaLabel, distLabel, limitText, simLabel).forEach { it.setTextColor(p.sub) }
         listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
         etaDur.setTextColor(p.accent)   // ciemniejsza zieleń w jasnym panelu: dobrze widoczna
+        etaClock.setTextColor(p.sub)    // godzina przyjazdu jest teraz drugorzędna: spokojniejszy kolor
     }
 
     fun update(state: NavSession.State, light: Boolean) {

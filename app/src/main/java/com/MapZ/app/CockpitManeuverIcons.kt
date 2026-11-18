@@ -104,7 +104,7 @@ object CockpitManeuverIcons {
             Sign.FINISH -> drawFinish(c, s, color, route)
             Sign.VIA_REACHED -> drawVia(c, s, color, route)
             else -> {
-                val shape = (if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE)!!
+                val shape = (if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
                 shape.ring?.let { r ->
                     val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f }
                     c.drawCircle(r[0] * s, r[1] * s, r[2] * s, ringPaint)

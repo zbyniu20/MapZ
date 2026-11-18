@@ -98,7 +98,23 @@ object CombinedSearch {
         val tomList = b.getOrNull().orEmpty()
         // Błąd pokazujemy tylko wtedy, gdy Photon zawiódł, a TomTom nie dał niczego w zastępstwie
         if (a.isFailure && tomList.isEmpty()) throw (a.exceptionOrNull() ?: IllegalStateException("Błąd wyszukiwania"))
-        merge(photonList, tomList).take(12)
+        tidy(merge(photonList, tomList), query).take(12)
+    }
+
+    /**
+     * Porządkuje listę: miejscowość o dokładnie wpisanej nazwie (opis bez numeru domu) ląduje na górze,
+     * a wiele obiektów o tej samej nazwie (np. kilka „Alkmaar" przy różnych ulicach) zostaje ograniczone do dwóch.
+     */
+    private fun tidy(list: List<Place>, query: String): List<Place> {
+        val q = norm(query)
+        val town = { p: Place -> q.isNotEmpty() && norm(p.name) == q && p.detail.none { it.isDigit() } }
+        val sorted = list.filter(town) + list.filterNot(town)
+        val perName = HashMap<String, Int>()
+        return sorted.filter { p ->
+            val n = (perName[norm(p.name)] ?: 0) + 1
+            perName[norm(p.name)] = n
+            n <= 2
+        }
     }
 
     private fun norm(s: String) = s.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }

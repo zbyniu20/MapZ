@@ -140,8 +140,7 @@ fun ClassicNavigationOverlay(
             if (hazardText != null && !arrived && hazardKind != "curve") {
                 Spacer(Modifier.height(8.dp))
                 val accent = when (hazardKind) {
-                    "camera" -> Cockpit.AlertRed
-                    "section" -> Color(0xFF8E24AA)
+                    "camera", "section" -> Cockpit.AlertRed
                     "traffic" -> Color(0xFFE8710A)
                     else -> Color(0xFFF9AB00)
                 }

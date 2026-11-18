@@ -124,6 +124,16 @@ internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double
 }
 
 /**
+ * Zbliżenie na skrzyżowanie z pasami ruchu: od ok. 300 m przed manewrem mapa płynnie przybliża się do ~18,9
+ * (od ok. 150 m jest już w pełni), żeby było widać układ pasów i to, w którym pasie się znaleźć.
+ */
+internal fun laneJunctionZoom(zoom: Double, lanes: List<Lane>?, toNextM: Double): Double {
+    if (lanes.isNullOrEmpty() || toNextM > NavTuning.LANE_ZOOM_START_M) return zoom
+    val k = ((NavTuning.LANE_ZOOM_START_M - toNextM) / (NavTuning.LANE_ZOOM_START_M - NavTuning.LANE_ZOOM_FULL_M)).coerceIn(0.0, 1.0)
+    return maxOf(zoom, zoom + (NavTuning.LANE_ZOOM_TARGET - zoom) * k)
+}
+
+/**
  * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
  * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
  */

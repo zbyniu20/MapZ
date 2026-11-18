@@ -180,11 +180,17 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
-                // Przycisk „X” w karcie czasu (lewy dolny róg) kończy nawigację także w aucie
-                NavSession.stop()
                 hostKnowsWeNavigate = false
                 try { navigationManager.navigationEnded() } catch (e: Exception) { }
-                invalidate()
+                // Przycisk „X” w karcie czasu (lewy dolny róg) kończy nawigację także w aucie. Ale host woła to samo
+                // przy rozłączeniu z samochodem, a wtedy jazda na telefonie (motocykl!) musi trwać dalej:
+                // zatrzymujemy ją tylko, gdy ekran auta po chwili nadal jest aktywny.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        NavSession.stop()
+                        invalidate()
+                    }
+                }, 800L)
             }
         })
 
@@ -201,10 +207,13 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 NavSession.state.collect { newState ->
+                    // Szablon zależy tylko od tych dwóch pól; odświeżanie go przy każdym odczycie GPS (kilka razy na sekundę)
+                    // przekraczało limit hosta Android Auto i gubiło stuknięcia. Mapę i karty rysuje renderer osobno.
+                    val templateChanged = newState.navigating != state.navigating || newState.voiceOn != state.voiceOn
                     state = newState
                     syncNavigationStatus(newState)
                     renderer.update(newState)
-                    invalidate()
+                    if (templateChanged) invalidate()
                 }
             }
         }
@@ -291,6 +300,16 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
 // Wybór celu
 // =====================================================================
 
+/** Polska odmiana liczebnika: 1 trasa, 2–4 trasy, 5+ tras (z wyjątkiem 12–14). */
+private fun plural(n: Int, one: String, few: String, many: String): String {
+    val form = when {
+        n == 1 -> one
+        n % 10 in 2..4 && n % 100 !in 12..14 -> few
+        else -> many
+    }
+    return "$n $form"
+}
+
 class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
     override fun build(): Template {
@@ -309,14 +328,14 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
         list.addItem(placeRow("Praca", work, "Ustaw pracę w telefonie"))
         list.addItem(
             Row.Builder().setTitle("Ulubione")
-                .addText("${storage.loadFavorites().size} miejsc")
+                .addText(plural(storage.loadFavorites().size, "miejsce", "miejsca", "miejsc"))
                 .setBrowsable(true)
                 .setOnClickListener { screenManager.push(CarFavoritesScreen(carContext, renderer)) }
                 .build()
         )
         list.addItem(
             Row.Builder().setTitle("Ostatnie trasy")
-                .addText("${storage.loadRecentRoutes().size} tras")
+                .addText(plural(storage.loadRecentRoutes().size, "trasa", "trasy", "tras"))
                 .setBrowsable(true)
                 .setOnClickListener { screenManager.push(CarRecentRoutesScreen(carContext)) }
                 .build()
