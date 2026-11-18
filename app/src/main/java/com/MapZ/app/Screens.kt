@@ -216,7 +216,7 @@ fun ProfilePill(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 fun RoundIcon(icon: ImageVector, highlighted: Boolean = false) {
     Surface(
-        shape = CircleShape,
+        shape = cockpitRoundShape(44f),
         color = if (highlighted) Cockpit.Accent.copy(alpha = 0.18f) else Cockpit.PanelHigh,
         modifier = Modifier.size(44.dp).drawBehind {
             if (highlighted) drawCircle(Cockpit.Accent.copy(alpha = 0.22f), size.minDimension / 2f + 4.dp.toPx())

@@ -71,6 +71,12 @@ fun Modifier.cockpitShadow(elevation: Dp, shape: androidx.compose.ui.graphics.Sh
  * cienka krawędź, jasna od góry i ciemna od dołu, jakby światło padało z góry.
  * Stosować na pierwszym elemencie wewnątrz Surface (przed padding), z tym samym promieniem rogów.
  */
+/** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem (jak [ChamferShape]) */
+private fun chamferPath(l: Float, t: Float, r: Float, b: Float, cut: Float): androidx.compose.ui.graphics.Path =
+    androidx.compose.ui.graphics.Path().apply {
+        moveTo(l, t); lineTo(r - cut, t); lineTo(r, t + cut); lineTo(r, b); lineTo(l + cut, b); lineTo(l, b - cut); close()
+    }
+
 fun Modifier.cockpitDepth(corner: Dp): Modifier = drawWithCache {
     val r = corner.toPx()
     val sw = 1.dp.toPx()
@@ -87,8 +93,21 @@ fun Modifier.cockpitDepth(corner: Dp): Modifier = drawWithCache {
     val edgeTopLeft = Offset(sw / 2f, sw / 2f)
     val edgeSize = Size(size.width - sw, size.height - sw)
     val edgeRadius = CornerRadius((r - sw / 2f).coerceAtLeast(0f))
+    // Styl Bursztyn: panele mają ścięte narożniki, więc krawędź i tło rysujemy po tym samym obrysie
+    val cut = (r * 0.6f).coerceAtMost(16.dp.toPx())
+    val chamferEdge = if (CockpitMode.amber) chamferPath(sw / 2f, sw / 2f, size.width - sw / 2f, size.height - sw / 2f, cut) else null
+    val chamferBody = if (CockpitMode.amber) chamferPath(0f, 0f, size.width, size.height, cut) else null
     onDrawWithContent {
-        if (CockpitMode.light) {
+        if (chamferEdge != null && chamferBody != null) {
+            if (CockpitMode.light) {
+                drawContent()
+                drawPath(chamferEdge, Cockpit.Line, style = Stroke(sw))
+            } else {
+                drawPath(chamferBody, body)
+                drawContent()
+                drawPath(chamferEdge, edge, style = Stroke(sw))
+            }
+        } else if (CockpitMode.light) {
             // Jasny wygląd: płaska karta z cienką obwódką (bez ciemnego gradientu, który „brudzi” biel)
             drawContent()
             drawRoundRect(Cockpit.Line, topLeft = edgeTopLeft, size = edgeSize, cornerRadius = edgeRadius, style = Stroke(sw))

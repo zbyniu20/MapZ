@@ -405,7 +405,7 @@ fun GmNavigationOverlay(
             }
             if (!following) {
                 val recenterSource = remember { MutableInteractionSource() }
-                Surface(onClick = onRecenter, shape = RoundedCornerShape(50), color = c.button,
+                Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button,
                     border = BorderStroke(1.dp, c.outline), shadowElevation = 6.dp,
                     interactionSource = recenterSource, modifier = Modifier.pressScale(recenterSource, 0.94f)) {
                     Row(
@@ -447,7 +447,7 @@ fun GmNavigationOverlay(
                     // Jeden niski rząd: Zakończ · przyjazd · prędkość · do celu
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val stopSource = remember { MutableInteractionSource() }
-                        Surface(onClick = onStop, shape = CircleShape, color = Color.Transparent,
+                        Surface(onClick = onStop, shape = cockpitRoundShape(52f), color = Color.Transparent,
                             border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
                             interactionSource = stopSource,
                             modifier = Modifier.size(52.dp).pressScale(stopSource)) {
@@ -580,7 +580,7 @@ private fun LandscapeCockpit(
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = onStop, shape = RoundedCornerShape(50), color = Color.Transparent,
+                Surface(onClick = onStop, shape = CockpitShape.Pill, color = Color.Transparent,
                     border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
                     modifier = Modifier.weight(1f).height(48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -590,7 +590,7 @@ private fun LandscapeCockpit(
                         Text("Zakończ", color = Color(0xFFFF8A7F), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
                     }
                 }
-                Surface(onClick = onOverview, shape = RoundedCornerShape(50), color = Color.Transparent,
+                Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
                     border = BorderStroke(1.5.dp, c.outline),
                     modifier = Modifier.weight(1f).height(48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -817,7 +817,7 @@ private fun CockpitTurnCard(
 @Composable
 internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, shape = CircleShape, color = c.button, shadowElevation = 6.dp,
+    Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = 6.dp,
         interactionSource = source,
         modifier = Modifier.size(size.dp).pressScale(source)) {
         // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
@@ -828,7 +828,7 @@ internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content
 
 @Composable
 internal fun GmOutlinedCircle(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Surface(onClick = onClick, shape = CircleShape, color = c.sheet, border = BorderStroke(1.5.dp, c.outline),
+    Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.sheet, border = BorderStroke(1.5.dp, c.outline),
         modifier = Modifier.size(size.dp)) {
         Box(contentAlignment = Alignment.Center) { content() }
     }
@@ -849,7 +849,7 @@ fun RecordButton(
     size: Int = 52
 ) {
     if (!recording) {
-        Surface(onClick = onClick, shape = CircleShape, color = buttonColor, shadowElevation = 6.dp,
+        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
             modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
             Box(contentAlignment = Alignment.Center) {
                 Box(Modifier.size((size * 0.38f).dp).clip(CircleShape).background(Color(0xFFD93025)))
@@ -861,7 +861,7 @@ fun RecordButton(
             initialValue = 1f, targetValue = 0.25f,
             animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "recAlpha"
         )
-        Surface(onClick = onClick, shape = RoundedCornerShape(50), color = Color(0xFFD93025), shadowElevation = 8.dp,
+        Surface(onClick = onClick, shape = CockpitShape.Pill, color = Color(0xFFD93025), shadowElevation = 8.dp,
             modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Zatrzymaj nagrywanie przejazdu" }) {
             Row(
                 modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
@@ -882,7 +882,7 @@ fun RecordButton(
 /** Wskaźnik wysokości nad poziomem morza (np. „▲ 12 m”). */
 @Composable
 fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color, fontSizeSp: Int = 14) {
-    Surface(shape = RoundedCornerShape(50), color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
+    Surface(shape = CockpitShape.Pill, color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
         Text(
             "▲ ${Math.round(altitudeM)} m",
             color = fg, fontSize = fontSizeSp.sp, fontWeight = FontWeight.Bold,

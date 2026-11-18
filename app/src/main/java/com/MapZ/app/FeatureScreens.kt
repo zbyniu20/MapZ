@@ -501,14 +501,14 @@ fun BackButton(onBack: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Surface(
         onClick = onBack,
-        shape = CircleShape,
+        shape = cockpitRoundShape(48f),
         color = Cockpit.Panel,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
         shadowElevation = 4.dp,
         interactionSource = source,
         modifier = Modifier.size(48.dp).pressScale(source)
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(24.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(if (CockpitMode.amber) 13.dp else 24.dp)) {
             Icon(AppIcon.Back, contentDescription = "Wstecz", tint = Cockpit.Text, modifier = Modifier.size(24.dp))
         }
     }

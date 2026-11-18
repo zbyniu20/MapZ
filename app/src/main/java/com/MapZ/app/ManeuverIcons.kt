@@ -274,6 +274,18 @@ object ManeuverIcons {
      * Latarnia przy skrzyżowaniu: szklana plakietka z ikoną skrętu (limonkowe koło), odległością i nazwą ulicy.
      * Ogonek na środku dołu wskazuje miejsce skrętu (kotwica "bottom").
      */
+    /** Korpus plakietki: pigułka (Klasyczny) albo ścięty prostokąt (Bursztyn) */
+    private fun drawBeaconBody(c: Canvas, rect: RectF, rad: Float, paint: Paint) {
+        if (CockpitMode.amber) {
+            val k = rad * 0.55f
+            val p = Path().apply {
+                moveTo(rect.left, rect.top); lineTo(rect.right - k, rect.top); lineTo(rect.right, rect.top + k)
+                lineTo(rect.right, rect.bottom); lineTo(rect.left + k, rect.bottom); lineTo(rect.left, rect.bottom - k); close()
+            }
+            c.drawPath(p, paint)
+        } else c.drawRoundRect(rect, rad, rad, paint)
+    }
+
     fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0): Bitmap {
         val d = density * 1.22f   // latarnia ma być wyraźnie większa od zwykłego dymka
         val lime = android.graphics.Color.rgb(150, 204, 30)
@@ -313,7 +325,7 @@ object ManeuverIcons {
         val rect = RectF(3f, 3f, w - 3f, 3f + bodyH)
         val rad = bodyH / 2f
         // Miękki cień pod plakietką
-        c.drawRoundRect(RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad, rad,
+        drawBeaconBody(c, RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(if (night) 110 else 45, 0, 0, 0); maskFilter = android.graphics.BlurMaskFilter(4f * d, android.graphics.BlurMaskFilter.Blur.NORMAL) })
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgCol }
         // side: 0 ogonek na środku, 1 przy lewym końcu (plakietka na prawo od punktu), -1 przy prawym (na lewo od punktu)
@@ -324,9 +336,9 @@ object ManeuverIcons {
             lineTo(tailX + 11f * d, rect.bottom - 2f)
             close()
         }
-        c.drawRoundRect(rect, rad, rad, bg)
+        drawBeaconBody(c, rect, rad, bg)
         c.drawPath(tailPath, bg)
-        c.drawRoundRect(rect, rad, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        drawBeaconBody(c, rect, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = lineCol; style = Paint.Style.STROKE; strokeWidth = 1.2f * d
         })
         // Pierścień z ikoną skrętu: wygląd jak na górnej karcie (tor + zielony pierścień, zielona strzałka).

@@ -113,10 +113,10 @@ fun MapRoundButton(
 ) {
     val source = remember { MutableInteractionSource() }
     // Styl Bursztyn: zaokrąglony kwadrat (jak przyciski na desce rozdzielczej) zamiast koła
-    val radius = if (CockpitMode.amber) size * 0.3f else size / 2f
+    val radius = if (CockpitMode.amber) size * 0.47f else size / 2f
     Surface(
         onClick = onClick,
-        shape = if (CockpitMode.amber) RoundedCornerShape(radius.dp) else CircleShape,
+        shape = cockpitRoundShape(size.toFloat()),
         color = color,
         shadowElevation = 8.dp,
         interactionSource = source,
@@ -580,7 +580,7 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
         if (state.canScrollForward) {
             Surface(
                 onClick = { scope.launch { state.animateScrollTo(state.value + 420) } },
-                shape = CircleShape,
+                shape = cockpitRoundShape(44f),
                 color = Cockpit.AccentFill,
                 shadowElevation = 6.dp,
                 modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
