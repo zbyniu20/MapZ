@@ -315,10 +315,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding((22 * density).toInt(), (10 * density).toInt(), (22 * density).toInt(), (10 * density).toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = 24 * density
-                setColor(Color.rgb(211, 47, 47))
-            }
+            background = carPanelBackground(density, 24f, Color.rgb(211, 47, 47), Color.rgb(211, 47, 47), 0)
             visibility = View.GONE
         }
         warnView = warn
@@ -839,6 +836,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val speed = state.speedKmh
         // Jasny panel albo ciemny: to samo ustawienie co na telefonie
         val light = settings(force = false).panelTheme == "light"
+        // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu)
+        CockpitMode.amber = settings(force = false).uiStyle == "amber"
+        CockpitMode.light = light
         topCard?.update(state, light)
         // W podglądzie tras panel z wariantami zajmuje lewą stronę, więc karta „Dokąd jedziemy?” wystawałaby zza niego
         topCard?.view?.visibility = if (previewRoutes.isEmpty()) View.VISIBLE else View.GONE

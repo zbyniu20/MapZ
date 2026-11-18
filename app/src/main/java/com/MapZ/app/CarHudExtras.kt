@@ -228,10 +228,12 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
         val dist = if (state.hazardDistanceM > 5) " · ${formatDistanceShort(state.hazardDistanceM)}" else ""
         label.text = "$text$dist"
         label.setTextColor(pal.text)
-        view.background = GradientDrawable().apply {
+        val hazardLine = Color.argb(184, Color.red(accent), Color.green(accent), Color.blue(accent))
+        view.background = if (CockpitMode.amber) carPanelBackground(density, 16f, pal.card, hazardLine, (2 * density).toInt())
+        else GradientDrawable().apply {
             cornerRadius = 200f
             setColor(pal.card)
-            setStroke((2 * density).toInt(), Color.argb(184, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            setStroke((2 * density).toInt(), hazardLine)
         }
         badge.set(accent, if (kind == "camera" || kind == "section") BadgeKind.CAMERA else if (kind == "traffic") BadgeKind.WARNING else BadgeKind.DOT)
         // Tuż przed zagrożeniem (do 300 m) kółko pulsuje

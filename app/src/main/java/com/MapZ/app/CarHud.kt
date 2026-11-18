@@ -20,14 +20,52 @@ import androidx.compose.ui.graphics.toArgb
  * ekranie co mapa, dlatego nie mają nic wspólnego z szablonem hosta.
  */
 internal class CarPalette(val light: Boolean) {
-    val card = if (light) Color.rgb(250, 250, 248) else Color.rgb(28, 29, 32)
-    val outline = if (light) Color.rgb(214, 214, 208) else Color.rgb(60, 62, 68)
-    val text = if (light) Color.rgb(24, 25, 28) else Color.WHITE
-    val sub = if (light) Color.rgb(110, 112, 118) else Color.rgb(160, 163, 170)
-    val track = if (light) Color.rgb(226, 226, 220) else Color.rgb(58, 60, 66)
+    // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
+    private val amber = CockpitMode.amber
+    val card = if (amber) (if (light) Color.rgb(255, 255, 255) else Color.rgb(18, 22, 29))
+        else if (light) Color.rgb(250, 250, 248) else Color.rgb(28, 29, 32)
+    val outline = if (amber) (if (light) Color.rgb(213, 218, 224) else Color.rgb(43, 49, 60))
+        else if (light) Color.rgb(214, 214, 208) else Color.rgb(60, 62, 68)
+    val text = if (amber) (if (light) Color.rgb(10, 15, 22) else Color.rgb(244, 239, 231))
+        else if (light) Color.rgb(24, 25, 28) else Color.WHITE
+    val sub = if (amber) (if (light) Color.rgb(90, 99, 112) else Color.rgb(142, 149, 162))
+        else if (light) Color.rgb(110, 112, 118) else Color.rgb(160, 163, 170)
+    val track = if (amber) (if (light) Color.rgb(213, 218, 224) else Color.rgb(35, 41, 51))
+        else if (light) Color.rgb(226, 226, 220) else Color.rgb(58, 60, 66)
     // Zieleń: w jasnym panelu ciemniejsza (limonka na bieli jest prawie niewidoczna), w ciemnym limonkowa jak na telefonie
-    val accent: Int = if (light) Color.rgb(46, 125, 0) else Color.rgb(184, 242, 58)
+    val accent: Int = if (amber) (if (light) Color.rgb(154, 91, 0) else Color.rgb(246, 181, 60))
+        else if (light) Color.rgb(46, 125, 0) else Color.rgb(184, 242, 58)
     val danger: Int get() = Cockpit.Danger.toArgb()
+}
+
+/**
+ * Tło panelu na ekranie samochodu: zaokrąglone (Klasyczny) albo ze ściętym prawym górnym i lewym dolnym
+ * narożnikiem (Bursztyn), jak [ChamferShape] na telefonie.
+ */
+internal fun carPanelBackground(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int): android.graphics.drawable.Drawable =
+    if (CockpitMode.amber) ChamferDrawable(fill, stroke, strokePx.toFloat(), radiusDp * 0.6f * density)
+    else GradientDrawable().apply {
+        cornerRadius = radiusDp * density
+        setColor(fill)
+        if (strokePx > 0) setStroke(strokePx, stroke)
+    }
+
+internal class ChamferDrawable(private val fill: Int, private val stroke: Int, private val strokeW: Float, private val cut: Float) :
+    android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    override fun draw(c: Canvas) {
+        val h = strokeW / 2f
+        val l = bounds.left + h; val t = bounds.top + h; val r = bounds.right - h; val b = bounds.bottom - h
+        val k = minOf(cut, (r - l) / 2f, (b - t) / 2f)
+        path.rewind()
+        path.moveTo(l, t); path.lineTo(r - k, t); path.lineTo(r, t + k); path.lineTo(r, b); path.lineTo(l + k, b); path.lineTo(l, b - k); path.close()
+        paint.style = Paint.Style.FILL; paint.color = fill; c.drawPath(path, paint)
+        if (strokeW > 0f) { paint.style = Paint.Style.STROKE; paint.strokeWidth = strokeW; paint.color = stroke; c.drawPath(path, paint) }
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
 }
 
 /** Pierścień postępu do skrętu: tło, łuk zbliżania się do manewru (czerwony tuż przed skrętem). */
@@ -104,11 +142,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
 
     fun update(state: NavSession.State, light: Boolean) {
         val pal = CarPalette(light)
-        view.background = GradientDrawable().apply {
-            cornerRadius = 24 * density
-            setColor(pal.card)
-            setStroke((1 * density).toInt().coerceAtLeast(1), pal.outline)
-        }
+        view.background = carPanelBackground(density, 24f, pal.card, pal.outline, (1 * density).toInt().coerceAtLeast(1))
         ring.pal = pal
         dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); note.setTextColor(pal.accent)
         val p = state.progress
@@ -189,10 +223,41 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
         p.strokeWidth = w
         val start = 135f
         val sweep = 270f
-        p.color = pal.track
-        c.drawArc(rect, start, sweep, false, p)
         val s = (speed ?: 0).coerceAtLeast(0)
         val lim = limit
+        if (CockpitMode.amber) {
+            // Bursztyn: łuk z ząbkami jak w obrotomierzu
+            val n = 36
+            for (i in 0..n) {
+                val f = i / n.toFloat()
+                val v = f * maxKmh
+                val major = i % 6 == 0
+                val a = Math.toRadians((start + sweep * f).toDouble())
+                val ro = r + w * 0.7f
+                val ri = r - w * (if (major) 1.2f else 0.7f)
+                p.color = when {
+                    v <= s && lim != null && v > lim -> pal.danger
+                    v <= s -> pal.accent
+                    else -> pal.track
+                }
+                p.strokeWidth = (if (major) 3.4f else 2.4f) * d
+                c.drawLine(
+                    width / 2f + (ri * Math.cos(a)).toFloat(), height / 2f + (ri * Math.sin(a)).toFloat(),
+                    width / 2f + (ro * Math.cos(a)).toFloat(), height / 2f + (ro * Math.sin(a)).toFloat(), p
+                )
+            }
+            if (lim != null) {
+                val a = Math.toRadians((start + sweep * (lim / maxKmh).coerceIn(0f, 1f)).toDouble())
+                p.color = Color.WHITE; p.strokeWidth = 3f * d
+                c.drawLine(
+                    width / 2f + ((r - w * 1.6f) * Math.cos(a)).toFloat(), height / 2f + ((r - w * 1.6f) * Math.sin(a)).toFloat(),
+                    width / 2f + ((r + w * 0.9f) * Math.cos(a)).toFloat(), height / 2f + ((r + w * 0.9f) * Math.sin(a)).toFloat(), p
+                )
+            }
+            return
+        }
+        p.color = pal.track
+        c.drawArc(rect, start, sweep, false, p)
         val over = lim != null && s > lim + 3
         if (s > 0) {
             p.color = if (over) pal.danger else pal.accent
@@ -264,11 +329,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 
     private fun applyPalette(p: CarPalette) {
         pal = p
-        view.background = GradientDrawable().apply {
-            cornerRadius = 28 * density
-            setColor(p.card)
-            setStroke((1 * density).toInt().coerceAtLeast(1), p.outline)
-        }
+        view.background = carPanelBackground(density, 28f, p.card, p.outline, (1 * density).toInt().coerceAtLeast(1))
         gauge.pal = p
         listOf(etaLabel, distLabel, limitText, simLabel).forEach { it.setTextColor(p.sub) }
         listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
@@ -360,11 +421,7 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
             setColor(if (over) pal.danger else Color.rgb(28, 29, 32))
             setStroke((3 * density).toInt(), tone)
         }
-        view.background = GradientDrawable().apply {
-            cornerRadius = 20 * density
-            setColor(pal.card)
-            setStroke((2 * density).toInt(), tone)
-        }
+        view.background = carPanelBackground(density, 20f, pal.card, tone, (2 * density).toInt())
         shapeView.set(s.shape, tone)
     }
 
