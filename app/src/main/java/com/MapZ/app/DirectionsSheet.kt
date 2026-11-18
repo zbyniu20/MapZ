@@ -119,7 +119,7 @@ fun DirectionsTop(
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = cockpitPanelShape(24.dp),
             color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
             shadowElevation = 6.dp,
@@ -274,7 +274,7 @@ fun DirectionsTop(
                     modifier = Modifier.weight(1f).pressScale(tileSource, 0.95f).drawBehind {
                         if (sel) {
                             // Wybrany wariant: płaskie wypełnienie akcentem
-                            drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(16.dp.toPx()))
+                            (CockpitShape.Card.createOutline(size, layoutDirection, this) as? androidx.compose.ui.graphics.Outline.Generic)?.let { drawPath(it.path, Cockpit.AccentFill) } ?: drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(16.dp.toPx()))
                         }
                     }
                 ) {

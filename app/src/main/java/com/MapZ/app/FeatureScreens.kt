@@ -367,7 +367,7 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     val off = on.copy(alpha = 0.26f)
     val marking = on.copy(alpha = 0.34f)
     val hint = laneHint(lanes)
-    Surface(shape = RoundedCornerShape(22.dp), color = background, shadowElevation = 8.dp) {
+    Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = 8.dp) {
       Column(
           modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),
           horizontalAlignment = Alignment.CenterHorizontally
@@ -463,7 +463,7 @@ fun AltRouteCard(savingMin: Int, background: Color, textColor: Color, onAccept: 
     val dark = background.luminance() < 0.5f
     val good = if (dark) Cockpit.Accent else Cockpit.GoodGreen
     Surface(
-        shape = RoundedCornerShape(24.dp), color = background, shadowElevation = 10.dp,
+        shape = cockpitPanelShape(24.dp), color = background, shadowElevation = 10.dp,
         border = BorderStroke(1.dp, good.copy(alpha = 0.45f)), modifier = Modifier.fillMaxWidth()
     ) {
         Row(

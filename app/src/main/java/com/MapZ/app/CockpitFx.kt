@@ -255,6 +255,39 @@ fun CockpitSpeedGauge(
             val a = Math.toRadians(angDeg.toDouble())
             return Offset(cx + radius * cos(a).toFloat(), cy + radius * sin(a).toFloat())
         }
+        // Styl Bursztyn: łuk z ząbkami jak w obrotomierzu (ta sama geometria 240°, ta sama skala i limit)
+        if (CockpitMode.amber) {
+            val v = anim.value
+            val lim = limit?.toFloat()
+            val n = 40
+            val lit = Cockpit.Accent
+            for (i in 0..n) {
+                val f = i / n.toFloat()
+                val value = f * scale
+                val major = i % 5 == 0
+                val a = 150f + 240f * f
+                val outer = polar(a, r + stroke * 0.75f)
+                val inner = polar(a, r - stroke * (if (major) 1.35f else 0.85f))
+                val beyond = lim != null && value > lim
+                val on = value <= v
+                val color = when {
+                    on && beyond -> Cockpit.Danger
+                    on -> lit
+                    beyond -> Cockpit.Danger.copy(alpha = 0.35f)
+                    else -> Cockpit.Inset
+                }
+                if (on) {
+                    drawLine(color.copy(alpha = 0.22f), inner, outer, strokeWidth = (if (major) 7f else 5.5f).dp.toPx(), cap = StrokeCap.Round)
+                }
+                drawLine(color, inner, outer, strokeWidth = (if (major) 3.6f else 2.6f).dp.toPx(), cap = StrokeCap.Round)
+            }
+            if (lim != null) {
+                val a = 150f + sweepFor(lim)
+                drawLine(Color.White, polar(a, r - stroke * 1.7f), polar(a, r + stroke * 1.0f),
+                    strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+            }
+            return@Canvas
+        }
         // Tor z rowkiem pośrodku
         drawArc(Cockpit.Inset, 150f, 240f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
         drawArc(Color.Black.copy(alpha = 0.30f), 150f, 240f, false, topLeft, arcSize,

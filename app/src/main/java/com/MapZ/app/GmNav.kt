@@ -161,7 +161,7 @@ private fun WarningBanners(
             animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "overspeedGlow"
         )
         Surface(
-            shape = RoundedCornerShape(50), color = Cockpit.Danger, shadowElevation = 6.dp,
+            shape = CockpitShape.Pill, color = Cockpit.Danger, shadowElevation = 6.dp,
             // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu)
             modifier = Modifier.drawBehind {
                 val g = 9.dp.toPx()
@@ -194,7 +194,7 @@ private fun WarningBanners(
                 animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "hazardPulse"
             )
         } else null
-        Surface(shape = RoundedCornerShape(50), color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
+        Surface(shape = CockpitShape.Pill, color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
             shadowElevation = 6.dp) {
             Row(
                 modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
@@ -420,7 +420,7 @@ fun GmNavigationOverlay(
             }
 
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = cockpitPanelShape(28.dp),
                 color = c.sheet,
                 border = BorderStroke(1.dp, c.outline),
                 shadowElevation = 16.dp,
@@ -691,7 +691,7 @@ private fun CockpitTurnCard(
     signCamera: Boolean = false  // fotoradar / odcinkowy pomiar przed nami
 ) {
     Surface(
-        shape = RoundedCornerShape(24.dp),
+        shape = cockpitPanelShape(24.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.outline),
         shadowElevation = 8.dp,
@@ -895,7 +895,7 @@ fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color, fontSi
 @Composable
 private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land: Boolean) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = cockpitPanelShape(22.dp),
         color = c.sheet,
         border = BorderStroke(1.dp, c.outline),
         shadowElevation = 8.dp,

@@ -129,12 +129,19 @@ object Cockpit {
 /** Najczęstsze kształty w aplikacji w jednym miejscu (zmiana tu zmienia wygląd wszędzie). */
 object CockpitShape {
     /** Pigułka: przyciski, chipy, paski. W stylu Bursztyn ostrzejsza (squircle), jak przyciski na desce rozdzielczej. */
-    val Pill: Shape get() = if (CockpitMode.amber) RoundedCornerShape(16.dp) else RoundedCornerShape(50)
+    val Pill: Shape get() = if (CockpitMode.amber) ChamferShape(10.dp) else RoundedCornerShape(50)
     /** Duże zaokrąglenie: okna, arkusze, główne panele. */
-    val Sheet: Shape get() = if (CockpitMode.amber) RoundedCornerShape(26.dp) else RoundedCornerShape(28.dp)
+    val Sheet: Shape get() = if (CockpitMode.amber) ChamferShape(16.dp) else RoundedCornerShape(28.dp)
     /** Karty, kafelki, pola. W stylu Bursztyn z fazowanymi narożnikami (ścięte dwa przeciwległe rogi). */
     val Card: Shape get() = if (CockpitMode.amber) ChamferShape(13.dp) else RoundedCornerShape(16.dp)
 }
+
+/**
+ * Kształt głównych paneli nawigacji: zaokrąglony o promieniu [radius] (Klasyczny) albo z fazowanymi narożnikami
+ * o ok. 60% tej długości (Bursztyn), żeby panel o tym samym rozmiarze wyglądał na tej samej wielkości.
+ */
+fun cockpitPanelShape(radius: Dp): Shape =
+    if (CockpitMode.amber) ChamferShape(radius * 0.6f) else RoundedCornerShape(radius)
 
 /** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem (fazowanie o długości [cut]). */
 class ChamferShape(private val cut: Dp) : Shape {

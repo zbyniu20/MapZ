@@ -149,7 +149,7 @@ fun ChipButton(
             .pressScale(source, 0.95f).drawBehind {
             if (selected) {
                 // Płaskie wypełnienie akcentem (bez halo i połysku)
-                drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(size.height / 2f))
+                (CockpitShape.Pill.createOutline(size, layoutDirection, this) as? androidx.compose.ui.graphics.Outline.Generic)?.let { drawPath(it.path, Cockpit.AccentFill) } ?: drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(size.height / 2f))
             }
         }
     ) {
@@ -276,11 +276,11 @@ fun BrowseTop(
         val searchSource = remember { MutableInteractionSource() }
         Surface(
             onClick = onSearch,
-            shape = RoundedCornerShape(30.dp),
+            shape = cockpitPanelShape(30.dp),
             color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
             border = BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.10f)),
             interactionSource = searchSource,
-            modifier = Modifier.cockpitShadow(10.dp, RoundedCornerShape(30.dp)).fillMaxWidth().height(60.dp)
+            modifier = Modifier.cockpitShadow(10.dp, cockpitPanelShape(30.dp)).fillMaxWidth().height(60.dp)
                 .pressScale(searchSource, 0.98f)
         ) {
             Row(modifier = Modifier.cockpitDepth(30.dp), verticalAlignment = Alignment.CenterVertically) {

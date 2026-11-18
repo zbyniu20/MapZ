@@ -129,9 +129,9 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
     Row(
         modifier = modifier
             .onGloballyPositioned { CurveLayout.bottomPx = it.boundsInWindow().bottom.toInt() }
-            .clip(RoundedCornerShape(20.dp))
+            .clip(cockpitPanelShape(20.dp))
             .background(Cockpit.Panel.copy(alpha = 0.94f))
-            .border(1.dp, tone.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .border(1.dp, tone.copy(alpha = 0.55f), cockpitPanelShape(20.dp))
             .cockpitDepth(20.dp)
             .drawBehind {
                 // Pasek zbliżania na dolnej krawędzi
