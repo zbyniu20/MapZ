@@ -355,8 +355,15 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
      * Styl mapy zgodny z trybem dzień/noc samego Android Auto (samochód sygnalizuje go sam: np. po włączeniu świateł),
      * a nie z zegarem telefonu. Noc to ten sam pełny styl co dzień, tylko w ciemnej palecie (jak na telefonie).
      */
+    /** Noc na ekranie samochodu: z Ustawień (Android Auto: Ciemny / Jasny) albo, w trybie Auto, z samochodu. */
+    private fun carNight(): Boolean = when (settings(force = false).carTheme) {
+        "dark" -> true
+        "light" -> false
+        else -> carContext.isDarkMode
+    }
+
     private fun loadStyle(m: MapLibreMap) {
-        val night = carContext.isDarkMode
+        val night = carNight()
         val styleName = if (night) "dark" else "liberty"
         styleDark = night
         m.setStyle(Style.Builder().fromUri(MapLayers.styleUrl(styleName))) { st ->
@@ -527,7 +534,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val st = style ?: return
         val m = map ?: return
         // Samochód przełączył dzień/noc: ładujemy styl od nowa w nowej palecie
-        if (carContext.isDarkMode != styleDark) {
+        if (carNight() != styleDark) {
             style = null
             loadStyle(m)
             return
@@ -835,7 +842,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val limit = state.progress?.speedLimitKmh
         val speed = state.speedKmh
         // Jasny panel albo ciemny: to samo ustawienie co na telefonie
-        val light = settings(force = false).panelTheme == "light"
+        // Panele: ciemne w nocy, jasne w dzień (zgodnie z mapą), niezależnie od wyglądu paneli na telefonie
+        val light = !carNight()
         // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu)
         CockpitMode.amber = settings(force = false).uiStyle == "amber"
         CockpitMode.light = light

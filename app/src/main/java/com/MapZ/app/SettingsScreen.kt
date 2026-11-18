@@ -200,6 +200,28 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
+            SectionTitle("Android Auto")
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ProfilePill("Auto", settings.carTheme != "dark" && settings.carTheme != "light") {
+                    onSettingsChange(settings.copy(carTheme = "auto"))
+                }
+                ProfilePill("Ciemny", settings.carTheme == "dark") {
+                    onSettingsChange(settings.copy(carTheme = "dark"))
+                }
+                ProfilePill("Jasny", settings.carTheme == "light") {
+                    onSettingsChange(settings.copy(carTheme = "light"))
+                }
+            }
+            Text(
+                "Mapa i panele na ekranie samochodu. Auto: ciemne w nocy i jasne w dzień, zgodnie z samochodem. Ciemny: zawsze ciemne, także w dzień.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+            )
+
             SectionTitle("Nawigacja")
             Text(
                 "Dźwięk nawigacji",
