@@ -62,7 +62,7 @@ object FuelSearch {
      * od [fromM] przez [aheadM] metrów (w nawigacji: tylko droga przed Tobą, więc zapytanie jest lżejsze).
      * Wszystkie serwery są pytane naraz, liczy się pierwsza odpowiedź.
      */
-    fun alongRoute(route: RouteResult, fromM: Double = 0.0, aheadM: Double = 120_000.0): List<FuelStation> {
+    suspend fun alongRoute(route: RouteResult, fromM: Double = 0.0, aheadM: Double = 120_000.0): List<FuelStation> {
         if (route.points.size < 2) return emptyList()
         // Silnik bez wykrywania zakrętów: potrzebujemy tylko punktów i odległości (wcześniej liczył zakręty po całej trasie)
         val engine = NavigationEngine(route, computeCurves = false)
@@ -78,7 +78,7 @@ object FuelSearch {
      * kończymy z tym, co mamy. Wyjątek dopiero wtedy, gdy nie udał się pierwszy odcinek.
      * [shouldStop] pozwala przerwać między odcinkami. Funkcja blokująca: tylko w tle.
      */
-    fun alongRouteProgressive(
+    suspend fun alongRouteProgressive(
         route: RouteResult,
         fromM: Double = 0.0,
         aheadM: Double = 80_000.0,
@@ -103,9 +103,11 @@ object FuelSearch {
                 try {
                     part = queryChunk(route, engine, s, e, timeoutS = 12)
                     break
+                } catch (ex: kotlinx.coroutines.CancellationException) {
+                    throw ex
                 } catch (ex: Exception) {
                     lastError = ex
-                    if (attempt < 2) Thread.sleep(900L * (attempt + 1))   // krótka przerwa, bo serwer bywa chwilowo przeciążony
+                    if (attempt < 2) kotlinx.coroutines.delay(900L * (attempt + 1))   // krótka przerwa, bo serwer bywa chwilowo przeciążony
                 }
             }
             if (part != null) {
@@ -173,16 +175,19 @@ object FuelSearch {
     private var lastPhotonMs = 0L
 
     /** Odstęp między zapytaniami do publicznego Photona (jego właściciel prosi o ok. 1 zapytanie na sekundę). */
-    internal fun photonThrottle() {
-        synchronized(this) {
-            val wait = lastPhotonMs + 1100L - System.currentTimeMillis()
-            if (wait > 0) Thread.sleep(wait)
-            lastPhotonMs = System.currentTimeMillis()
+    internal suspend fun photonThrottle() {
+        // Rezerwujemy najbliższy wolny termin pod blokadą, a czekamy już poza nią (bez blokowania wątku i innych zapytań)
+        val wait = synchronized(this) {
+            val now = System.currentTimeMillis()
+            val slot = maxOf(now, lastPhotonMs + 1100L)
+            lastPhotonMs = slot
+            slot - now
         }
+        if (wait > 0) kotlinx.coroutines.delay(wait)
     }
 
     /** Najbliższe stacje (amenity=fuel) wokół jednego punktu w promieniu [radiusKm]: nazwa i położenie. */
-    private fun photonFuelNear(p: GeoPoint, radiusKm: Int): List<Pair<String, GeoPoint>> {
+    private suspend fun photonFuelNear(p: GeoPoint, radiusKm: Int): List<Pair<String, GeoPoint>> {
         photonThrottle()
         val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
             .addQueryParameter("lon", String.format(Locale.US, "%.5f", p.lon))
@@ -211,7 +216,7 @@ object FuelSearch {
      * Stacje na odcinku trasy z Photona: zapytania co ok. 5 km (promień 4 km), potem aplikacja zostawia tylko
      * stacje do 700 m od trasy. Błąd dopiero wtedy, gdy nie udało się żadne zapytanie.
      */
-    private fun queryChunkPhoton(route: RouteResult, engine: NavigationEngine, start: Double, end: Double): List<FuelStation> {
+    private suspend fun queryChunkPhoton(route: RouteResult, engine: NavigationEngine, start: Double, end: Double): List<FuelStation> {
         val poly = engine.segment(start, end)
         if (poly.size < 2) return emptyList()
         val length = (end - start).coerceAtLeast(1.0)
@@ -226,6 +231,8 @@ object FuelSearch {
                     if (distToPolylineM(p, poly) > 700.0) continue
                     list.add(FuelStation(name, p, alongOf(route, engine, p)))
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 fails++
                 lastError = e
@@ -240,15 +247,19 @@ object FuelSearch {
     }
 
     /** Jedno zapytanie o stacje na odcinku: najpierw Photon, a gdy zawiedzie, Overpass (krótki limit czasu). */
-    private fun queryChunk(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
+    private suspend fun queryChunk(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
         var photonError: Exception? = null
         try {
             return queryChunkPhoton(route, engine, start, end)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             photonError = e
         }
         try {
             return queryChunkOverpass(route, engine, start, end, minOf(timeoutS, 6))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw IllegalStateException("${photonError?.message}; ${e.message}")
         }
@@ -406,6 +417,92 @@ object CameraSearch {
 
     /** To samo co [alongRoute], ale z informacją, czy wynik jest kompletny (do ponawiania w tle). */
     fun search(route: RouteResult, cacheFile: File? = null): Result {
+        // 1. Własny serwer: jeden plik z całym obszarem, bez zależności od publicznych serwerów Overpass
+        serverDump(cacheFile?.parentFile, allowStale = false)?.let { return Result(parse(forRoute(it, route), route), true) }
+        // 2. Publiczny Overpass; gdy zawiedzie, ostatnia pobrana kopia z własnego serwera (nawet starsza)
+        return try {
+            searchOverpass(route, cacheFile)
+        } catch (e: Exception) {
+            val old = serverDump(cacheFile?.parentFile, allowStale = true) ?: throw e
+            Result(parse(forRoute(old, route), route), false)
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Plik z własnego serwera (CAMERAS_URL): pobierany raz na 12 h, zapisany w pamięci aplikacji
+    // ------------------------------------------------------------------
+
+    private const val DUMP_FRESH_MS = 12L * 3600 * 1000
+    private var dumpMem: Pair<Long, JSONArray>? = null   // czas pobrania + elementy
+
+    /** Elementy z pliku serwera. allowStale = true: także zapis starszy niż 12 h (gdy serwer nie odpowiada). */
+    private fun serverDump(dir: File?, allowStale: Boolean): JSONArray? {
+        val file = dir?.let { File(it, "cameras_server.json") }
+        val now = System.currentTimeMillis()
+        synchronized(lock) {
+            val m = dumpMem
+            if (m != null && (allowStale || now - m.first < DUMP_FRESH_MS)) return m.second
+        }
+        if (!allowStale) {
+            try {
+                val request = Request.Builder().url(CAMERAS_URL).header("User-Agent", "MapZ/1.0").build()
+                val client = Net.base.newBuilder().callTimeout(40, java.util.concurrent.TimeUnit.SECONDS).build()
+                client.newCall(request).execute().use { r ->
+                    if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+                    val text = r.body?.string() ?: throw java.io.IOException("pusta odpowiedź")
+                    val els = JSONObject(text).getJSONArray("elements")
+                    if (els.length() >= 50) {
+                        try { file?.writeText(text) } catch (_: Exception) { }
+                        synchronized(lock) { dumpMem = now to els }
+                        return els
+                    }
+                }
+            } catch (_: Exception) {
+                // serwer niedostępny: spróbujemy zapisu z telefonu
+            }
+        }
+        val saved = try {
+            if (file != null && file.exists() && (allowStale || now - file.lastModified() < DUMP_FRESH_MS))
+                JSONObject(file.readText()).getJSONArray("elements").takeIf { it.length() >= 50 }
+            else null
+        } catch (_: Exception) { null }
+        if (saved != null && file != null) synchronized(lock) { dumpMem = file.lastModified() to saved }
+        return saved
+    }
+
+    /** Z całego pliku tylko to, co leży przy trasie: punkty w jej prostokącie i punkty odcinkowych pomiarów z tego obszaru. */
+    private fun forRoute(all: JSONArray, route: RouteResult): JSONObject {
+        val pts = route.points
+        val s = pts.minOf { it.lat } - 0.003; val n = pts.maxOf { it.lat } + 0.003
+        val w = pts.minOf { it.lon } - 0.005; val e = pts.maxOf { it.lon } + 0.005
+        fun inBox(o: JSONObject) = o.has("lat") && o.getDouble("lat") in s..n && o.getDouble("lon") in w..e
+        val byId = HashMap<Long, JSONObject>()
+        for (i in 0 until all.length()) {
+            val o = all.getJSONObject(i)
+            if (o.optString("type") == "node") byId[o.getLong("id")] = o
+        }
+        val out = JSONArray()
+        val keep = HashSet<Long>()
+        for (i in 0 until all.length()) {
+            val o = all.getJSONObject(i)
+            when (o.optString("type")) {
+                "node" -> if (inBox(o)) keep.add(o.getLong("id"))
+                "relation" -> {
+                    val members = o.optJSONArray("members") ?: continue
+                    val refs = (0 until members.length()).map { members.getJSONObject(it) }
+                        .filter { it.optString("type") == "node" }.map { it.getLong("ref") }
+                    if (refs.any { id -> byId[id]?.let(::inBox) == true }) {
+                        keep.addAll(refs)
+                        out.put(o)
+                    }
+                }
+            }
+        }
+        for (id in keep) byId[id]?.let { out.put(it) }
+        return JSONObject().put("elements", out)
+    }
+
+    private fun searchOverpass(route: RouteResult, cacheFile: File?): Result {
         val engine = NavigationEngine(route, computeCurves = false)
         val total = engine.totalM
         val count = Math.ceil(total / CHUNK_M).toInt().coerceIn(1, MAX_CHUNKS)
@@ -559,6 +656,8 @@ object CameraSearch {
                 e.optString("type") == "node" && tags?.optString("highway") == "speed_camera" -> {
                     val p = GeoPoint(e.getDouble("lat"), e.getDouble("lon"))
                     val a = along(p) ?: continue
+                    val dirTag = tags?.optString("direction")?.ifBlank { null } ?: tags?.optString("camera:direction")
+                    if (!CameraGeometry.onMyCarriageway(route.points, p, CameraGeometry.compassToDegrees(dirTag))) continue
                     result.add(SpeedCamera(p, CameraKind.FIXED, tags?.optString("maxspeed")?.toIntOrNull(), a))
                 }
                 e.optString("type") == "relation" -> {
@@ -570,6 +669,7 @@ object CameraSearch {
                         if (mem.optString("type") != "node" || (role != "from" && role != "to")) continue
                         val p = nodes[mem.getLong("ref")] ?: continue
                         val a = along(p) ?: continue
+                        if (!CameraGeometry.onMyCarriageway(route.points, p, null)) continue
                         result.add(
                             SpeedCamera(p, if (role == "from") CameraKind.SECTION_START else CameraKind.SECTION_END, speed, a)
                         )
@@ -579,6 +679,7 @@ object CameraSearch {
         }
         return result.sortedBy { it.alongM }
     }
+
 }
 
 
@@ -611,6 +712,7 @@ data class TrafficIncident(
             10 -> "Silny wiatr"
             11 -> "Zalanie drogi"
             14 -> "Zepsuty pojazd"
+            20 -> "Przeszkoda na drodze"
             else -> "Utrudnienie"
         }
 
