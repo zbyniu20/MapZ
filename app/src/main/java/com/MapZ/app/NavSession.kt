@@ -163,7 +163,7 @@ object NavSession {
      * w innym razie z przesunięcia o co najmniej 8 m. Na postoju kierunek się nie zmienia.
      */
     private fun movementBearing(location: Location, here: GeoPoint): Double? {
-        val reliable = location.hasBearing() && location.speed > 3f &&
+        val reliable = location.hasBearing() && location.speed > 2f &&
                 (android.os.Build.VERSION.SDK_INT < 26 || !location.hasBearingAccuracy() ||
                         location.bearingAccuracyDegrees < 25f)
         val prev = lastFixForBearing
