@@ -534,7 +534,7 @@ fun MapScreen(mapView: MapView) {
             errorText = "Brak sygnału GPS"
             return
         }
-        moveCameraTo(loc, 15.0)
+        moveCameraTo(loc, 13.5)   // szerszy widok niż dawne 15: w trybie swobodnym widać więcej mapy
     }
 
     /** Przytrzymanie palca na mapie: pinezka i karta miejsca z adresem. */
@@ -1304,9 +1304,9 @@ fun MapScreen(mapView: MapView) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!centeredOnStart && waypoints.isEmpty() && !nav.navigating) {
             centeredOnStart = true
-            // Start: widok obejmuje promień 500 m wokół Twojej lokalizacji
-            val dLat = 500.0 / 111_320.0
-            val dLon = 500.0 / (111_320.0 * Math.cos(Math.toRadians(loc.lat)))
+            // Start: widok obejmuje promień 1,5 km wokół Twojej lokalizacji (więcej mapy w trybie swobodnym)
+            val dLat = 1500.0 / 111_320.0
+            val dLon = 1500.0 / (111_320.0 * Math.cos(Math.toRadians(loc.lat)))
             val bounds = LatLngBounds.Builder()
                 .include(LatLng(loc.lat + dLat, loc.lon + dLon))
                 .include(LatLng(loc.lat - dLat, loc.lon - dLon))
@@ -1746,8 +1746,10 @@ fun MapScreen(mapView: MapView) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating) {
             follower.setTarget(
+                // Bez dopowiadania ruchu według prędkości i kierunku: nieaktualny kierunek spychał znacznik w bok od drogi.
+                // Znacznik stoi dokładnie na odczycie GPS, a czubek strzałki pokazuje kierunek jazdy.
                 FollowFrame(loc.lat, loc.lon, nav.bearing, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, moveCamera = false,
-                    speedMps = (nav.speedKmh ?: 0) / 3.6)
+                    speedMps = 0.0)
             )
             return@LaunchedEffect
         }
