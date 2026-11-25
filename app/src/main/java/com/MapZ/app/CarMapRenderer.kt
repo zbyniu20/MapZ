@@ -130,7 +130,29 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var previewRoutes: List<RouteResult> = emptyList()
     private var previewSelected = 0
 
+    /** Stuknięcie w kafelek stacji na mapie auta: ekran decyduje, czy zapytać o dodanie jej do trasy. */
+    var onFuelTap: ((FuelStation) -> Unit)? = null
+
     private val surfaceCallback = object : SurfaceCallback {
+        override fun onClick(x: Float, y: Float) {
+            try {
+                val m = map ?: return
+                val stations = lastFuel ?: return
+                val d = carContext.resources.displayMetrics.density
+                // Kafelek stoi nad punktem stacji: trafienie liczymy od środka kafelka (ok. 33 dp nad kotwicą)
+                var best: FuelStation? = null
+                var bestD = Float.MAX_VALUE
+                for (s in stations) {
+                    val p = m.projection.toScreenLocation(LatLng(s.point.lat, s.point.lon))
+                    val dx = x - p.x
+                    val dy = y - (p.y - 33f * d)
+                    val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (dist < bestD) { bestD = dist; best = s }
+                }
+                if (best != null && bestD <= 56f * d) onFuelTap?.invoke(best)
+            } catch (e: Exception) { }
+        }
+
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
             // Błąd przy rysowaniu mapy nie może rozłączyć Android Auto
             try {
@@ -410,10 +432,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         lp.bottomMargin = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin
         box.layoutParams = lp
 
+        // Pasek przycisków samochodu (oko, głośnik, X) pływa nad mapą po lewej: nie wchodzimy pod niego
+        val leftBase = maxOf(area?.left ?: 0, (80 * density).toInt())
         // Dolny panel: lewy dolny róg widocznego obszaru
         tripPanel?.view?.let { tv ->
             val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            tl.leftMargin = margin
+            tl.leftMargin = leftBase
             tl.bottomMargin = lp.bottomMargin
             tl.rightMargin = 0
             tv.layoutParams = tl
@@ -421,7 +445,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Stos u góry po lewej: karta manewru, pasy, ostrzeżenie o prędkości, pastylka zagrożenia
         topStack?.let { s ->
             val sl = s.layoutParams as? FrameLayout.LayoutParams ?: return@let
-            sl.leftMargin = margin
+            sl.leftMargin = leftBase
             sl.topMargin = margin
             s.layoutParams = sl
         }

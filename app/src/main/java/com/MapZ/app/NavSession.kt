@@ -78,7 +78,18 @@ object NavSession {
         val altitudeM: Double? = null,                                // wysokość nad poziomem morza
         val lanes: List<Lane>? = null,                                // pasy ruchu przed manewrem (z OSM)
         val altOffer: AltOffer? = null                                // propozycja szybszej trasy
-    )
+    ) {
+        /** Korki i utrudnienia przed nami (jak czerwony czas w Mapach Google). */
+        private val aheadIncidents: List<TrafficIncident>
+            get() { val a = progress?.alongM ?: return emptyList(); return incidents.filter { it.alongM > a } }
+
+        /** Opóźnienie z korków przed nami (ms): doliczamy je do czasu dojazdu. */
+        val trafficAheadDelayMs: Long get() = aheadIncidents.sumOf { it.delaySec } * 1000L
+
+        /** Czy na trasie przed nami są korki, zamknięcia albo inne utrudnienia: czas dojazdu na czerwono. */
+        val trafficHindrance: Boolean
+            get() = aheadIncidents.any { it.jam || it.closure || it.delaySec >= 60 } || ndwHazards.isNotEmpty()
+    }
 
     private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
     private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przeliczeniami

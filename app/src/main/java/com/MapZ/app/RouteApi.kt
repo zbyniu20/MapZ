@@ -21,6 +21,7 @@ data class AvoidOptions(
 object RouteApi {
 
     /** Polecenie wjazdu na autostradę (twarda spacja po „na”, żeby parseInstruction nie rozbił go na „Wjedź” i „autostradę”). */
+    private const val FORK_BEFORE_ROUNDABOUT_M = 150.0   // rozwidlenie bliżej niż tyle przed rondem pomijamy
     const val ENTRY_LEAD = "Wjedź na\u00A0autostradę"
 
 
@@ -544,7 +545,7 @@ object RouteApi {
                 val si = ins.getJSONArray("interval").getInt(0)
                 routePoints.getOrNull(si)?.let { si to it }
             }.take(10)
-            val instructions = insList.map { ins ->
+            val allInstructions = insList.map { ins ->
                 val insSign = ins.optInt("sign", 0)
                 val si = ins.getJSONArray("interval").getInt(0)
                 val isExit = exitList.any { it === ins }
@@ -555,6 +556,15 @@ object RouteApi {
                     distanceM = ins.optDouble("distance", 0.0),
                     startIndex = si
                 )
+            }
+            // Rozwidlenie tuż przed rondem (np. „trzymaj się prawej”, a 5 m dalej „na rondzie w lewo”) tylko myli:
+            // pomijamy je, zostaje manewr na rondzie. Zjazdy z autostrady zostają.
+            val instructions = allInstructions.filterIndexed { i, ins ->
+                val fork = ins.sign == Sign.KEEP_LEFT || ins.sign == Sign.KEEP_RIGHT ||
+                        ins.sign == Sign.SLIGHT_LEFT || ins.sign == Sign.SLIGHT_RIGHT
+                val next = allInstructions.getOrNull(i + 1)
+                val beforeRoundabout = fork && next?.sign == Sign.ROUNDABOUT && ins.distanceM < FORK_BEFORE_ROUNDABOUT_M
+                !(beforeRoundabout && exitList.none { it === insList[i] } && !ins.text.startsWith("Wjedź na"))
             }
             attachExitNumbers(instructions, exitPoints)
 
