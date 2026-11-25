@@ -309,6 +309,12 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val left = col(etaLabel, etaDur, etaClock, simLabel, gravity = Gravity.START)
         val gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
+            // Tekst w środku łuku: oba wiersze wycentrowane względem siebie (węższy nie ucieka w lewo)
+            listOf(speedText, limitText).forEach {
+                it.gravity = Gravity.CENTER_HORIZONTAL
+                it.textAlignment = View.TEXT_ALIGNMENT_CENTER
+                it.layoutParams = LinearLayout.LayoutParams(-2, -2)
+            }
             val mid = col(speedText, limitText, gravity = Gravity.CENTER_HORIZONTAL)
             addView(mid, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
@@ -347,10 +353,12 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         // Przystanek pośredni (np. dodana stacja): czas i dystans DO NIEGO, jak na telefonie
         val stopDist = p.stopDistanceM
         val toStop = stopDist != null
-        val timeMs = if (toStop) p.stopTimeMs else p.remainingTimeMs
+        val timeMs = if (toStop) p.stopTimeMs else p.remainingTimeMs + state.trafficAheadDelayMs
         val distM = stopDist ?: p.remainingM
         etaClock.text = arrivalClock(timeMs)
         etaDur.text = formatDuration(timeMs)
+        // Jak w Mapach Google: zielony bez utrudnień, czerwony z korkami (też w jasnym panelu)
+        etaDur.setTextColor(if (state.trafficHindrance) Color.rgb(229, 72, 59) else if (light) Color.rgb(24, 128, 56) else Color.rgb(52, 199, 89))
         distLabel.text = if (toStop) "DO PUNKTU" else "DO CELU"
         distValue.text = formatDistanceShort(distM)
         simLabel.text = if (state.simulate) "TEST" else ""

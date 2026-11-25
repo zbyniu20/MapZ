@@ -503,7 +503,9 @@ fun NavigationOverlay(
     classic: Boolean = false,
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
-    stopLabel: String? = null
+    stopLabel: String? = null,
+    trafficDelayMs: Long = 0L,
+    trafficHindrance: Boolean = false
 ) {
     // Cyfry tabelaryczne ("tnum"): wszystkie cyfry mają tę samą szerokość, więc prędkość, dystans i czas dojazdu
     // nie "pływają" przy zmianie wartości (obie czcionki, Barlow Condensed i Inter, mają tę funkcję)
@@ -521,7 +523,8 @@ fun NavigationOverlay(
                 recording = recording, recordedM = recordedM, onRecord = onRecord,
                 curveSeries = curveSeries, altitudeM = altitudeM,
                 lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
-                onPanelHeight = onPanelHeight, onTopStack = onTopStack
+                onPanelHeight = onPanelHeight, onTopStack = onTopStack,
+                trafficDelayMs = trafficDelayMs, trafficHindrance = trafficHindrance
             )
         } else {
             GmNavigationOverlay(
@@ -536,7 +539,8 @@ fun NavigationOverlay(
                 lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
                 onPanelHeight = onPanelHeight, onTopStack = onTopStack,
                 simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
-                stopLabel = stopLabel
+                stopLabel = stopLabel,
+                trafficDelayMs = trafficDelayMs, trafficHindrance = trafficHindrance
             )
         }
     }

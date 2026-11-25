@@ -171,6 +171,7 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
     private companion object {
         const val THEN_MAX_GAP_M = 1500.0   // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym
         const val WRONG_WAY_DEG = 100.0     // odcinek skręcony o więcej niż tyle stopni względem kierunku jazdy uznajemy za „w złą stronę”
+        const val MAX_AVG_MS = 110.0 / 3.6  // górna granica średniej prędkości do szacowania czasu (m/s)
         const val WRONG_WAY_PENALTY_M = 50.0 // o tyle „oddalamy” taki odcinek przy wyborze najlepszego dopasowania
     }
 
@@ -348,7 +349,10 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             best.segment >= it.fromIndex && best.segment < it.toIndex
         }?.kmh
 
-        val remainingTime = if (totalM > 0) (route.timeMs * (remaining / totalM)).toLong() else 0L
+        // Czas proporcjonalnie do dystansu, ale nie krócej niż przy stałych 110 km/h (inaczej 2 km do celu pokazywało "0 min")
+        val remainingTime = if (totalM > 0) {
+            maxOf((route.timeMs * (remaining / totalM)).toLong(), (remaining / MAX_AVG_MS).toLong() * 1000L)
+        } else 0L
 
         // Najbliższy przystanek pośredni przed nami (np. dodana stacja): licznik pokazuje najpierw drogę do niego,
         // a po wyjechaniu z przystanku pozostałą część trasy

@@ -97,7 +97,9 @@ fun ClassicNavigationOverlay(
     onAcceptAlt: () -> Unit = {},
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},   // wysokość dolnego panelu: kamera ustawia pojazd i zoom jak w Cockpit
-    onTopStack: (Int) -> Unit = {}       // wysokość górnego stosu (karta, pasy, ostrzeżenia)
+    onTopStack: (Int) -> Unit = {},      // wysokość górnego stosu (karta, pasy, ostrzeżenia)
+    trafficDelayMs: Long = 0L,
+    trafficHindrance: Boolean = false
 ) {
     val c = if (night) ClassicColors.Dark else ClassicColors.Light
     val next = progress?.nextInstruction
@@ -314,11 +316,11 @@ fun ClassicNavigationOverlay(
                                 arrived -> Text("Dotarłeś do celu", color = c.sheetText,
                                     fontSize = if (land) 24.sp else 28.sp, fontWeight = FontWeight.Bold)
                                 progress != null -> {
-                                    NavFitText(formatDuration(progress.remainingTimeMs), c.eta,
+                                    NavFitText(formatDuration(progress.remainingTimeMs + trafficDelayMs), if (trafficHindrance) TRAFFIC_RED else c.eta,
                                         maxSize = if (land) 34.sp else 42.sp, minSize = if (land) 24.sp else 30.sp,
                                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                                     NavFitText(
-                                        "${formatDistanceShort(progress.remainingM)} • ${arrivalClock(progress.remainingTimeMs)}",
+                                        "${formatDistanceShort(progress.remainingM)} • ${arrivalClock(progress.remainingTimeMs + trafficDelayMs)}",
                                         c.sheetSub, maxSize = if (land) 19.sp else 22.sp, minSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
                                     )

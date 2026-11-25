@@ -676,7 +676,8 @@ fun formatKm(meters: Double): String =
     String.format(Locale.forLanguageTag("pl-PL"), "%.1f km", meters / 1000)
 
 fun formatDuration(ms: Long): String {
-    val totalMin = ms / 60_000
+    // Zaokrąglamy w górę: 40 s do celu to "1 min", a nie "0 min"
+    val totalMin = (ms.coerceAtLeast(0L) + 59_999L) / 60_000
     val h = totalMin / 60
     val m = totalMin % 60
     return if (h > 0) "$h h ${m.toString().padStart(2, '0')} min" else "$m min"

@@ -1746,10 +1746,11 @@ fun MapScreen(mapView: MapView) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating) {
             follower.setTarget(
-                // Bez dopowiadania ruchu według prędkości i kierunku: nieaktualny kierunek spychał znacznik w bok od drogi.
-                // Znacznik stoi dokładnie na odczycie GPS, a czubek strzałki pokazuje kierunek jazdy.
+                // Znacznik jedzie płynnie między odczytami (bez „klatkowania” co sekundę), ale tylko gdy naprawdę jedziemy
+                // (od ok. 18 km/h kierunek z GPS jest wiarygodny). Wolniej i na postoju stoi dokładnie na odczycie GPS.
+                // Czubek strzałki pokazuje kierunek jazdy.
                 FollowFrame(loc.lat, loc.lon, nav.bearing, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, moveCamera = false,
-                    speedMps = 0.0)
+                    speedMps = if ((nav.speedKmh ?: 0) >= 18) (nav.speedKmh ?: 0) / 3.6 else 0.0)
             )
             return@LaunchedEffect
         }
@@ -1987,6 +1988,8 @@ fun MapScreen(mapView: MapView) {
                                                     ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
                                             },
                                         classic = classicNav,
+                                        trafficDelayMs = nav.trafficAheadDelayMs,
+                                        trafficHindrance = nav.trafficHindrance,
                                         simSpeedKmh = nav.simSpeedKmh,
                                         onSimSpeed = { NavSession.setSimSpeed(it) }
                                     )

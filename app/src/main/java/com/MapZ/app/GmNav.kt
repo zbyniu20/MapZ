@@ -231,6 +231,9 @@ private fun WarningBanners(
     }
 }
 
+/** Czerwień czasu dojazdu z korkami i utrudnieniami (jak w Mapach Google). */
+val TRAFFIC_RED = Color(0xFFE5483B)
+
 /** Ekran nawigacji MapZ Cockpit: HUD skrętu u góry, licznik z prędkością na dole. */
 @Composable
 fun GmNavigationOverlay(
@@ -267,7 +270,9 @@ fun GmNavigationOverlay(
     onTopStack: (Int) -> Unit = {},
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
-    stopLabel: String? = null
+    stopLabel: String? = null,
+    trafficDelayMs: Long = 0L,
+    trafficHindrance: Boolean = false
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
     val next = progress?.nextInstruction
@@ -279,7 +284,10 @@ fun GmNavigationOverlay(
     // pozostałą część trasy do celu
     val stopDist = progress?.stopDistanceM
     val toStop = !arrived && stopDist != null
-    val panelTimeMs = if (toStop) progress?.stopTimeMs ?: 0L else progress?.remainingTimeMs ?: 0L
+    // Czas jak w Mapach Google: zielony bez utrudnień, czerwony z korkami (korki doliczone do czasu)
+    val panelTimeMs = if (toStop) progress?.stopTimeMs ?: 0L
+        else (progress?.remainingTimeMs ?: 0L) + trafficDelayMs
+    val etaColor = if (trafficHindrance) TRAFFIC_RED else c.eta
     val panelDistM = if (toStop) stopDist ?: 0.0 else progress?.remainingM ?: 0.0
     val panelDistLabel = when {
         !toStop -> "DO CELU"
@@ -429,7 +437,8 @@ fun GmNavigationOverlay(
             ) {
                 if (land) {
                     LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, onStop, onOverview,
-                        panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel) { tripAnim.value }
+                        panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel,
+                        etaColor = etaColor) { tripAnim.value }
                 } else Column(
                     modifier = Modifier.cockpitDepth(28.dp).cockpitTripLine { tripAnim.value }
                         .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
@@ -463,7 +472,7 @@ fun GmNavigationOverlay(
                             if (progress != null && !arrived) {
                                 NavFitText(arrivalClock(panelTimeMs), c.sheetText, 40.sp, 26.sp,
                                     fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, lineHeightFactor = 1.0f)
-                                NavFitText(formatDuration(panelTimeMs), c.eta, 22.sp, 15.sp,
+                                NavFitText(formatDuration(panelTimeMs), etaColor, 22.sp, 15.sp,
                                     fontWeight = FontWeight.SemiBold)
                             } else {
                                 Text("—", fontFamily = NumberFont, fontSize = 34.sp, color = c.sheetText)
@@ -483,7 +492,8 @@ fun GmNavigationOverlay(
                                 )
                                 Text(
                                     if (limit != null) "LIMIT $limit" else "KM/H",
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub
+                                    fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -526,6 +536,7 @@ private fun LandscapeCockpit(
     panelTimeMs: Long = 0L,
     panelDistM: Double = 0.0,
     panelDistLabel: String = "DO CELU",
+    etaColor: Color = c.eta,
     tripFraction: () -> Float = { 0f }
 ) {
     Row(
@@ -542,7 +553,8 @@ private fun LandscapeCockpit(
                 NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 46.sp, 34.sp,
                     fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f)
                 Text(if (limit != null) "LIMIT $limit" else "KM/H", fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp, color = c.sheetSub)
+                    letterSpacing = 1.sp, color = c.sheetSub,
+                    textAlign = TextAlign.Center)
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -571,7 +583,7 @@ private fun LandscapeCockpit(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (progress != null && !arrived) {
                     Text(formatDuration(panelTimeMs), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                        color = c.eta, maxLines = 1)
+                        color = etaColor, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 if (altitudeM != null) {

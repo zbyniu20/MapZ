@@ -177,6 +177,10 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
     private var hostKnowsWeNavigate = false
 
     init {
+        // Stuknięcie w stację na mapie: pytamy, czy dodać ją do trasy (tylko w trakcie nawigacji)
+        renderer.onFuelTap = { st ->
+            if (NavSession.state.value.navigating) screenManager.push(CarAddStationScreen(carContext, st))
+        }
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
             override fun onStopNavigation() {
@@ -635,6 +639,23 @@ class CarFuelScreen(carContext: CarContext) : SafeScreen(carContext) {
  * Bazowy ekran Android Auto. Jeśli budowanie szablonu się nie uda,
  * pokazujemy zwykły komunikat zamiast "W aplikacji wystąpił nieoczekiwany błąd".
  */
+/** Potwierdzenie dodania stacji (stuknięcie w jej kafelek na mapie) do trasy. */
+class CarAddStationScreen(carContext: CarContext, private val station: FuelStation) : SafeScreen(carContext) {
+    override fun build(): Template = androidx.car.app.model.MessageTemplate.Builder("Dodać stację do trasy?")
+        .setTitle(station.name)
+        .setHeaderAction(Action.BACK)
+        .addAction(
+            Action.Builder().setTitle("Dodaj")
+                .setOnClickListener {
+                    NavSession.addStop(station.point, "⛽ " + station.name)
+                    screenManager.pop()
+                }.build()
+        )
+        .addAction(Action.Builder().setTitle("Anuluj").setOnClickListener { screenManager.pop() }.build())
+        .build()
+}
+
+
 abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
 
     abstract fun build(): Template
