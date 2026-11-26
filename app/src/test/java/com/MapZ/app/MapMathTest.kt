@@ -85,6 +85,7 @@ class MapMathTest {
         assertEquals(18.9, laneJunctionZoom(16.0, lanes, 150.0), 1e-9)         // w pełni
         assertEquals(17.45, laneJunctionZoom(16.0, lanes, 225.0), 1e-9)        // w połowie
         assertEquals(18.95, laneJunctionZoom(18.95, lanes, 100.0), 1e-9)       // nigdy nie oddala
+        assertEquals(16.0, laneJunctionZoom(16.0, listOf(Lane("↑", true), Lane("↑", true)), 100.0), 1e-9) // wszystkie pasy pasują: bez zbliżenia
     }
 
     // --- parseInstruction / splitInstruction / rampKind ---

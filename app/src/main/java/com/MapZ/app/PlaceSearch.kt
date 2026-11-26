@@ -19,11 +19,11 @@ object PlaceSearch {
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
 
-    /** Funkcja blokująca: wywołuj tylko w tle (Dispatchers.IO). */
-    fun search(query: String, near: GeoPoint?): List<Place> {
+    /** Anulowanie korutyny anuluje też zapytanie HTTP. */
+    suspend fun search(query: String, near: GeoPoint?): List<Place> {
         val url = PHOTON_URL.toHttpUrl().newBuilder().apply {
             addQueryParameter("q", query)
-            addQueryParameter("limit", "15")
+            addQueryParameter("limit", "40")
             if (near != null) {
                 // wyniki bliżej Ciebie są wyżej na liście
                 addQueryParameter("lat", near.lat.toString())
@@ -36,7 +36,7 @@ object PlaceSearch {
             .header("User-Agent", "MotoNav/1.0 (prywatna aplikacja)")
             .build()
 
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).await().use { response ->
             if (!response.isSuccessful) error("Wyszukiwarka niedostępna (kod ${response.code})")
             val json = JSONObject(response.body?.string() ?: "{}")
             val features = json.optJSONArray("features") ?: return emptyList()

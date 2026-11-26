@@ -128,7 +128,8 @@ internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double
  * (od ok. 150 m jest już w pełni), żeby było widać układ pasów i to, w którym pasie się znaleźć.
  */
 internal fun laneJunctionZoom(zoom: Double, lanes: List<Lane>?, toNextM: Double): Double {
-    if (lanes.isNullOrEmpty() || toNextM > NavTuning.LANE_ZOOM_START_M) return zoom
+    // Zbliżenie tylko tam, gdzie wybór pasa ma znaczenie (są pasy niewłaściwe); gdy wszystkie pasy pasują, droga jest ważniejsza
+    if (lanes.isNullOrEmpty() || lanes.all { it.valid } || toNextM > NavTuning.LANE_ZOOM_START_M) return zoom
     val k = ((NavTuning.LANE_ZOOM_START_M - toNextM) / (NavTuning.LANE_ZOOM_START_M - NavTuning.LANE_ZOOM_FULL_M)).coerceIn(0.0, 1.0)
     return maxOf(zoom, zoom + (NavTuning.LANE_ZOOM_TARGET - zoom) * k)
 }

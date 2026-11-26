@@ -94,10 +94,14 @@ class NavForegroundService : Service() {
             } else 0
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
         } catch (e: Exception) {
+            android.util.Log.e("NavForegroundService", "startForeground z typem lokalizacji nie powiodło się", e)
             // Ostateczność: spróbuj bez typu, żeby system nie zgłosił błędu
             try {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, n, 0)
-            } catch (e2: Exception) { }
+            } catch (e2: Exception) {
+                // Bez usługi pierwszoplanowej GPS w tle zostanie wstrzymany po wygaszeniu ekranu: zostaje ślad w logu
+                android.util.Log.e("NavForegroundService", "startForeground bez typu też nie powiodło się", e2)
+            }
         }
     }
 
@@ -107,9 +111,14 @@ class NavForegroundService : Service() {
                 ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
+    private var oldChannelRemoved = false
+
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+        if (!oldChannelRemoved) {   // migracja tylko raz na proces, a nie przy każdej zmianie tekstu powiadomienia
+            manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+            oldChannelRemoved = true
+        }
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
                 // DEFAULT: powiadomienie w zwykłej liście, a nie w sekcji "Ciche".

@@ -107,6 +107,7 @@ object NavSession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var engine: NavigationEngine? = null
+    private val etaTracker = EtaTracker()   // korekta czasu dojazdu o rzeczywiste tempo jazdy
     private var planner = AnnouncementPlanner()
     private val remaining = mutableListOf<GeoPoint>()   // pozostałe przystanki i cel
     private var offRouteCount = 0
@@ -482,6 +483,7 @@ object NavSession {
         }
 
         engine = NavigationEngine(route)
+        etaTracker.reset()
         routeGen++
         planner = AnnouncementPlanner()
         lastProfileAlong = -1e9
@@ -804,7 +806,15 @@ object NavSession {
             say("Początek trasy")
         }
 
-        val pr = eng.update(p, bearing)   // kierunek jazdy pomaga wybrać właściwy odcinek tam, gdzie trasa się przecina
+        val planned = eng.update(p, bearing)   // kierunek jazdy pomaga wybrać właściwy odcinek tam, gdzie trasa się przecina
+        // Czas do celu dostosowany do tego, jak naprawdę jedziesz (światła, wolna jazda wydłużają, szybka skraca), jak w Mapach Google
+        val before = planned.remainingTimeMs
+        // W trybie testowym jedziemy z prędkością suwaka, a nie drogową, więc korekty nie liczymy
+        val adjustedMs = if (planned.arrived || st.simulate) before else etaTracker.adjust(System.currentTimeMillis(), before)
+        val pr = if (adjustedMs == before) planned else planned.copy(
+            remainingTimeMs = adjustedMs,
+            stopTimeMs = if (planned.stopTimeMs > 0L && before > 0L) planned.stopTimeMs * adjustedMs / before else planned.stopTimeMs
+        )
         next = next.copy(progress = pr)
         // Pozycja na trasie liczona raz i zapamiętana dla ekranu telefonu i auta
         snapOut = snapWith(eng, p, pr)
@@ -836,10 +846,13 @@ object NavSession {
 
         // Pasy ruchu przed manewrem (z OSM, pobierane raz na manewr)
         val laneMan = pr.nextInstruction
-        if (laneMan != null && pr.distanceToNextM < 700.0) {
+        if (laneMan != null && pr.distanceToNextM < NavTuning.LANES_SHOW_M + 400.0) {   // dane pobieramy z zapasem, żeby były gotowe przed pokazaniem
             val key = "$routeGen-${laneMan.startIndex}"
             if (laneCache.containsKey(key)) {
-                next = next.copy(lanes = if (pr.distanceToNextM < NavTuning.LANES_SHOW_M) laneCache[key] else null)
+                // Okno pokazu ~30 s jazdy przed manewrem (500 m do LANES_SHOW_M): w mieście pasy nie wyskakują przed
+                // pośrednim skrzyżowaniem, a na szybkiej drodze są widoczne wcześnie
+                val laneWindowM = ((speed ?: 0) / 3.6 * 30.0).coerceIn(500.0, NavTuning.LANES_SHOW_M)
+                next = next.copy(lanes = if (pr.distanceToNextM < laneWindowM) laneCache[key] else null)
             } else {
                 next = next.copy(lanes = null)
                 if (laneLoading.add(key)) {
@@ -848,14 +861,16 @@ object NavSession {
                     val qb = eng.bearingAlong((at - 45.0).coerceAtLeast(0.0))
                     val sign = laneMan.sign
                     scope.launch {
-                        val res = try {
-                            withContext(Dispatchers.IO) { LaneAssist.lanesFor(qp, qb, sign) }
+                        try {
+                            laneCache[key] = withContext(Dispatchers.IO) { LaneAssist.lanesFor(qp, qb, sign) }
                         } catch (e: CancellationException) {
+                            laneLoading.remove(key)
                             throw e
                         } catch (e: Exception) {
-                            null
+                            // Błąd sieci nie jest „brakiem pasów”: nie zapamiętujemy go, tylko po 15 s pozwalamy spróbować jeszcze raz
+                            delay(15_000L)
+                            laneLoading.remove(key)
                         }
-                        laneCache[key] = res
                     }
                 }
             }
@@ -1096,7 +1111,8 @@ object NavSession {
         val here = st.location ?: return
         val points = listOf(here) + remaining.toList()
         if (points.size < 2) return
-        val currentSec = pr.remainingTimeMs / 1000 + jams.sumOf { it.delaySec }
+        // Bez korekty z tempa jazdy: nowa trasa z serwera też jej nie ma, więc porównujemy te same czasy
+        val currentSec = (pr.remainingTimeMs - etaTracker.adjustmentMs) / 1000 + jams.sumOf { it.delaySec }
         val profile = st.profile
         val avoid = settings().avoid
         scope.launch {
@@ -1121,6 +1137,7 @@ object NavSession {
     fun acceptAlternative() {
         val offer = _state.value.altOffer ?: return
         engine = NavigationEngine(offer.route)
+        etaTracker.onRouteChanged()
         routeGen++
         recomputeViaAlongs(offer.route)
         planner = AnnouncementPlanner()
@@ -1302,7 +1319,8 @@ object NavSession {
         val profile = _state.value.profile
         val avoid = settings().avoid
         val wasSimulating = simJob?.isActive == true
-        val oldRemainingMs = _state.value.progress?.remainingTimeMs
+        // Bez korekty z tempa jazdy: nowa trasa z serwera jej nie ma, więc porównujemy te same czasy
+        val oldRemainingMs = _state.value.progress?.remainingTimeMs?.minus(etaTracker.adjustmentMs)
         val usedPath = traveledPath()
         scope.launch {
             try {
@@ -1310,6 +1328,7 @@ object NavSession {
                 val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, blocked, usedPath) }
                 val newEngine = withContext(Dispatchers.Default) { NavigationEngine(r) }
                 engine = newEngine
+                etaTracker.onRouteChanged()
                 routeGen++
                 recomputeViaAlongs(r)
                 planner = AnnouncementPlanner()

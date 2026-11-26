@@ -286,8 +286,9 @@ object ManeuverIcons {
         } else c.drawRoundRect(rect, rad, rad, paint)
     }
 
-    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0): Bitmap {
-        val d = density * 1.22f   // latarnia ma być wyraźnie większa od zwykłego dymka
+    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0, boost: Float = 0.9f): Bitmap {
+        // Telefon: latarnia mniejsza (0,9), żeby nie zasłaniała drogi; Android Auto przekazuje 1,22 (ekran auta jest daleko od oczu)
+        val d = density * boost
         val lime = android.graphics.Color.rgb(150, 204, 30)
         val ink = if (night) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 28)
         val sub = if (night) android.graphics.Color.rgb(190, 198, 206) else android.graphics.Color.rgb(84, 92, 100)

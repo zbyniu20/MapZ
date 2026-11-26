@@ -518,8 +518,9 @@ object LaneAssist {
         val parsed = str.split("|").map { lane -> lane.split(";").map { it.trim() } }
         if (parsed.size < 2) return null
         val result = parsed.map { tokens -> Lane(glyph(tokens), tokens.any { it in wanted }) }
-        // Pokazujemy tylko wtedy, gdy wybór pasa ma znaczenie
-        return if (result.any { it.valid } && result.any { !it.valid }) result else null
+        // Pokazujemy każde skrzyżowanie z oznaczonymi pasami (także gdy wszystkie pasy prowadzą w tę stronę);
+        // bez żadnego pasującego pasa dane nie pasują do manewru, więc nic nie rysujemy
+        return if (result.any { it.valid }) result else null
     }
 
     private fun glyph(tokens: List<String>): String = tokens.map {

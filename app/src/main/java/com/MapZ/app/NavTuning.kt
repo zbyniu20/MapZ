@@ -18,7 +18,7 @@ object NavTuning {
     // --- Pasy ruchu ---
 
     /** Pasy ruchu pokazujemy, gdy do manewru zostało mniej niż tyle metrów. */
-    const val LANES_SHOW_M = 500.0
+    const val LANES_SHOW_M = 900.0
 
     /** Zbliżenie na skrzyżowanie z pasami: zaczyna się z tej odległości, w pełni jest od [LANE_ZOOM_FULL_M]. */
     const val LANE_ZOOM_START_M = 300.0

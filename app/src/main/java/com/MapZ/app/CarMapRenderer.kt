@@ -774,7 +774,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             return
         }
         val img = if (showBeacon && thenInstr != null && dist != null) {
-            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text), beaconDistanceText(dist), street, dark, CAR_BEACON_DENSITY * carScale, side)
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text), beaconDistanceText(dist), street, dark, CAR_BEACON_DENSITY * carScale, side, boost = 1.22f)
         } else if (street != null) {
             ManeuverIcons.streetLabel(street, dark, CAR_BEACON_DENSITY * carScale, classic)
         } else {

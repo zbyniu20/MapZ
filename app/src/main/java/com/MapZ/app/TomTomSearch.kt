@@ -23,12 +23,13 @@ object TomTomSearch {
         .build()
 
     /** Do 10 wyników, ułożonych według trafności i bliskości pozycji [near]. */
-    fun search(query: String, near: GeoPoint?, key: String): List<Place> {
+    suspend fun search(query: String, near: GeoPoint?, key: String): List<Place> {
         val b = "https://api.tomtom.com/search/2/search/".toHttpUrl().newBuilder()
             .addPathSegment("${query.trim()}.json")
             .addQueryParameter("key", key)
-            .addQueryParameter("limit", "10")
+            .addQueryParameter("limit", "30")
             .addQueryParameter("language", "pl-PL")
+            .addQueryParameter("typeahead", "true")   // podpowiedzi już przy niedokończonym wpisie
         if (near != null) {
             b.addQueryParameter("lat", String.format(Locale.US, "%.5f", near.lat))
             b.addQueryParameter("lon", String.format(Locale.US, "%.5f", near.lon))
@@ -36,7 +37,7 @@ object TomTomSearch {
             b.addQueryParameter("countrySet", "NL")
         }
         val request = Request.Builder().url(b.build()).header("User-Agent", "MapZ/1.0 (prywatna aplikacja)").build()
-        client.newCall(request).execute().use { r ->
+        client.newCall(request).await().use { r ->
             if (!r.isSuccessful) error("TomTom: kod ${r.code}")
             val arr = JSONObject(r.body?.string() ?: "{}").optJSONArray("results") ?: return emptyList()
             val out = ArrayList<Place>()
@@ -98,7 +99,7 @@ object CombinedSearch {
         val tomList = b.getOrNull().orEmpty()
         // Błąd pokazujemy tylko wtedy, gdy Photon zawiódł, a TomTom nie dał niczego w zastępstwie
         if (a.isFailure && tomList.isEmpty()) throw (a.exceptionOrNull() ?: IllegalStateException("Błąd wyszukiwania"))
-        tidy(merge(photonList, tomList), query).take(12)
+        tidy(merge(photonList, tomList), query).take(40)
     }
 
     /**
@@ -113,7 +114,7 @@ object CombinedSearch {
         return sorted.filter { p ->
             val n = (perName[norm(p.name)] ?: 0) + 1
             perName[norm(p.name)] = n
-            n <= 2
+            n <= 4   // sieci (np. stacje o tej samej nazwie) zostają w komplecie
         }
     }
 

@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -18,9 +17,9 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 
 /**
- * Pasy ruchu na ekranie Android Auto, takie same jak na telefonie (LaneRow): karta z pasami rozdzielonymi przerywanymi
- * liniami, strzałki rysowane wektorowo, właściwe pasy z zieloną poświatą, pozostałe przygaszone.
- * Dane z [NavSession.State.lanes] (OSM turn:lanes, pokazywane do 500 m przed manewrem).
+ * Pasy ruchu na ekranie Android Auto, takie same jak na telefonie (LaneRow): rząd osobnych kafli, strzałki rysowane
+ * wektorowo, właściwe pasy jako pełny akcentowy kafel z ciemną strzałką, pozostałe przygaszone.
+ * Dane z [NavSession.State.lanes] (OSM turn:lanes, pokazywane do [NavTuning.LANES_SHOW_M] przed manewrem).
  */
 internal class CarLaneRow(ctx: Context, density: Float) {
     private val laneView = LaneView(ctx, density)
@@ -40,7 +39,7 @@ internal class CarLaneRow(ctx: Context, density: Float) {
         private var pal = CarPalette(true)
         private val laneW = 62f * d
         private val laneH = 80f * d
-        private val sepW = 2f * d
+        private val sepW = 5f * d
         private val pad = 10f * d
         private var hint: String? = null
         private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -88,7 +87,9 @@ internal class CarLaneRow(ctx: Context, density: Float) {
 
             val on = if (pal.light) Color.rgb(27, 31, 36) else Color.WHITE
             val off = Color.argb(66, Color.red(on), Color.green(on), Color.blue(on))
-            val marking = Color.argb(87, Color.red(on), Color.green(on), Color.blue(on))
+            // Strzałka na właściwym (pełnym) kaflu: ciemna na jasnym akcencie, biała na ciemnym (jasny panel ma ciemny akcent)
+            val accentLum = (0.299f * Color.red(pal.accent) + 0.587f * Color.green(pal.accent) + 0.114f * Color.blue(pal.accent)) / 255f
+            val ink = if (accentLum > 0.5f) Color.rgb(20, 23, 28) else Color.WHITE
             // Podpowiedź, którego pasa się trzymać, nad pasami
             val top = pad + hintH
             hint?.let {
@@ -99,34 +100,26 @@ internal class CarLaneRow(ctx: Context, density: Float) {
             val lanesW = lanes.size * laneW + (lanes.size - 1).coerceAtLeast(0) * sepW
             var x = (width - lanesW) / 2f
             lanes.forEachIndexed { i, lane ->
-                if (i > 0) {
-                    stroke.color = marking
-                    stroke.strokeWidth = sepW
-                    stroke.pathEffect = DashPathEffect(floatArrayOf(9f * d, 9f * d), 0f)
-                    c.drawLine(x + sepW / 2f, top + 6f * d, x + sepW / 2f, top + laneH - 6f * d, stroke)
-                    stroke.pathEffect = null
-                    x += sepW
-                }
+                if (i > 0) x += sepW
                 c.save()
                 c.translate(x, top)
+                rect.set(0f, 0f, laneW, laneH)
+                stroke.strokeWidth = 0f
                 if (lane.valid) {
-                    rect.set(0f, 0f, laneW, laneH)
-                    fill.color = Color.argb(70, Color.red(pal.accent), Color.green(pal.accent), Color.blue(pal.accent))
-                    stroke.color = pal.accent
-                    stroke.strokeWidth = 1.6f * d
+                    // Właściwy pas: pełny akcentowy kafel (jak na telefonie), Bursztyn ma ścięte rogi
+                    fill.color = pal.accent
                     if (CockpitMode.amber) {
-                        // Bursztyn: fazowany kafel z paskiem światła przy dolnej krawędzi
-                        chamfer(c, 0f, 0f, laneW, laneH, 11f * d, fill, stroke)
-                        stroke.strokeCap = Paint.Cap.ROUND
-                        stroke.strokeWidth = 3f * d
-                        c.drawLine(11f * d, laneH - 3f * d, laneW - 4f * d, laneH - 3f * d, stroke)
-                        stroke.strokeCap = Paint.Cap.BUTT
-                    } else {
-                        c.drawRoundRect(rect, 13f * d, 13f * d, fill)
-                        c.drawRoundRect(rect, 13f * d, 13f * d, stroke)
-                    }
+                        chamferPath.rewind()
+                        val k = 11f * d
+                        chamferPath.moveTo(0f, 0f); chamferPath.lineTo(laneW - k, 0f); chamferPath.lineTo(laneW, k)
+                        chamferPath.lineTo(laneW, laneH); chamferPath.lineTo(k, laneH); chamferPath.lineTo(0f, laneH - k); chamferPath.close()
+                        c.drawPath(chamferPath, fill)
+                    } else c.drawRoundRect(rect, 14f * d, 14f * d, fill)
+                } else {
+                    fill.color = Color.argb(18, Color.red(on), Color.green(on), Color.blue(on))
+                    c.drawRoundRect(rect, 14f * d, 14f * d, fill)
                 }
-                lane.glyph.forEach { drawArrow(c, it, if (lane.valid) on else off, laneW, laneH) }
+                lane.glyph.forEach { drawArrow(c, it, if (lane.valid) ink else off, laneW, laneH) }
                 c.restore()
                 x += laneW
             }
