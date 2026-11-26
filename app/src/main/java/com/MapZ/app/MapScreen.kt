@@ -500,6 +500,17 @@ fun MapScreen(mapView: MapView) {
         NavSession.start(r, waypoints.toList(), profile, manual)
         following = true
         selectedPlace = null
+        // Dłuższa trasa poza pobranymi mapami: w miejscach bez zasięgu mapa się nie wyświetli, więc ostrzegamy raz przy starcie
+        if (r.distanceM >= 30_000.0 && r.points.size >= 2) {
+            val area = LatLngBounds.Builder().includes(r.points.map { LatLng(it.lat, it.lon) }).build()
+            if (!offline.covers(area)) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Mapa tej trasy nie jest pobrana offline. Tam, gdzie nie ma zasięgu, mapa się nie wyświetli. Pobierz ją w menu: Mapy offline.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     fun stopNavigation() {
@@ -787,7 +798,7 @@ fun MapScreen(mapView: MapView) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                errorText = e.message ?: "Nie udało się wyznaczyć pętli"
+                errorText = userErrorText(e, "Nie udało się wyznaczyć pętli")
             } finally {
                 roundTripLoading = false
                 showRoundTrip = false
@@ -1013,10 +1024,14 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Styl mapy (także "auto": ciemna od 20:00 do 7:00) + rozjaśnione drogi w ciemnym stylu
+    // Pozycja do liczenia słońca zaokrąglona do 0,5° (ok. 50 km): styl mapy nie przeliczany przy każdym odczycie GPS
+    val sunLat = nav.location?.let { Math.round(it.lat * 2) / 2.0 }
+    val sunLon = nav.location?.let { Math.round(it.lon * 2) / 2.0 }
     val effectiveStyle = if (settings.mapStyle == "auto") {
         // Bursztyn z ciemnymi panelami: ciemna mapa o każdej porze, jak na ekranie Android Auto
         if (settings.uiStyle == "amber" && settings.panelTheme != "light") "dark"
-        else if (hourNow in 7..19) "liberty" else "dark"
+        // Jasno według słońca w Twoim miejscu i dniu roku (zimą ciemno już po 16, latem widno do 21), bez pozycji: stałe godziny
+        else if (SunTimes.isDaylight(System.currentTimeMillis(), sunLat, sunLon, hourNow)) "liberty" else "dark"
     } else settings.mapStyle
 
     // Po zmianie wysokości paneli (np. zwinięcie), obrocie ekranu albo wyborze innego wariantu
@@ -1245,7 +1260,7 @@ fun MapScreen(mapView: MapView) {
         } catch (e: Exception) {
             if (planPending[profile] === mine) planPending.remove(profile)
             routes = planCache.toMap()
-            errorText = e.message ?: "Nie udało się wyznaczyć trasy"
+            errorText = userErrorText(e, "Nie udało się wyznaczyć trasy")
             pendingStart = false
         } finally {
             if (isActive) loading = false

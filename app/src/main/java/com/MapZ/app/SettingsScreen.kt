@@ -271,7 +271,7 @@ fun SettingsScreen(
             SectionTitle("Korki i utrudnienia (TomTom)")
             Text(
                 "Wpisz darmowy klucz z developer.tomtom.com (konto → Keys). " +
-                        "Bez klucza aplikacja działa normalnie, tylko bez korków.",
+                        "Bez klucza aplikacja działa normalnie, ale bez korków i bez wyników z bazy sklepów i firm TomTom w wyszukiwarce.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

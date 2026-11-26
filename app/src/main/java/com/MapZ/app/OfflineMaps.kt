@@ -78,6 +78,12 @@ class OfflineMapsController(private val context: Context) {
     // Lista pobranych map
     // =================================================================
 
+    /**
+     * Czy prostokąt [b] leży w całości w jednym w pełni pobranym obszarze offline. Zanim lista się wczyta,
+     * zwraca true (nie ostrzegamy na podstawie niepełnych danych).
+     */
+    fun covers(b: LatLngBounds): Boolean = !loaded || groups.any { it.complete && it.contains(b) }
+
     fun refresh() {
         manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {
             override fun onList(offlineRegions: Array<OfflineRegion>?) {

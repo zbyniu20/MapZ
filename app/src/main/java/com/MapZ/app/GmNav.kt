@@ -17,6 +17,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -231,6 +235,22 @@ private fun WarningBanners(
     }
 }
 
+/**
+ * Zakończenie nawigacji w dwóch krokach, żeby w rękawicach i na wybojach nie dało się jej przerwać przypadkiem:
+ * pierwsze dotknięcie „uzbraja” przycisk na 3 s, drugie kończy. Po dojechaniu do celu kończy od razu.
+ * Zwraca (czy uzbrojone, akcja do podpięcia pod przycisk).
+ */
+@Composable
+fun rememberStopConfirm(arrived: Boolean, onStop: () -> Unit): Pair<Boolean, () -> Unit> {
+    var armed by remember { mutableStateOf(false) }
+    LaunchedEffect(armed) {
+        if (armed) { delay(3000); armed = false }
+    }
+    return armed to {
+        if (arrived || armed) { armed = false; onStop() } else armed = true
+    }
+}
+
 /** Czerwień czasu dojazdu z korkami i utrudnieniami (jak w Mapach Google). */
 val TRAFFIC_RED = Color(0xFFE5483B)
 
@@ -275,6 +295,7 @@ fun GmNavigationOverlay(
     trafficHindrance: Boolean = false
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
+    val (stopArmed, requestStop) = rememberStopConfirm(arrived, onStop)
     val next = progress?.nextInstruction
     val limit = progress?.speedLimitKmh
     // Ręcznie narysowana trasa, a Ty jesteś jeszcze daleko od jej początku: NavSession podaje odległość w komunikacie
@@ -352,7 +373,8 @@ fun GmNavigationOverlay(
             // przykrywał je przy małej wysokości ekranu
             if (!land) WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c)
 
-            if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0) {
+            // Priorytet przed skrzyżowaniem: pasy ruchu ważniejsze niż pasek zakrętów (żeby stos u góry nie zasłaniał drogi)
+            if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0 && lanes == null) {
                 CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
             }
         }
@@ -404,7 +426,8 @@ fun GmNavigationOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (altSavingMin != null && !arrived) {
+            // Propozycja szybszej trasy nie wchodzi w drogę przy skrzyżowaniu z pasami ani tuż przed manewrem
+            if (altSavingMin != null && !arrived && lanes == null && (progress?.distanceToNextM ?: 1e9) > 300.0) {
                 AltRouteCard(altSavingMin, c.sheet, c.sheetText, onAcceptAlt, onDismissAlt)
             }
             // Tryb testowy: suwak prędkości jazdy (w zwykłej nawigacji go nie ma)
@@ -436,7 +459,7 @@ fun GmNavigationOverlay(
                 modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }
             ) {
                 if (land) {
-                    LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, onStop, onOverview,
+                    LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, requestStop, onOverview, stopArmed = stopArmed,
                         panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel,
                         etaColor = etaColor) { tripAnim.value }
                 } else Column(
@@ -449,6 +472,10 @@ fun GmNavigationOverlay(
                             modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                     }
+                    if (stopArmed) {
+                        Text("Stuknij jeszcze raz, aby zakończyć nawigację", color = Cockpit.Danger, fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    }
                     if (errorText != null && approach == null) {
                         Text(errorText, color = Cockpit.Danger, fontSize = 14.sp, textAlign = TextAlign.Center,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
@@ -456,12 +483,14 @@ fun GmNavigationOverlay(
                     // Jeden niski rząd: Zakończ · przyjazd · prędkość · do celu
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val stopSource = remember { MutableInteractionSource() }
-                        Surface(onClick = onStop, shape = cockpitRoundShape(52f), color = Color.Transparent,
-                            border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
+                        Surface(onClick = requestStop, shape = cockpitRoundShape(52f),
+                            color = if (stopArmed) Cockpit.Danger else Color.Transparent,
+                            border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
                             interactionSource = stopSource,
                             modifier = Modifier.size(52.dp).pressScale(stopSource)) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Color(0xFFFF8A7F),
+                                Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
+                                    tint = if (stopArmed) Color.White else Color(0xFFFF8A7F),
                                     modifier = Modifier.size(24.dp))
                             }
                         }
@@ -538,6 +567,7 @@ private fun LandscapeCockpit(
     panelDistM: Double = 0.0,
     panelDistLabel: String = "DO CELU",
     etaColor: Color = c.eta,
+    stopArmed: Boolean = false,
     tripFraction: () -> Float = { 0f }
 ) {
     Row(
@@ -593,14 +623,16 @@ private fun LandscapeCockpit(
             }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = onStop, shape = CockpitShape.Pill, color = Color.Transparent,
-                    border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = 0.6f)),
+                Surface(onClick = onStop, shape = CockpitShape.Pill,
+                    color = if (stopArmed) Cockpit.Danger else Color.Transparent,
+                    border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
                     modifier = Modifier.weight(1f).height(48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = Color(0xFFFF8A7F),
+                        val fg = if (stopArmed) Color.White else Color(0xFFFF8A7F)
+                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = fg,
                             modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Zakończ", color = Color(0xFFFF8A7F), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                        Text(if (stopArmed) "Potwierdź" else "Zakończ", color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
                     }
                 }
                 Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,

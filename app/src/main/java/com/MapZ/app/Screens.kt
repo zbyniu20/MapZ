@@ -333,6 +333,9 @@ internal fun EmptyInfo(
 // Ekran wyszukiwania
 // =====================================================================
 
+/** Od ilu znaków szukamy: 2 wystarcza dla „A2”, „N9” i krótkich nazw miejscowości. */
+internal const val SEARCH_MIN_CHARS = 2
+
 enum class SearchPurpose { DESTINATION, ADD_STOP, HOME, WORK, SET_POINT }
 
 @Composable
@@ -354,6 +357,7 @@ fun SearchScreen(
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }   // zmiana wartości ponawia wyszukiwanie po błędzie
+    var tomtomNote by remember { mutableStateOf<String?>(null) }   // zły klucz / limit TomTom: wyniki tylko z OSM
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -363,7 +367,7 @@ fun SearchScreen(
     LaunchedEffect(query, retry) {
         error = null
         val q = query.trim()
-        if (q.length < 3) {
+        if (q.length < SEARCH_MIN_CHARS) {
             results = emptyList()
             searching = false
             return@LaunchedEffect
@@ -372,10 +376,11 @@ fun SearchScreen(
         searching = true
         try {
             results = CombinedSearch.search(q, near, tomtomKey)
+            tomtomNote = CombinedSearch.tomtomProblem
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Błąd wyszukiwania"
+            error = userErrorText(e, "Błąd wyszukiwania")
         } finally {
             searching = false
         }
@@ -438,7 +443,7 @@ fun SearchScreen(
             if (purpose == SearchPurpose.DESTINATION) { p -> keyboard?.hide(); onAddStop(p) } else null
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            if (query.trim().length < 3) {
+            if (query.trim().length < SEARCH_MIN_CHARS) {
                 val choosingSaved = purpose == SearchPurpose.HOME || purpose == SearchPurpose.WORK
                 if (!choosingSaved && (home != null || work != null)) {
                     item { SectionTitle("Zapisane") }
@@ -471,6 +476,16 @@ fun SearchScreen(
                 if (searching && results.isEmpty() && error == null) item { CockpitSkeletonRows(4) }
                 if (!searching && error == null && results.isEmpty()) {
                     item { EmptyInfo("Spróbuj wpisać inaczej.", AppIcon.Search, "Nic nie znaleziono") }
+                }
+                tomtomNote?.let { note ->
+                    item {
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Cockpit.Danger,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 if (results.isNotEmpty()) {
                     item {

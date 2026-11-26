@@ -57,7 +57,7 @@ internal class CarLaneRow(ctx: Context, density: Float) {
             if (l != lanes || p.light != pal.light) {
                 lanes = l
                 pal = p
-                hint = laneHint(l)
+                hint = laneHintOrAny(l)
                 requestLayout()
                 invalidate()
             }

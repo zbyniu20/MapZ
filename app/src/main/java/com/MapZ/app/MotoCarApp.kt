@@ -446,7 +446,7 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
     private var job: Job? = null
 
     override fun build(): Template {
-        val list = ItemList.Builder().setNoItemsMessage("Wpisz co najmniej 3 litery")
+        val list = ItemList.Builder().setNoItemsMessage("Wpisz co najmniej $SEARCH_MIN_CHARS znaki")
         results.take(listLimit(carContext)).forEach { place ->
             val row = Row.Builder().setTitle(place.name)
                 .setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
@@ -466,7 +466,7 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
 
     private fun search(text: String) {
         job?.cancel()
-        if (text.trim().length < 3) {
+        if (text.trim().length < SEARCH_MIN_CHARS) {
             results = emptyList()
             invalidate()
             return
@@ -476,7 +476,9 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
             loading = true
             invalidate()
             results = try {
-                withContext(Dispatchers.IO) { PlaceSearch.search(text.trim(), NavSession.state.value.location) }
+                // Te same wyniki co na telefonie (Photon + TomTom), z kluczem TomTom z Ustawień
+                val key = withContext(Dispatchers.IO) { AppStorage(carContext).loadSettings().tomtomKey }
+                CombinedSearch.search(text.trim(), NavSession.state.value.location, key)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -364,7 +364,7 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     val dark = background.luminance() < 0.5f
     val on = if (dark) Color.White else Color(0xFF1B1F24)
     val off = on.copy(alpha = 0.26f)
-    val hint = laneHint(lanes)
+    val hint = laneHintOrAny(lanes)
     Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = 8.dp) {
       Column(
           modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),

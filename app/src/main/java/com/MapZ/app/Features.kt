@@ -461,6 +461,10 @@ fun laneHint(lanes: List<Lane>): String? {
     }
 }
 
+/** Podpowiedź do karty pasów: jak [laneHint], a gdy wszystkie pasy prowadzą w tę stronę, „Dowolny pas” (karta nie jest pusta). */
+fun laneHintOrAny(lanes: List<Lane>): String? =
+    laneHint(lanes) ?: if (lanes.isNotEmpty() && lanes.all { it.valid }) "Dowolny pas" else null
+
 object LaneAssist {
 
     /**

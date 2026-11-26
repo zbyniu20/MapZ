@@ -543,7 +543,7 @@ object NavSession {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(planning = false, message = e.message ?: "Nie udało się wyznaczyć trasy") }
+                update { it.copy(planning = false, message = userErrorText(e, "Nie udało się wyznaczyć trasy")) }
             }
         }
     }
@@ -595,7 +595,7 @@ object NavSession {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(planning = false, message = e.message ?: "Nie udało się wyznaczyć pętli") }
+                update { it.copy(planning = false, message = userErrorText(e, "Nie udało się wyznaczyć pętli")) }
             }
         }
     }
@@ -1350,7 +1350,7 @@ object NavSession {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(message = e.message ?: "Nie udało się przeliczyć trasy") }
+                update { it.copy(message = userErrorText(e, "Nie udało się przeliczyć trasy")) }
             } finally {
                 offRouteCount = 0
                 update { it.copy(rerouting = false) }
