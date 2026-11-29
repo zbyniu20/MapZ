@@ -19,12 +19,24 @@ import androidx.compose.ui.graphics.toArgb
  * prędkościomierzem z limitem i dystansem oraz karta serii zakrętów. To zwykłe widoki rysowane na tym samym
  * ekranie co mapa, dlatego nie mają nic wspólnego z szablonem hosta.
  */
+/**
+ * Czcionki jak na telefonie w stylu Bursztyn: Big Shoulders Display (liczby, nagłówki) i Schibsted Grotesk (tekst).
+ * W stylu Klasycznym zostaje systemowa pogrubiona.
+ */
+internal fun carFont(ctx: Context, numbers: Boolean, weight: Int = 700): Typeface {
+    if (!CockpitMode.amber) return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    val base = androidx.core.content.res.ResourcesCompat.getFont(ctx, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk)
+        ?: return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
+}
+
 internal class CarPalette(val light: Boolean) {
     // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
     private val amber = CockpitMode.amber
     val card = if (amber) (if (light) Color.rgb(255, 255, 255) else Color.rgb(18, 22, 29))
         else if (light) Color.rgb(250, 250, 248) else Color.rgb(28, 29, 32)
-    val outline = if (amber) (if (light) Color.rgb(213, 218, 224) else Color.rgb(43, 49, 60))
+    // Cienka bursztynowa obwódka paneli (zamiast szarej): spójna z akcentem aplikacji
+    val outline = if (amber) (if (light) Color.argb(150, 154, 91, 0) else Color.argb(150, 246, 181, 60))
         else if (light) Color.rgb(214, 214, 208) else Color.rgb(60, 62, 68)
     val text = if (amber) (if (light) Color.rgb(10, 15, 22) else Color.rgb(244, 239, 231))
         else if (light) Color.rgb(24, 25, 28) else Color.WHITE
@@ -66,6 +78,45 @@ internal class ChamferDrawable(private val fill: Int, private val stroke: Int, p
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
     @Deprecated("Deprecated in Java") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    // Kontur ze ściętymi rogami: dzięki niemu panel rzuca cień zgodny z kształtem (elewacja)
+    override fun getOutline(outline: android.graphics.Outline) {
+        val k = minOf(cut, bounds.width() / 2f, bounds.height() / 2f)
+        val l = bounds.left.toFloat(); val t = bounds.top.toFloat(); val r = bounds.right.toFloat(); val b = bounds.bottom.toFloat()
+        val o = Path()
+        o.moveTo(l, t); o.lineTo(r - k, t); o.lineTo(r, t + k); o.lineTo(r, b); o.lineTo(l + k, b); o.lineTo(l, b - k); o.close()
+        outline.setConvexPath(o)
+    }
+}
+
+/** Tło panelu z miękkim cieniem pod spodem: panele odcinają się od budynków 3D i jasnej mapy. */
+/** Wspólne wymiary paneli na ekranie auta: jeden promień i grubość obwódki zamiast osobnych liczb w każdym panelu. */
+internal object CarDims {
+    const val PANEL_RADIUS_DP = 24f
+    const val HAIRLINE_DP = 1
+    const val ACCENT_STROKE_DP = 2
+}
+
+internal fun View.carPanel(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int) {
+    background = carPanelBackground(density, radiusDp, fill, stroke, strokePx)
+    elevation = 12f * density
+}
+
+/**
+ * Czcionki Bursztynu dla obrazów rysowanych na bitmapach (latarnie, etykiety ulic). Kontekst ustawiają MainActivity
+ * i ekran auta; bez niego (albo w stylu Klasycznym) zostaje czcionka systemowa.
+ */
+object MapFonts {
+    @Volatile var appContext: android.content.Context? = null
+
+    fun numbers(weight: Int = 700): Typeface? = load(true, weight)
+    fun text(weight: Int = 600): Typeface? = load(false, weight)
+
+    private fun load(numbers: Boolean, weight: Int): Typeface? {
+        val c = appContext ?: return null
+        if (!CockpitMode.amber) return null
+        val base = androidx.core.content.res.ResourcesCompat.getFont(c, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk) ?: return null
+        return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
+    }
 }
 
 /** Pierścień postępu do skrętu: tło, łuk zbliżania się do manewru (czerwony tuż przed skrętem). */
@@ -98,16 +149,16 @@ internal class TurnRingView(ctx: Context) : View(ctx) {
 internal class CarTopCard(private val ctx: Context, private val density: Float) {
     private val ring = TurnRingView(ctx)
     private val icon = android.widget.ImageView(ctx)
-    private val dist = TextView(ctx).apply { includeFontPadding = false; setTypeface(typeface, Typeface.BOLD) }
+    private val dist = TextView(ctx).apply { includeFontPadding = false; typeface = carFont(ctx, true, 800) }
     private val head = TextView(ctx).apply {
-        includeFontPadding = false; setTypeface(typeface, Typeface.BOLD)
+        includeFontPadding = false; typeface = carFont(ctx, true, 800)
         maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val sub = TextView(ctx).apply {
-        includeFontPadding = false; setTypeface(typeface, Typeface.BOLD)
+        includeFontPadding = false; typeface = carFont(ctx, false, 600)
         maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val note = TextView(ctx).apply { includeFontPadding = false; setTypeface(typeface, Typeface.BOLD) }
+    private val note = TextView(ctx).apply { includeFontPadding = false; typeface = carFont(ctx, false, 700) }
     private val limitSign = LimitSignView(ctx)
     val view = LinearLayout(ctx)
     private var iconKey = ""
@@ -142,7 +193,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
 
     fun update(state: NavSession.State, light: Boolean) {
         val pal = CarPalette(light)
-        view.background = carPanelBackground(density, 24f, pal.card, pal.outline, (1 * density).toInt().coerceAtLeast(1))
+        view.carPanel(density, CarDims.PANEL_RADIUS_DP, pal.card, pal.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         ring.pal = pal
         dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); note.setTextColor(pal.accent)
         val p = state.progress
@@ -153,6 +204,9 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
+            // Bez trasy host rysuje u góry po prawej pasek Dom/Praca/Pętla/Cel: karta musi skończyć się przed nim
+            val textMax = ((if (state.navigating) 400 else 250) * density).toInt()
+            listOf(dist, head, sub, note).forEach { it.maxWidth = textMax }
             if (distText != null) { dist.text = distText; dist.textSize = 52f }
             head.text = headline
             head.textSize = if (distText != null) 28f else 32f
@@ -197,7 +251,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
                 }
                 show(distText, headline, subLine, next?.sign ?: Sign.CONTINUE,
                     (1.0 - d.coerceAtMost(600.0) / 600.0).toFloat(), urgent = next != null && d < 150.0,
-                    kind = rampKind(next?.text))
+                    kind = rampKind(next?.text, next?.sign ?: Int.MIN_VALUE))
             }
         }
         note.text = if (state.rerouting && state.navigating) "Wyznaczam nową trasę…" else ""
@@ -276,20 +330,20 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
 internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val pal0 = CarPalette(true)
     private val gauge = SpeedGaugeView(ctx)
-    private val speedText = text(ctx, 46f, true)
-    private val limitText = text(ctx, 12f, true)
-    private val etaLabel = text(ctx, 14f, true)
+    private val speedText = text(ctx, 60f, true)
+    private val limitText = text(ctx, 14f, true)
+    private val etaLabel = text(ctx, 17f, true)
     // Duża liczba minut do końca, pod nią godzina przyjazdu (wcześniej odwrotnie)
-    private val etaClock = text(ctx, 28f, true)
+    private val etaClock = text(ctx, 32f, true)
     private val etaDur = text(ctx, 46f, true)
-    private val distLabel = text(ctx, 14f, true)
+    private val distLabel = text(ctx, 17f, true)
     private val distValue = text(ctx, 46f, true)
     private val simLabel = text(ctx, 11f, true)
     val view = LinearLayout(ctx)
 
     private fun text(ctx: Context, sp: Float, bold: Boolean) = TextView(ctx).apply {
         textSize = sp
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+        if (bold) typeface = carFont(ctx, true, 700)
         includeFontPadding = false
     }
 
@@ -297,7 +351,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val d = density
         view.orientation = LinearLayout.HORIZONTAL
         view.gravity = Gravity.CENTER_VERTICAL
-        view.setPadding((16 * d).toInt(), (8 * d).toInt(), (16 * d).toInt(), (8 * d).toInt())
+        view.setPadding((12 * d).toInt(), (2 * d).toInt(), (12 * d).toInt(), (2 * d).toInt())
         view.visibility = View.GONE
 
         fun col(vararg v: View, gravity: Int) = LinearLayout(ctx).apply {
@@ -310,12 +364,12 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
             // Tekst w środku łuku: oba wiersze wycentrowane względem siebie (węższy nie ucieka w lewo)
-            listOf(speedText, limitText).forEach {
+            listOf(speedText).forEach {
                 it.gravity = Gravity.CENTER_HORIZONTAL
                 it.textAlignment = View.TEXT_ALIGNMENT_CENTER
                 it.layoutParams = LinearLayout.LayoutParams(-2, -2)
             }
-            val mid = col(speedText, limitText, gravity = Gravity.CENTER_HORIZONTAL)
+            val mid = col(speedText, gravity = Gravity.CENTER_HORIZONTAL)
             addView(mid, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         val right = col(distLabel, distValue, gravity = Gravity.END)
@@ -324,10 +378,10 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             it.gravity = Gravity.CENTER_HORIZONTAL
             it.layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
-        view.addView(left, LinearLayout.LayoutParams((190 * d).toInt(), -2))
-        view.addView(gaugeBox, LinearLayout.LayoutParams((124 * d).toInt(), (124 * d).toInt()))
+        view.addView(left, LinearLayout.LayoutParams((140 * d).toInt(), -2))
+        view.addView(gaugeBox, LinearLayout.LayoutParams((156 * d).toInt(), (156 * d).toInt()))
         // Dystans dalej w prawo: dodatkowy odstęp od prędkościomierza, wyrównany do prawej krawędzi panelu
-        view.addView(right, LinearLayout.LayoutParams((190 * d).toInt(), -2).apply { leftMargin = (44 * d).toInt() })
+        view.addView(right, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
         applyPalette(pal0)
     }
 
@@ -335,7 +389,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 
     private fun applyPalette(p: CarPalette) {
         pal = p
-        view.background = carPanelBackground(density, 28f, p.card, p.outline, (1 * density).toInt().coerceAtLeast(1))
+        view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         gauge.pal = p
         listOf(etaLabel, distLabel, limitText, simLabel).forEach { it.setTextColor(p.sub) }
         listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
@@ -357,8 +411,8 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val distM = stopDist ?: p.remainingM
         etaClock.text = arrivalClock(timeMs)
         etaDur.text = formatDuration(timeMs)
-        // Jak w Mapach Google: zielony bez utrudnień, czerwony z korkami (też w jasnym panelu)
-        etaDur.setTextColor(if (state.trafficHindrance) Color.rgb(229, 72, 59) else if (light) Color.rgb(24, 128, 56) else Color.rgb(52, 199, 89))
+        // Kolor akcentu motywu bez utrudnień (jak na telefonie), czerwony z korkami
+        etaDur.setTextColor(if (state.trafficHindrance) pal.danger else pal.accent)
         distLabel.text = if (toStop) "DO PUNKTU" else "DO CELU"
         distValue.text = formatDistanceShort(distM)
         simLabel.text = if (state.simulate) "TEST" else ""
@@ -367,23 +421,48 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val speed = state.speedKmh
         val limit = p.speedLimitKmh
         val over = limit != null && speed != null && speed > limit + 3
-        speedText.text = speed?.toString() ?: "—"
         speedText.setTextColor(if (over) pal.danger else pal.text)
-        limitText.text = if (limit != null) "LIMIT $limit" else "KM/H"
-        gauge.speed = speed
+        animateSpeed(speed)
+        limitText.text = ""   // limit widać już na znaku u góry
         gauge.limit = limit
         gauge.invalidate()
+    }
+
+    private var shownSpeed = -1f
+    private var speedAnim: android.animation.ValueAnimator? = null
+
+    /** Liczba i łuk dochodzą do prędkości w ok. 250 ms zamiast skakać (subtelnie, bez migania). */
+    private fun animateSpeed(target: Int?) {
+        if (target == null) {
+            speedAnim?.cancel(); shownSpeed = -1f
+            speedText.text = "—"; gauge.speed = null; gauge.invalidate()
+            return
+        }
+        if (shownSpeed < 0f) shownSpeed = target.toFloat()
+        speedAnim?.cancel()
+        speedAnim = android.animation.ValueAnimator.ofFloat(shownSpeed, target.toFloat()).apply {
+            duration = 250
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener {
+                shownSpeed = it.animatedValue as Float
+                val v = shownSpeed.toInt()
+                speedText.text = v.toString()
+                gauge.speed = v
+                gauge.invalidate()
+            }
+            start()
+        }
     }
 }
 
 /** Karta serii zakrętów jak na telefonie: plan drogi, nazwa, odległość i zalecana prędkość. */
 internal class CarCurveCard(ctx: Context, private val density: Float) {
     private val shapeView = ShapeView(ctx)
-    private val label = TextView(ctx).apply { textSize = 15f; setTypeface(typeface, Typeface.BOLD); includeFontPadding = false }
-    private val main = TextView(ctx).apply { textSize = 30f; setTypeface(typeface, Typeface.BOLD); includeFontPadding = false }
+    private val label = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
+    private val main = TextView(ctx).apply { textSize = 30f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
     private val where = TextView(ctx).apply { textSize = 20f; includeFontPadding = false }
     private val rec = TextView(ctx).apply {
-        textSize = 28f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
+        textSize = 28f; typeface = carFont(ctx, true, 800); gravity = Gravity.CENTER
     }
     val view = LinearLayout(ctx)
 
@@ -408,7 +487,7 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
         view.visibility = if (show) View.VISIBLE else View.GONE
         if (!show || s == null) return
         val pal = CarPalette(light)
-        val tone = if (s.verySharp) pal.danger else if (light) Color.rgb(168, 95, 0) else Color.rgb(255, 179, 0)
+        val tone = if (s.verySharp) pal.danger else pal.accent
         label.text = when {
             s.count > 1 -> "SERIA ZAKRĘTÓW"
             s.verySharp -> "BARDZO OSTRY ZAKRĘT"
@@ -426,10 +505,10 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
         rec.setTextColor(Color.WHITE)
         rec.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (over) pal.danger else Color.rgb(28, 29, 32))
+            setColor(if (over) pal.danger else pal.card)
             setStroke((3 * density).toInt(), tone)
         }
-        view.background = carPanelBackground(density, 20f, pal.card, tone, (2 * density).toInt())
+        view.carPanel(density, CarDims.PANEL_RADIUS_DP, pal.card, tone, (CarDims.ACCENT_STROKE_DP * density).toInt())
         shapeView.set(s.shape, tone)
     }
 
@@ -474,6 +553,126 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
             paint.color = tone
             paint.strokeWidth = 4 * d
             c.drawPath(path, paint)
+        }
+    }
+}
+
+/** Mały panel na ekranie startowym (bez trasy): godzina, prędkość i wysokość, jak na telefonie. */
+internal class CarIdlePanel(ctx: Context, private val density: Float) {
+    private val clock = TextView(ctx).apply { textSize = 34f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
+    private val speed = TextView(ctx).apply { textSize = 34f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
+    private val speedUnit = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 600); includeFontPadding = false; text = "km/h" }
+    private val alt = TextView(ctx).apply { textSize = 17f; typeface = carFont(ctx, false, 600); includeFontPadding = false }
+    val view = LinearLayout(ctx)
+    private var light: Boolean? = null
+    private var seps: List<View> = emptyList()
+    private val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+
+    init {
+        val d = density
+        view.orientation = LinearLayout.HORIZONTAL
+        view.gravity = Gravity.CENTER_VERTICAL
+        view.setPadding((16 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
+        view.visibility = View.GONE
+        fun sep() = View(ctx).also { it.layoutParams = LinearLayout.LayoutParams((1 * d).toInt().coerceAtLeast(1), (34 * d).toInt()).apply { setMargins((14 * d).toInt(), 0, (14 * d).toInt(), 0) } }
+        val speedBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            addView(speed); addView(speedUnit, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (4 * d).toInt() })
+        }
+        seps = listOf(sep(), sep())
+        view.addView(clock); view.addView(seps[0]); view.addView(speedBox); view.addView(seps[1]); view.addView(alt)
+    }
+
+    fun update(state: NavSession.State, isLight: Boolean) {
+        val show = !state.navigating && !state.arrived
+        view.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) return
+        val p = CarPalette(isLight)
+        if (light != isLight) {
+            light = isLight
+            view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
+            clock.setTextColor(p.text); speed.setTextColor(p.text)
+            speedUnit.setTextColor(p.sub); alt.setTextColor(p.sub)
+            seps.forEach { it.setBackgroundColor(p.outline) }
+        }
+        clock.text = fmt.format(java.util.Date())
+        speed.text = (state.speedKmh ?: 0).toString()
+        val a = state.altitudeM
+        alt.text = if (a != null) "▲ ${Math.round(a)} m" else ""
+        alt.visibility = if (a != null) View.VISIBLE else View.GONE
+        seps[1].visibility = alt.visibility
+    }
+}
+
+/**
+ * Małe powiadomienie „Dodać stację do trasy?” z przyciskami Dodaj / Anuluj, rysowane na mapie auta
+ * (zamiast pełnoekranowego szablonu hosta, który zasłaniał całą nawigację). Znika samo po kilkunastu sekundach.
+ */
+internal class CarStationPrompt(ctx: Context, private val density: Float) {
+    val view = LinearLayout(ctx)
+    private val title = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
+    private val name = TextView(ctx).apply {
+        textSize = 20f; typeface = carFont(ctx, true, 800); includeFontPadding = false
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val accept = TextView(ctx)
+    private val decline = TextView(ctx)
+    private var light: Boolean? = null
+
+    init {
+        val d = density
+        view.orientation = LinearLayout.VERTICAL
+        view.setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
+        view.visibility = View.GONE
+        fun button(t: TextView, label: String) = t.apply {
+            text = label; textSize = 17f; typeface = carFont(ctx, true, 800)
+            gravity = Gravity.CENTER; includeFontPadding = false
+            minWidth = (104 * d).toInt(); minHeight = (48 * d).toInt()
+        }
+        button(accept, "DODAJ"); button(decline, "ANULUJ")
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(accept, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(decline, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = (10 * d).toInt() })
+        }
+        view.addView(title)
+        view.addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (2 * d).toInt() })
+        view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (10 * d).toInt() })
+        view.layoutParams = android.widget.FrameLayout.LayoutParams((300 * d).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)
+    }
+
+    fun show(stationName: String, isLight: Boolean) {
+        val p = CarPalette(isLight)
+        if (light != isLight) {
+            light = isLight
+            view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.accent, (CarDims.ACCENT_STROKE_DP * density).toInt())
+            title.setTextColor(p.sub); name.setTextColor(p.text)
+            accept.setTextColor(if (isLight) Color.WHITE else Color.rgb(20, 24, 6))
+            accept.background = carPanelBackground(density, 14f, p.accent, p.accent, 0)
+            decline.setTextColor(p.text)
+            decline.background = carPanelBackground(density, 14f, Color.TRANSPARENT, p.outline, (1.5f * density).toInt())
+        }
+        title.text = "Dodać stację do trasy?"
+        name.text = stationName
+        view.visibility = View.VISIBLE
+    }
+
+    fun hide() { view.visibility = View.GONE }
+    val visible get() = view.visibility == View.VISIBLE
+
+    /** Trafienie stuknięcia (we współrzędnych ekranu auta): 1 = Dodaj, 2 = Anuluj, 0 = reszta panelu, -1 = poza panelem. */
+    fun hit(x: Float, y: Float): Int {
+        if (!visible) return -1
+        fun inside(v: View): Boolean {
+            val loc = IntArray(2)
+            v.getLocationInWindow(loc)
+            return x >= loc[0] && x <= loc[0] + v.width && y >= loc[1] && y <= loc[1] + v.height
+        }
+        return when {
+            inside(accept) -> 1
+            inside(decline) -> 2
+            inside(view) -> 0
+            else -> -1
         }
     }
 }

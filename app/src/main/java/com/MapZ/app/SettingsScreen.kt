@@ -136,26 +136,23 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(unpaved = it))) }
             )
 
-            SectionTitle("Styl mapy")
+            SectionTitle("Motyw")
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ProfilePill("Auto", settings.mapStyle == "auto") {
-                    onSettingsChange(settings.copy(mapStyle = "auto"))
+                ProfilePill("Auto", settings.theme != "light" && settings.theme != "dark") {
+                    onSettingsChange(settings.copy(theme = "auto"))
                 }
-                ProfilePill("Kolor", settings.mapStyle == "liberty") {
-                    onSettingsChange(settings.copy(mapStyle = "liberty"))
+                ProfilePill("Jasny", settings.theme == "light") {
+                    onSettingsChange(settings.copy(theme = "light"))
                 }
-                ProfilePill("Jasna", settings.mapStyle == "positron") {
-                    onSettingsChange(settings.copy(mapStyle = "positron"))
-                }
-                ProfilePill("Ciemna", settings.mapStyle == "dark") {
-                    onSettingsChange(settings.copy(mapStyle = "dark"))
+                ProfilePill("Ciemny", settings.theme == "dark") {
+                    onSettingsChange(settings.copy(theme = "dark"))
                 }
             }
             Text(
-                "Auto: kolorowa w dzień, ciemna wieczorem i w nocy.",
+                "Mapa, panele i ekran Android Auto w jednym motywie. Auto: jasny w dzień, ciemny od zmierzchu do świtu, według słońca w miejscu, w którym jesteś (jak w Mapach Google).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -175,48 +172,7 @@ fun SettingsScreen(
             }
             Text(
                 "Bursztyn to nowy wygląd: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
-                        "Działa razem z wyborem ciemny/jasny poniżej.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            SectionTitle("Wygląd paneli")
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ProfilePill("Ciemny", settings.panelTheme != "light") {
-                    onSettingsChange(settings.copy(panelTheme = "dark"))
-                }
-                ProfilePill("Jasny", settings.panelTheme == "light") {
-                    onSettingsChange(settings.copy(panelTheme = "light"))
-                }
-            }
-            Text(
-                "Menu, ustawienia i panele nawigacji Cockpit. Jasny jest czytelniejszy w pełnym słońcu.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            SectionTitle("Android Auto")
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ProfilePill("Auto", settings.carTheme != "dark" && settings.carTheme != "light") {
-                    onSettingsChange(settings.copy(carTheme = "auto"))
-                }
-                ProfilePill("Ciemny", settings.carTheme == "dark") {
-                    onSettingsChange(settings.copy(carTheme = "dark"))
-                }
-                ProfilePill("Jasny", settings.carTheme == "light") {
-                    onSettingsChange(settings.copy(carTheme = "light"))
-                }
-            }
-            Text(
-                "Mapa i panele na ekranie samochodu. Auto: ciemne w nocy i jasne w dzień, zgodnie z samochodem. Ciemny: zawsze ciemne, także w dzień.",
+                        "Działa razem z motywem (jasny/ciemny) powyżej.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)

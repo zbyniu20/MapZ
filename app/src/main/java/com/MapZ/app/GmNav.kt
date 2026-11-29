@@ -136,8 +136,13 @@ fun parseInstruction(text: String): InstructionParts {
  * Rodzaj ikony manewru: 1 = zjazd z autostrady, 0 = zwykły manewr (po początku tekstu polecenia).
  * Wjazd na autostradę ma zwykłą strzałkę skrętu (pokazuje, w którą stronę skręcasz na rampę), a nie ikonę włączania się do ruchu.
  */
-fun rampKind(text: String?): Int {
+fun rampKind(text: String?, sign: Int = Int.MIN_VALUE): Int {
     val lead = text?.let { parseInstruction(it).lead } ?: return 0
+    // Rondo: numer zjazdu wybiera kształt ikony (w kind, od ROUND_KIND)
+    if (sign == Sign.ROUNDABOUT) {
+        val n = Regex("(\\d+)\\.").find(lead)?.groupValues?.get(1)?.toIntOrNull()
+        return if (n != null) CockpitManeuverIcons.ROUND_KIND + n else 0
+    }
     return if (lead.startsWith("Zjedź zjazdem")) 1 else 0
 }
 
@@ -774,7 +779,7 @@ private fun CockpitTurnCard(
                 }
                 // Własna ikona manewru w stylu Cockpit (limonkowa trasa + drogi skrzyżowania w tle);
                 // zjazd i wjazd na autostradę mają osobną ikonę (główna droga prosto, trasa odchodzi lub dołącza)
-                CockpitManeuverIcon(sign, if (land) 46 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text))
+                CockpitManeuverIcon(sign, if (land) 46 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text, sign))
             }
             Spacer(Modifier.width(if (land) 12.dp else 16.dp))
             Column(modifier = Modifier.weight(1f)) {

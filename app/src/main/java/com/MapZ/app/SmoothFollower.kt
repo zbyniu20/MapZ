@@ -24,7 +24,8 @@ data class FollowFrame(
     val moveCamera: Boolean,
     val along: Double? = null,      // pozycja na trasie (metry od startu), gdy jedziesz po trasie
     val routeGen: Int = 0,          // numer trasy (zmienia się po przeliczeniu)
-    val speedMps: Double? = null    // prędkość z GPS (m/s): dzięki niej ruch płynie dalej między odczytami
+    val speedMps: Double? = null,   // prędkość z GPS (m/s): dzięki niej ruch płynie dalej między odczytami
+    val northUp: Boolean = false    // true: bearing to tylko kierunek jazdy (strzałka), a kamera zostaje skierowana na północ
 )
 
 /**
@@ -264,7 +265,8 @@ class SmoothFollower(
                 moveCamera = t.moveCamera,
                 along = if (inRoute) sAlong else null,
                 routeGen = if (inRoute) routeGen else 0,
-                speedMps = t.speedMps
+                speedMps = t.speedMps,
+                northUp = t.northUp
             )
         )
         return !settled

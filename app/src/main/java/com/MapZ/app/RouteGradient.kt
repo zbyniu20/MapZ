@@ -17,6 +17,7 @@ import org.maplibre.geojson.Point
 object RouteGradient {
 
     private val COOL = android.graphics.Color.parseColor(CURVY_COOL)
+    private val COOL_VIVID = android.graphics.Color.parseColor("#22B5FF")   // nasycony błękit trasy w aucie: odcina się od szarych dróg
     private val COOL_ON_DARK = android.graphics.Color.parseColor("#8FD8FF")   // jaśniejszy błękit na ciemnej mapie
     private val MID: Int get() = android.graphics.Color.parseColor(CURVY_MID)
     private val HOT = android.graphics.Color.parseColor(CURVY_HOT)
@@ -86,7 +87,7 @@ object RouteGradient {
      */
     fun apply(
         style: Style, stops: List<Pair<Double, Double>>, drawT: Double, classic: Boolean, dark: Boolean,
-        passedT: Double = 0.0
+        passedT: Double = 0.0, vivid: Boolean = false
     ) {
         try {
             val t = drawT.coerceIn(0.0, 1.0)
@@ -98,7 +99,7 @@ object RouteGradient {
                 lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed)
                 casingHex = if (dark) "#0B5C70" else "#1B0F9E"
             } else {
-                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark) }, t, passed)
+                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed)
                 casingHex = if (dark) "#05070A" else "#1C1F24"
             }
             val casing = android.graphics.Color.parseColor(casingHex)
@@ -128,9 +129,9 @@ object RouteGradient {
      * Kolor dla krętości 0..2: niebieski → limonka → czerwony, z płynnym przejściem.
      * Na ciemnej (granatowej) mapie prosty odcinek jest jaśniejszym błękitem, żeby nie zlewał się z tłem.
      */
-    private fun colorFor(v: Double, dark: Boolean): Int {
+    private fun colorFor(v: Double, dark: Boolean, vivid: Boolean = false): Int {
         val x = v.coerceIn(0.0, 2.0)
-        val cool = if (dark) COOL_ON_DARK else COOL
+        val cool = if (dark) (if (vivid) COOL_VIVID else COOL_ON_DARK) else COOL
         return if (x <= 1.0) mix(cool, MID, x) else mix(MID, HOT, x - 1.0)
     }
 

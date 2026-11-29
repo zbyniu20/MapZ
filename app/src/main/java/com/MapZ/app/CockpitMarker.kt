@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.SweepGradient
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -21,6 +22,103 @@ object CockpitMarker {
     private val LIME: Int get() = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()
     /** Kolor akcentu z przezroczystością [alpha] (0-255) */
     private fun lime(alpha: Int): Int = (alpha shl 24) or (LIME and 0xFFFFFF)
+
+    /**
+     * Flaga mety w punkcie końcowym: maszt z falującą szachownicą i białą obwódką (czytelna na jasnej i ciemnej mapie).
+     * Siatka 100 × 120, maszt stoi na środku dolnej krawędzi (kotwica „bottom” warstwy), skalowana do [sizePx] szerokości.
+     */
+    fun flag(sizePx: Int): Bitmap {
+        val w = sizePx
+        val h = (sizePx * 1.2f).toInt()
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(w / 100f, h / 120f)
+        val px = 50f
+        // Cień przy podstawie masztu
+        c.drawOval(RectF(px - 16f, 111f, px + 16f, 120f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xA0000000.toInt(); maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+        })
+        val cols = 4; val rows = 3; val cw = 11f; val ch = 11f
+        val x0 = px + 3f; val y0 = 10f
+        fun wave(col: Float) = 3.2f * Math.sin((col * 1.1f).toDouble()).toFloat()
+        // Biała obwódka: maszt i cała flaga nieco powiększone
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 5f; strokeJoin = Paint.Join.ROUND }
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+        val flagPath = Path().apply {
+            moveTo(x0, y0)
+            var col = 0f
+            while (col <= cols) { lineTo(x0 + col * cw, y0 + wave(col)); col += 0.5f }
+            lineTo(x0 + cols * cw, y0 + rows * ch + wave(cols.toFloat()))
+            col = cols.toFloat()
+            while (col >= 0f) { lineTo(x0 + col * cw, y0 + rows * ch + wave(col)); col -= 0.5f }
+            close()
+        }
+        val pole = RectF(px - 3f, 6f, px + 3f, 114f)
+        c.drawRoundRect(pole, 3f, 3f, outline)
+        c.drawPath(flagPath, outline)
+        c.drawRoundRect(pole, 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1F24.toInt() })
+        c.drawCircle(px, 8f, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIME })
+        // Szachownica: każda komórka jako czworokąt z falą, żeby flaga wyglądała jak na wietrze
+        val dark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF141A06.toInt() }
+        c.drawPath(flagPath, fill)
+        for (i in 0 until cols) for (j in 0 until rows) {
+            if ((i + j) % 2 != 0) continue
+            val xa = x0 + i * cw; val xb = x0 + (i + 1) * cw
+            val q = Path().apply {
+                moveTo(xa, y0 + j * ch + wave(i.toFloat())); lineTo(xb, y0 + j * ch + wave(i + 1f))
+                lineTo(xb, y0 + (j + 1) * ch + wave(i + 1f)); lineTo(xa, y0 + (j + 1) * ch + wave(i.toFloat())); close()
+            }
+            c.drawPath(q, dark)
+        }
+        return bmp
+    }
+
+    /**
+     * Pinezka punktu pośredniego: grafitowa kropla z akcentowym pierścieniem i w środku numerem [number] albo,
+     * gdy [fuel], dystrybutorem (dodana stacja paliw). Ten sam kształt co [pin], szerokość [sizePx].
+     */
+    fun viaPin(sizePx: Int, number: Int, fuel: Boolean): Bitmap {
+        val h = (sizePx * 1.32f).toInt()
+        val bmp = Bitmap.createBitmap(sizePx, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(sizePx / 100f, sizePx / 100f)
+        val cx = 50f; val cy = 46f; val r = 34f; val tipY = 122f
+        fun drop(radius: Float, tip: Float): Path {
+            val d = tip - cy
+            val a = Math.acos((radius / d).toDouble())
+            val sx = (radius * Math.sin(a)).toFloat()
+            val sy = (radius * Math.cos(a)).toFloat()
+            return Path().apply {
+                moveTo(cx - sx, cy + sy); lineTo(cx, tip); lineTo(cx + sx, cy + sy); close()
+                addCircle(cx, cy, radius, Path.Direction.CW)
+            }
+        }
+        c.drawOval(RectF(cx - 17f, tipY - 4f, cx + 17f, tipY + 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xA0000000.toInt(); maskFilter = BlurMaskFilter(4f, BlurMaskFilter.Blur.NORMAL)
+        })
+        c.drawPath(drop(r + 5f, tipY + 4f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
+        c.drawPath(drop(r, tipY), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1F24.toInt() })
+        c.drawCircle(cx, cy, r - 6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIME; style = Paint.Style.STROKE; strokeWidth = 4f })
+        if (fuel) {
+            // Dystrybutor: korpus z oknem, wąż i dysza
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+            c.drawRoundRect(RectF(cx - 12f, cy - 15f, cx + 5f, cy + 15f), 3f, 3f, p)
+            c.drawRect(RectF(cx - 8.5f, cy - 11f, cx + 1.5f, cy - 3f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1F24.toInt() })
+            c.drawRect(RectF(cx - 14f, cy + 13f, cx + 7f, cy + 17f), p)
+            val hose = Path().apply {
+                moveTo(cx + 5f, cy - 8f); lineTo(cx + 12f, cy - 8f); lineTo(cx + 12f, cy + 6f)
+            }
+            c.drawPath(hose, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 3.2f; strokeJoin = Paint.Join.ROUND })
+            c.drawCircle(cx + 12f, cy + 8f, 3.2f, p)
+        } else {
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFFFFF.toInt(); textAlign = Paint.Align.CENTER; textSize = 36f
+                typeface = MapFonts.numbers(800) ?: android.graphics.Typeface.DEFAULT_BOLD
+            }
+            c.drawText(number.toString(), cx, cy - (tp.fontMetrics.ascent + tp.fontMetrics.descent) / 2f, tp)
+        }
+        return bmp
+    }
 
     /** Strzałka pojazdu. Siatka 128 × 128, skalowana do [sizePx]. */
     fun puck(sizePx: Int): Bitmap {
@@ -38,19 +136,30 @@ object CockpitMarker {
             maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
         }
         c.drawCircle(cx, cy + 4f, rOuter, shadow)
-        // Biała obwódka
-        c.drawCircle(cx, cy, rOuter, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
-        // Ciemna tarcza z lekkim rozjaśnieniem u góry (głębia)
+        // Metalowa obwódka (szczotkowane srebro z odblaskiem po skosie), a nie płaska biała kreska
+        c.drawCircle(cx, cy, rOuter, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = SweepGradient(cx, cy,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFC9CDD2.toInt(), 0xFFF4F5F6.toInt(), 0xFF9FA4AB.toInt(), 0xFFFFFFFF.toInt()),
+                floatArrayOf(0f, 0.28f, 0.52f, 0.78f, 1f))
+        })
+        // Ciemna tarcza z głębią (jaśniej u góry)
         c.drawCircle(cx, cy, rInner, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx, cy - 14f, rInner * 1.25f,
-                0xFF2E343D.toInt(), 0xFF14171C.toInt(), Shader.TileMode.CLAMP)
+            shader = RadialGradient(cx, cy - 16f, rInner * 1.3f,
+                0xFF333A44.toInt(), 0xFF0F1216.toInt(), Shader.TileMode.CLAMP)
         })
-        // Cienki limonkowy pierścień przy krawędzi tarczy
-        c.drawCircle(cx, cy, rInner - 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = lime(0x55)
+        // Cienki pierścień akcentu przy krawędzi tarczy (bursztyn albo limonka)
+        c.drawCircle(cx, cy, rInner - 3.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (CockpitMode.amber) 0x77FFB000 else lime(0x66)
             style = Paint.Style.STROKE
-            strokeWidth = 2f
+            strokeWidth = 1.8f
         })
+        // Znaczniki stron świata co 90° przy krawędzi tarczy: tarcza wygląda jak przyrząd, nie guzik
+        val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND }
+        for (k in 1..3) {
+            val a = Math.toRadians(90.0 * k)
+            c.drawLine(cx + (rInner - 9f) * Math.cos(a).toFloat(), cy + (rInner - 9f) * Math.sin(a).toFloat(),
+                cx + (rInner - 5.5f) * Math.cos(a).toFloat(), cy + (rInner - 5.5f) * Math.sin(a).toFloat(), tick)
+        }
 
         // Strzałka kierunku jazdy wewnątrz tarczy, z fasetami (lewa ciemniejsza, prawa jaśniejsza)
         val tipX = 64f; val tipY = 22f
@@ -59,6 +168,11 @@ object CockpitMarker {
         val arrow = Path().apply {
             moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); lineTo(wlX, wingY); close()
         }
+        // Miękka poświata pod strzałką
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (CockpitMode.amber) 0x66FFB000 else lime(0x55)
+            maskFilter = BlurMaskFilter(6f, BlurMaskFilter.Blur.NORMAL)
+        })
         val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }
         val right = Path().apply { moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); close() }
         c.drawPath(left, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -74,6 +188,13 @@ object CockpitMarker {
             strokeWidth = 1.6f
             strokeJoin = Paint.Join.ROUND
         })
+        // Odblask szkła na górze tarczy: półprzezroczysty łuk, przycięty do tarczy
+        c.save()
+        c.clipPath(Path().apply { addCircle(cx, cy, rInner, Path.Direction.CW) })
+        c.drawOval(RectF(cx - 40f, cy - 56f, cx + 40f, cy - 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, cy - 56f, 0f, cy - 6f, 0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        })
+        c.restore()
         return bmp
     }
 

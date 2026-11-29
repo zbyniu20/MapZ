@@ -38,6 +38,7 @@ object NavSession {
         val progress: NavProgress? = null,
         val route: RouteResult? = null,
         val waypoints: List<Waypoint> = emptyList(),
+        val stopsAhead: List<GeoPoint> = emptyList(),   // przystanki pośrednie jeszcze przed nami (bez celu), w kolejności jazdy
         val profile: String = "kreta",
         val location: GeoPoint? = null,
         val bearing: Double = 0.0,
@@ -124,6 +125,7 @@ object NavSession {
     private val announcedCurves = mutableSetOf<Double>()
     private val announcedCameras = mutableSetOf<Double>()
     private var arrivalStopScheduled = false
+    private var nearEndSince = 0L      // od kiedy jesteśmy mniej niż ARRIVE_NEAR_M od celu (0 = nie jesteśmy)
     private var fuelJob: Job? = null
     private var fuelRoute: RouteResult? = null     // trasa, dla której mamy (lub liczymy) stacje
     private var fuelCoveredToM = 0.0               // do jakiej odległości od startu trasy stacje są już wczytane
@@ -506,7 +508,7 @@ object NavSession {
         update {
             it.copy(
                 navigating = true, arrived = false, progress = null, route = route,
-                waypoints = waypoints, profile = profile, rerouting = false, planning = false,
+                waypoints = waypoints, stopsAhead = remaining.dropLast(1).toList(), profile = profile, rerouting = false, planning = false,
                 message = null, simulate = s.simulate, voiceOn = s.voiceOn, voiceMode = s.voiceMode
             )
         }
@@ -755,7 +757,7 @@ object NavSession {
 
         val wps = st.waypoints.toMutableList()
         wps.add((wps.size - 1).coerceAtLeast(0), Waypoint(point, label))
-        update { it.copy(waypoints = wps) }
+        update { it.copy(waypoints = wps, stopsAhead = remaining.dropLast(1).toList()) }
 
         say("Dodano przystanek")
         reroute(from, force = true)
@@ -907,8 +909,14 @@ object NavSession {
             remaining.removeAt(0)
             if (viaAlongs.isNotEmpty()) viaAlongs.removeAt(0)
         }
+        if (next.stopsAhead.size != remaining.size - 1) next = next.copy(stopsAhead = remaining.dropLast(1).toList())
 
-        if (pr.arrived) {
+        // GPS często staje 30-50 m przed celem: po chwili postoju (albo po dłuższym czasie blisko celu) kończymy nawigację sami
+        val arriveNowMs = System.currentTimeMillis()
+        if (pr.remainingM < NavTuning.ARRIVE_NEAR_M) { if (nearEndSince == 0L) nearEndSince = arriveNowMs } else nearEndSince = 0L
+        val finishedNear = NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, arriveNowMs, speed)
+        if (pr.arrived || finishedNear) {
+            nearEndSince = 0L
             _state.value = next.copy(arrived = true)
             say("Jesteś u celu", important = true)
             stopSimulation()

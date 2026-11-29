@@ -66,6 +66,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
@@ -251,7 +252,7 @@ fun MapScreen(mapView: MapView) {
     // --- Mapa ---
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyle by remember { mutableStateOf<Style?>(null) }
-    val hourNow = rememberHourNow()   // zegar do automatycznego stylu mapy (dzień / noc)
+    val minuteNow = rememberMinuteNow()   // zegar do automatycznego motywu (dzień / noc według słońca)
     var following by remember { mutableStateOf(true) }
 
     // --- Mapy offline ---
@@ -1027,12 +1028,13 @@ fun MapScreen(mapView: MapView) {
     // Pozycja do liczenia słońca zaokrąglona do 0,5° (ok. 50 km): styl mapy nie przeliczany przy każdym odczycie GPS
     val sunLat = nav.location?.let { Math.round(it.lat * 2) / 2.0 }
     val sunLon = nav.location?.let { Math.round(it.lon * 2) / 2.0 }
-    val effectiveStyle = if (settings.mapStyle == "auto") {
-        // Bursztyn z ciemnymi panelami: ciemna mapa o każdej porze, jak na ekranie Android Auto
-        if (settings.uiStyle == "amber" && settings.panelTheme != "light") "dark"
-        // Jasno według słońca w Twoim miejscu i dniu roku (zimą ciemno już po 16, latem widno do 21), bez pozycji: stałe godziny
-        else if (SunTimes.isDaylight(System.currentTimeMillis(), sunLat, sunLon, hourNow)) "liberty" else "dark"
-    } else settings.mapStyle
+    // Jeden motyw (Auto / Jasny / Ciemny) dla mapy i paneli; Auto = słońce w Twoim miejscu i dniu roku (zimą ciemno już po 16),
+    // bez pozycji: stałe godziny
+    val themeDark = SunTimes.isDark(
+        settings.theme, minuteNow, sunLat, sunLon,
+        java.util.Calendar.getInstance().apply { timeInMillis = minuteNow }.get(java.util.Calendar.HOUR_OF_DAY)
+    )
+    val effectiveStyle = if (themeDark) "dark" else "liberty"
 
     // Po zmianie wysokości paneli (np. zwinięcie), obrocie ekranu albo wyborze innego wariantu
     // wszystkie warianty trasy znów mieszczą się w wolnym miejscu
@@ -1148,7 +1150,7 @@ fun MapScreen(mapView: MapView) {
     // Tryb jasny / ciemny całej aplikacji idzie za stylem mapy (jak w Mapach Google)
     LaunchedEffect(effectiveStyle) { ThemeState.dark = effectiveStyle == "dark" }
     // Wygląd paneli Cockpit (ciemny / jasny) wybrany w Ustawieniach
-    LaunchedEffect(settings.panelTheme) { CockpitMode.light = settings.panelTheme == "light" }
+    LaunchedEffect(themeDark) { CockpitMode.light = !themeDark }
     // Styl graficzny: Klasyczny albo Bursztyn (kolory, kształty i pismo wszystkich paneli)
     LaunchedEffect(settings.uiStyle) { CockpitMode.amber = settings.uiStyle == "amber" }
 
@@ -1438,11 +1440,16 @@ fun MapScreen(mapView: MapView) {
     val beaconSign = thenInstr?.sign
     // Pozycja latarni i to, czy jest teraz ukryta: callback klatek kamery chowa ją, gdy wypada pod dolnym panelem
     val beaconPoint = remember { arrayOfNulls<LatLng>(1) }
+    val beaconPlacement = remember { BeaconPlacement() }
     val beaconHidden = remember { booleanArrayOf(false) }
+    val beaconSideRef = remember { intArrayOf(0) }            // strona, po której latarnia jest teraz narysowana (1 = w prawo, -1 = w lewo)
+    val beaconWidthRef = remember { floatArrayOf(0f) }
+    val beaconForced = remember { arrayOfNulls<Pair<GeoPoint, Int>>(1) }   // strona wymuszona, gdy punkt dojechał do krawędzi ekranu
+    var beaconFlip by remember { mutableIntStateOf(0) }
     val cameraPts = remember { mutableListOf<LatLng>() }          // położenia fotoradarów na mapie (do ukrywania ściętych plakietek)
     val cameraAlong = remember { mutableListOf<Double>() }        // położenie każdego radaru wzdłuż trasy (okno widoczności)
     val cameraHidden = remember { arrayOf("") }                 // aktualnie ukryte indeksy (klucz, by nie ustawiać filtra co klatkę)
-    LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign) {
+    LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign, beaconFlip) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
         val showBeacon = !classicNav && thenInstr != null && beaconDist != null
@@ -1457,10 +1464,22 @@ fun MapScreen(mapView: MapView) {
         st.getLayer("next-street")?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
         val density = context.resources.displayMetrics.density
         val night = effectiveStyle == "dark"
+        // Latarnia stoi z boku, po stronie przeciwnej do skrętu i poza linią dalszej trasy (nie zasłania nawigacji)
+        val beaconW = 190f * density
+        val beaconSide0 = map?.let { m ->
+            val turn = nav.progress?.nextInstruction?.sign
+            val left = turn != null && turn in setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
+            beaconPlacement.side(m, nav.route, nextPoint, left, context.resources.displayMetrics.widthPixels, beaconW, beaconW * 0.5f)
+        } ?: 0
+        // Punkt skrętu dojechał do krawędzi ekranu: strona wymuszona w klatce kamery (latarnia nie wychodzi poza ekran)
+        val forced = beaconForced[0]?.takeIf { it.first == nextPoint }?.second
+        val beaconSide = forced ?: beaconSide0
+        beaconSideRef[0] = beaconSide
+        beaconWidthRef[0] = beaconW
         val img = if (showBeacon && thenInstr != null && beaconDist != null) {
             // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
             val thenText = beaconDistanceText(beaconDist)
-            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text), thenText, nextStreet, night, density)
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide)
         } else if (nextStreet != null) {
             ManeuverIcons.streetLabel(nextStreet, night, density, classicNav)
         } else {
@@ -1468,7 +1487,7 @@ fun MapScreen(mapView: MapView) {
         }
         st.addImage("next-street-img", img)
         src.setGeoJson(Feature.fromGeometry(Point.fromLngLat(nextPoint.lon, nextPoint.lat)).also {
-            it.addStringProperty("anchor", if (showBeacon) "bottom" else "bottom-left")
+            it.addStringProperty("anchor", if (!showBeacon) "bottom-left" else if (beaconSide == 1) "bottom-left" else if (beaconSide == -1) "bottom-right" else "bottom")
         })
     }
 
@@ -1548,10 +1567,10 @@ fun MapScreen(mapView: MapView) {
             if (found.isNotEmpty()) return@LaunchedEffect
         }
     }
-    val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, planFuel, viewFuel, shownRoute) {
+    val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, nav.stopsAhead, planFuel, viewFuel, shownRoute) {
         when {
             !settings.showFuel -> emptyList()
-            nav.navigating -> nav.fuel
+            nav.navigating -> nav.fuel.filter { s -> nav.stopsAhead.none { Geo.distance(it, s.point) < 60.0 } }
             else -> {
                 val all = planFuel + viewFuel.filter { v -> planFuel.none { Geo.distance(it.point, v.point) < 60.0 } }
                 // Przy podglądzie trasy kafelek stacji przy samym celu zasłaniałby pinezkę i koniec trasy
@@ -1562,7 +1581,7 @@ fun MapScreen(mapView: MapView) {
     }
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
-    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, nav.navigating) {
+    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, nav.stopsAhead, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, nav.navigating) {
         val style = mapStyle ?: return@LaunchedEffect
         // Zapisany dom i praca jako znaczniki z ikoną (w trakcie jazdy ukryte, żeby nie zaśmiecać mapy)
         style.getSourceAs<GeoJsonSource>(SAVED_SOURCE)?.setGeoJson(
@@ -1579,13 +1598,16 @@ fun MapScreen(mapView: MapView) {
                 }
             )
         )
+        // Cel to flaga, dodana stacja to pinezka z dystrybutorem, pozostałe punkty pośrednie mają kolejne numery
         style.getSourceAs<GeoJsonSource>(WAYPOINT_SOURCE)?.setGeoJson(
-            FeatureCollection.fromFeatures(
-                shownWaypoints.mapIndexed { i, w ->
-                    Feature.fromGeometry(Point.fromLngLat(w.point.lon, w.point.lat)).also {
-                        it.addStringProperty("k", if (i == shownWaypoints.lastIndex) "end" else "via")
-                    }
-                }
+            if (nav.navigating) WaypointMarkers.collection(
+                null,
+                nav.stopsAhead.map { p -> Waypoint(p, nav.waypoints.firstOrNull { it.point == p }?.label ?: "") },
+                nav.waypoints.lastOrNull()?.point
+            ) else WaypointMarkers.collection(
+                shownWaypoints.firstOrNull()?.takeIf { shownWaypoints.size > 1 }?.point,
+                shownWaypoints.drop(1).dropLast(1),
+                shownWaypoints.lastOrNull()?.point
             )
         )
         // Linia trasy (ROUTE_SOURCE) jest ustawiana niżej, razem z gradientem i animacją rysowania
@@ -1710,6 +1732,26 @@ fun MapScreen(mapView: MapView) {
                     // Dymek wystaje nad swoją kotwicę, stąd zapas: ok. 36% wysokości
                     val by = m.projection.toScreenLocation(bp).y
                     val hide = by > mapView.height - navPanelPx || by < mapView.height * 0.36f
+                    // Latarnia dojechała do krawędzi ekranu (zakręt po lewej/prawej): przechodzi na stronę, na której się mieści
+                    val bxy = m.projection.toScreenLocation(bp)
+                    val cs = beaconSideRef[0]
+                    val bw = beaconWidthRef[0]
+                    if (cs != 0 && bw > 0f) {
+                        val wv = mapView.width
+                        val fitsRight = bxy.x + bw <= wv
+                        val fitsLeft = bxy.x - bw >= 0f
+                        val want = when {
+                            cs == 1 && !fitsRight && fitsLeft -> -1
+                            cs == -1 && !fitsLeft && fitsRight -> 1
+                            else -> 0
+                        }
+                        val np = GeoPoint(bp.latitude, bp.longitude)
+                        if (want != 0) {
+                            beaconForced[0] = np to want
+                            beaconSideRef[0] = want
+                            beaconFlip++
+                        }
+                    }
                     if (hide != beaconHidden[0]) {
                         beaconHidden[0] = hide
                         st.getLayer("next-street")?.setProperties(
@@ -1810,7 +1852,7 @@ fun MapScreen(mapView: MapView) {
         // MapZ pokazywał ok. 1,5-2x mniejszy obszar). Ujemna wartość = mapa dalej. Do strojenia: -0.5 ... -1.0
         // Teraz zoom zależy od rodzaju drogi (roadClassZoom), więc dodatkowa korekta jest zerowa.
         // Pokrętło: -0.3 = mapa trochę dalej, +0.3 = trochę bliżej (wszystkie drogi naraz).
-        val navZoomOffset = 0.0
+        val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
         // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
         // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
         var coverComp = 0.0
@@ -2462,7 +2504,7 @@ fun MapScreen(mapView: MapView) {
                             map?.projection?.visibleRegion?.latLngBounds?.let { bounds ->
                                 val stamp = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.forLanguageTag("pl-PL"))
                                     .format(java.util.Date())
-                                offline.download("Obszar $stamp", bounds, 14.0, settings.mapStyle)
+                                offline.download("Obszar $stamp", bounds, 14.0, "auto")
                             }
                         },
                         onDownloadRoute = {
@@ -2470,12 +2512,12 @@ fun MapScreen(mapView: MapView) {
                                 if (r.points.size >= 2) {
                                     val bounds = LatLngBounds.Builder()
                                         .includes(r.points.map { LatLng(it.lat, it.lon) }).build()
-                                    offline.download("Trasa: ${waypoints.lastOrNull()?.label ?: ""}", bounds, 14.0, settings.mapStyle)
+                                    offline.download("Trasa: ${waypoints.lastOrNull()?.label ?: ""}", bounds, 14.0, "auto")
                                 }
                             }
                         },
                         onDownloadNetherlands = {
-                            offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, settings.mapStyle)
+                            offline.download("Holandia", LatLngBounds.from(53.7, 7.3, 50.7, 3.2), 12.0, "auto")
                         },
                         onBack = { backFromMenuScreen() }
                     )

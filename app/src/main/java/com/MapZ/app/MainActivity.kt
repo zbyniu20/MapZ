@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        MapFonts.appContext = applicationContext
         super.onCreate(savedInstanceState)
 
         // Android 12+: systemowy ekran startowy znika miękko (bez cięcia), bo zaraz po nim rusza animowany SplashIntro
@@ -56,7 +57,10 @@ class MainActivity : ComponentActivity() {
 
         // Wygląd paneli (ciemny / jasny) ustawiony przed pierwszą klatką
         val startSettings = AppStorage(this).loadSettings()
-        CockpitMode.light = startSettings.panelTheme == "light"
+        CockpitMode.light = !SunTimes.isDark(
+            startSettings.theme, System.currentTimeMillis(), null, null,
+            java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        )
         CockpitMode.amber = startSettings.uiStyle == "amber"
 
         enableEdgeToEdge()

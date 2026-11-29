@@ -34,5 +34,15 @@ object SunTimes {
     fun isDaylight(timeMs: Long, lat: Double?, lon: Double?, fallbackHour: Int): Boolean =
         if (lat == null || lon == null) fallbackHour in 7..19 else elevationDeg(timeMs, lat, lon) > -3.0
 
+    /**
+     * Jeden motyw dla mapy, paneli i ekranu samochodu: "light" / "dark" wprost, a "auto" według słońca
+     * w danym miejscu i dniu (jak w Mapach Google: ciemno od zmierzchu do świtu).
+     */
+    fun isDark(theme: String, timeMs: Long, lat: Double?, lon: Double?, fallbackHour: Int): Boolean = when (theme) {
+        "dark" -> true
+        "light" -> false
+        else -> !isDaylight(timeMs, lat, lon, fallbackHour)
+    }
+
     private fun mod(x: Double, m: Double): Double = ((x % m) + m) % m
 }

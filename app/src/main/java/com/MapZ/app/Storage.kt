@@ -40,6 +40,7 @@ data class AppSettings(
     val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
     val rideMode: Boolean = false,
     val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
+    val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
     val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
     val carTheme: String = "auto",      // Android Auto: "auto" (jak dzień/noc samochodu), "dark" (zawsze ciemny) albo "light"
     val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
@@ -136,6 +137,7 @@ class AppStorage(context: Context) {
         showTraffic = prefs.getBoolean("set_traffic", true),
         rideMode = prefs.getBoolean("set_ride", false),
         navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
+        theme = prefs.getString("set_theme", "auto") ?: "auto",
         panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
         carTheme = prefs.getString("set_car_theme", "auto") ?: "auto",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
@@ -161,6 +163,7 @@ class AppStorage(context: Context) {
             .putBoolean("set_traffic", s.showTraffic)
             .putBoolean("set_ride", s.rideMode)
             .putString("set_nav_style", s.navStyle)
+            .putString("set_theme", s.theme)
             .putString("set_panel_theme", s.panelTheme)
             .putString("set_car_theme", s.carTheme)
             .putString("set_ui_style", s.uiStyle)

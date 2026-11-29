@@ -35,4 +35,17 @@ class SunTimesTest {
         assertTrue(SunTimes.isDaylight(0L, null, null, fallbackHour = 12))
         assertFalse(SunTimes.isDaylight(0L, null, null, fallbackHour = 22))
     }
+
+    @Test fun theme_explicitChoicesIgnoreTheSun() {
+        val noon = ms("2026-06-21T10:05:00Z")
+        assertTrue(SunTimes.isDark("dark", noon, warsawLat, warsawLon, 12))
+        assertFalse(SunTimes.isDark("light", ms("2026-12-21T16:30:00Z"), warsawLat, warsawLon, 17))
+    }
+
+    @Test fun theme_autoFollowsTheSun() {
+        assertFalse(SunTimes.isDark("auto", ms("2026-06-21T10:05:00Z"), warsawLat, warsawLon, 12))   // południe: jasny
+        assertTrue(SunTimes.isDark("auto", ms("2026-12-21T16:30:00Z"), warsawLat, warsawLon, 17))    // po zmierzchu: ciemny
+        assertTrue(SunTimes.isDark("auto", 0L, null, null, 23))                                       // bez pozycji: stałe godziny
+        assertFalse(SunTimes.isDark("auto", 0L, null, null, 12))
+    }
 }

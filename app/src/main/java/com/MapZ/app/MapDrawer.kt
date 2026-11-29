@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,7 +66,8 @@ fun MapDrawerContent(
         drawerShape = if (CockpitMode.amber) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
         drawerContainerColor = Cockpit.Panel,
         drawerContentColor = Cockpit.Text,
-        drawerTonalElevation = 0.dp
+        drawerTonalElevation = 0.dp,
+        windowInsets = androidx.compose.foundation.layout.WindowInsets(0)   // nagłówek sięga pod pasek stanu, bez białego pasa u góry
     ) {
         // Przewijanie: w poziomie wszystkie pozycje menu nie mieszczą się na ekranie
         Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
@@ -88,6 +90,7 @@ fun MapDrawerContent(
                             size = androidx.compose.ui.geometry.Size(size.width, h)
                         )
                     }
+                    .statusBarsPadding()
                     .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

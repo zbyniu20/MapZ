@@ -30,6 +30,9 @@ object CockpitManeuverIcons {
 
     private val cache = mutableMapOf<String, Bitmap>()
 
+    /** Rodzaj ikony ≥ tej wartości na rondzie oznacza numer zjazdu: kind = ROUND_KIND + numer. */
+    const val ROUND_KIND = 10
+
     /** Kształt manewru w ułamkach rozmiaru (0..1, y w dół): trasa, drogi w tle, ewentualne rondo (x, y, promień). */
     private class Shape(val route: String, val context: List<String>, val ring: FloatArray?)
 
@@ -47,6 +50,25 @@ object CockpitManeuverIcons {
         Sign.U_TURN_RIGHT -> Shape("M 0.34 0.92 L 0.34 0.48 C 0.34 0.18 0.7 0.18 0.7 0.48 L 0.7 0.52", listOf(), null)
         Sign.ROUNDABOUT -> Shape("M 0.5 0.95 L 0.5 0.74 C 0.59 0.74 0.66 0.67 0.66 0.58 C 0.66 0.49 0.59 0.42 0.5 0.42 L 0.5 0.28", listOf(), floatArrayOf(0.5f, 0.58f, 0.16f))
         else -> null
+    }
+
+    /**
+     * Rondo z zaznaczonym zjazdem [exit] (1 = pierwszy w prawo, 2 = prosto, 3 = w lewo, 4+ = zawracanie): wjazd od dołu,
+     * objazd w prawo (ruch prawostronny) i wyjazd w stronę tego zjazdu. Zakładamy skrzyżowanie czteroramienne.
+     */
+    private fun roundaboutShape(exit: Int): Shape {
+        val cx = 0.5f; val cy = 0.58f; val r = 0.16f
+        val target = 90.0 - 90.0 * exit.coerceIn(1, 4).let { if (it == 4) 3.78 else it.toDouble() }
+        val sb = StringBuilder("M 0.5 0.95 L 0.5 0.74")
+        var a = 90.0
+        while (a > target) {
+            a = (a - 12.0).coerceAtLeast(target)
+            val rad = Math.toRadians(a)
+            sb.append(" L ").append(cx + r * Math.cos(rad).toFloat()).append(' ').append(cy + r * Math.sin(rad).toFloat())
+        }
+        val rad = Math.toRadians(target)
+        sb.append(" L ").append(cx + (r + 0.15f) * Math.cos(rad).toFloat()).append(' ').append(cy + (r + 0.15f) * Math.sin(rad).toFloat())
+        return Shape(sb.toString(), listOf(), floatArrayOf(cx, cy, r))
     }
 
     /** Zjazd z autostrady (kind = 1) i wjazd na nią (kind = 2): główna droga biegnie prosto, a trasa odchodzi od niej lub dołącza do niej. */
@@ -105,14 +127,14 @@ object CockpitManeuverIcons {
             Sign.FINISH -> drawFinish(c, s, color, route)
             Sign.VIA_REACHED -> drawVia(c, s, color, route)
             else -> {
-                val shape = (if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
+                val shape = (if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) roundaboutShape(kind - ROUND_KIND) else if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
                 shape.ring?.let { r ->
                     val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f }
                     c.drawCircle(r[0] * s, r[1] * s, r[2] * s, ringPaint)
                 }
                 // Zwykłe skręty (lewo, prawo, lekko, ostro) są czystą strzałką bez dróg w tle: tylko by zaśmiecały ikonę.
                 // Drogi w tle zostają tam, gdzie samo rozwidlenie jest informacją: „trzymaj się lewej/prawej” i zjazdy/wjazdy.
-                val fork = kind != 0 || sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
+                val fork = (kind != 0 && kind < ROUND_KIND) || sign == Sign.KEEP_LEFT || sign == Sign.KEEP_RIGHT
                 if (fork) shape.context.forEach { c.drawPath(parse(it, s).path, context) }
                 val parsed = parse(shape.route, s)
                 // Grot strzałki na końcu trasy, w kierunku ostatniego odcinka

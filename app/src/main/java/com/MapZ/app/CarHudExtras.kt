@@ -43,7 +43,7 @@ internal class CarLaneRow(ctx: Context, density: Float) {
         private val pad = 10f * d
         private var hint: String? = null
         private val hintPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = carFont(ctx, false, 700)
             textSize = 20f * d
         }
         private val hintH get() = if (hint != null) 30f * d else 0f
@@ -177,7 +177,7 @@ internal class LimitSignView(ctx: Context) : View(ctx) {
         c.drawCircle(cx, cy, r - p.strokeWidth / 2f, p)
         p.style = Paint.Style.FILL
         p.color = Color.rgb(20, 24, 28)
-        p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        p.typeface = carFont(context, true, 800)
         p.textAlign = Paint.Align.CENTER
         val txt = lim.toString()
         p.textSize = r * if (txt.length >= 3) 0.78f else 1.0f
@@ -212,7 +212,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
     private val badge = BadgeView(ctx)
     private val label = TextView(ctx).apply {
         textSize = 24f
-        setTypeface(typeface, Typeface.BOLD)
+        typeface = carFont(ctx, false, 700)
         includeFontPadding = false
         maxLines = 2
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -246,6 +246,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
         label.text = "$text$dist"
         label.setTextColor(pal.text)
         val hazardLine = Color.argb(184, Color.red(accent), Color.green(accent), Color.blue(accent))
+        view.elevation = 12f * density
         view.background = if (CockpitMode.amber) carPanelBackground(density, 16f, pal.card, hazardLine, (2 * density).toInt())
         else GradientDrawable().apply {
             cornerRadius = 200f
@@ -316,5 +317,45 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
                 BadgeKind.DOT -> c.drawCircle(cx, cy, 3f * u, p)
             }
         }
+    }
+}
+
+/**
+ * Czerwona poświata przy krawędziach mapy przy mocnym przekroczeniu limitu (jak na telefonie).
+ * Statyczny gradient, tylko płynnie wchodzi i znika: nic nie pulsuje ani nie miga.
+ */
+internal class EdgeGlowView(ctx: Context) : View(ctx) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    var color: Int = Color.rgb(229, 57, 53)
+        set(v) { field = v; shaderW = -1 }
+    /** Jasny motyw: poświata słabsza, bo na jasnej mapie czerwień łatwo robi się różowa i męcząca. */
+    var strength = 1f
+        set(v) { if (v != field) { field = v; shaderW = -1; invalidate() } }
+    private var shaderW = -1
+    private var shaderH = -1
+
+    init { alpha = 0f; visibility = GONE }
+
+    /** Pokazuje albo chowa poświatę z krótką animacją. */
+    fun setActive(on: Boolean) {
+        if (on) {
+            if (visibility != VISIBLE) visibility = VISIBLE
+            animate().alpha(1f).setDuration(300).start()
+        } else if (visibility == VISIBLE) {
+            animate().alpha(0f).setDuration(400).withEndAction { visibility = GONE }.start()
+        }
+    }
+
+    override fun onDraw(c: Canvas) {
+        if (shaderW != width || shaderH != height) {
+            shaderW = width; shaderH = height
+            val r = Math.hypot(width / 2.0, height / 2.0).toFloat()
+            paint.shader = android.graphics.RadialGradient(
+                width / 2f, height / 2f, r,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.argb((125 * strength).toInt(), Color.red(color), Color.green(color), Color.blue(color))),
+                floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
     }
 }

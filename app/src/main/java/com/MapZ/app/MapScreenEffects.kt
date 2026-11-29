@@ -64,6 +64,19 @@ fun KeepScreenOn(enabled: Boolean) {
     }
 }
 
+/** Bieżący czas w ms, odświeżany co minutę: pozwala zmienić motyw dokładnie o zmierzchu, a nie dopiero o pełnej godzinie. */
+@Composable
+fun rememberMinuteNow(): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis() / 60_000L * 60_000L) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            now = System.currentTimeMillis() / 60_000L * 60_000L
+            delay(30_000)
+        }
+    }
+    return now
+}
+
 /** Aktualna godzina (0-23), odświeżana co minutę. Służy do automatycznego stylu mapy dzień / noc. */
 @Composable
 fun rememberHourNow(): Int {
