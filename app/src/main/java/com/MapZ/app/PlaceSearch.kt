@@ -54,8 +54,8 @@ object PlaceSearch {
         }
     }
 
-    /** Adres w danym punkcie (po przytrzymaniu palca na mapie). Funkcja blokująca. */
-    fun reverse(point: GeoPoint): Place? {
+    /** Adres w danym punkcie (po przytrzymaniu palca na mapie). Wołać z wątku IO. */
+    suspend fun reverse(point: GeoPoint): Place? {
         val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
             .addQueryParameter("lat", point.lat.toString())
             .addQueryParameter("lon", point.lon.toString())
@@ -65,7 +65,7 @@ object PlaceSearch {
             .url(url)
             .header("User-Agent", "MotoNav/1.0 (prywatna aplikacja)")
             .build()
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).await().use { response ->
             if (!response.isSuccessful) return null
             val json = JSONObject(response.body?.string() ?: "{}")
             val features = json.optJSONArray("features") ?: return null

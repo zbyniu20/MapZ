@@ -57,7 +57,16 @@ import java.util.TimeZone
 
 class MotoCarAppService : CarAppService() {
     // Aplikacja prywatna: pozwalamy na połączenie z każdym systemem Android Auto
-    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+    // Wersja debugowalna (Android Studio, DHU): każdy host. Wersja wydana (Play, „fast”): tylko znane hosty
+    // Android Auto z listy dołączonej do biblioteki, żeby obca aplikacja nie mogła podpiąć się pod usługę.
+    override fun createHostValidator(): HostValidator =
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        } else {
+            HostValidator.Builder(applicationContext)
+                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                .build()
+        }
 
     override fun onCreateSession(): Session = MotoCarSession()
 }
@@ -527,7 +536,15 @@ class CarRoutePreviewScreen(
                 val pts = waypoints.map { it.point }
                 val result = coroutineScope {
                     profiles.map { prof ->
-                        prof to async(Dispatchers.IO) { runCatching { RouteApi.route(pts, prof, avoid) }.getOrNull() }
+                        prof to async(Dispatchers.IO) {
+                            try {
+                                RouteApi.route(pts, prof, avoid)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
                     }.mapNotNull { (prof, job) -> job.await()?.let { prof to it } }
                 }
                 routes = result

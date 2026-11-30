@@ -21,8 +21,9 @@ fun Modifier.enterMotion(fromBottom: Boolean = false, durationMs: Int = 260): Mo
     LaunchedEffect(Unit) {
         progress.animateTo(1f, tween(durationMs, easing = FastOutSlowInEasing))
     }
-    val p = progress.value
+    // Wartość czytana dopiero w fazie rysowania: animacja nie rekomponuje całego ekranu co klatkę
     return this.graphicsLayer {
+        val p = progress.value
         alpha = p
         translationY = if (fromBottom) (1f - p) * 48.dp.toPx() else (1f - p) * -24.dp.toPx()
     }

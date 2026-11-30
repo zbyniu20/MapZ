@@ -221,6 +221,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
+        handler.removeCallbacksAndMessages(null)   // odroczone zadania nie mogą odpalić się na zniszczonym rendererze
         destroyMap()
         background.shutdownNow()
     }

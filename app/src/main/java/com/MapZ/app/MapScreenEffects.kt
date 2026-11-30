@@ -36,6 +36,17 @@ fun RequestStartupPermissions() {
         hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
         NavSession.updateGps()
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        // Bez pozwolenia (albo z samym przybliżonym) nawigacja nie będzie działać dokładnie: mówimy to wprost
+        val warning = when {
+            !hasLocationPermission ->
+                "Bez dostępu do lokalizacji nawigacja nie ruszy. Włącz go w ustawieniach telefonu: Aplikacje → MapZ → Uprawnienia."
+            !fine ->
+                "Masz tylko przybliżoną lokalizację (błąd rzędu kilometra). Do nawigacji wybierz „Dokładna” w uprawnieniach MapZ."
+            else -> null
+        }
+        if (warning != null) android.widget.Toast.makeText(context, warning, android.widget.Toast.LENGTH_LONG).show()
     }
 
     LaunchedEffect(Unit) {

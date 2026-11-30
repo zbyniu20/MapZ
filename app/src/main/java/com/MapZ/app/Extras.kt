@@ -133,7 +133,7 @@ object FuelSearch {
      * Które z nich leżą przy trasie (do 700 m), ustala aplikacja. Ciężkie zapytanie „w promieniu od linii trasy”
      * często przekraczało czas na serwerach Overpass.
      */
-    private fun queryChunkOverpass(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
+    private suspend fun queryChunkOverpass(route: RouteResult, engine: NavigationEngine, start: Double, end: Double, timeoutS: Int): List<FuelStation> {
         val poly = engine.segment(start, end)
         if (poly.size < 2) return emptyList()
         val bbox = String.format(Locale.US, "%.5f,%.5f,%.5f,%.5f",
@@ -197,7 +197,7 @@ object FuelSearch {
             .addQueryParameter("osm_tag", "amenity:fuel")
             .build()
         val request = Request.Builder().url(url).header("User-Agent", "MapZ/1.0 (prywatna aplikacja)").build()
-        photonClient.newCall(request).execute().use { r ->
+        photonClient.newCall(request).await().use { r ->
             if (!r.isSuccessful) error("kod ${r.code}")
             val features = JSONObject(r.body?.string() ?: "{}").optJSONArray("features") ?: return emptyList()
             val out = ArrayList<Pair<String, GeoPoint>>()
@@ -309,8 +309,8 @@ data class WeatherPoint(
 
 object WeatherService {
 
-    /** Pogoda na starcie, w połowie i na mecie, o godzinie, kiedy tam będziesz. Funkcja blokująca. */
-    fun alongRoute(route: RouteResult): List<WeatherPoint> {
+    /** Pogoda na starcie, w połowie i na mecie, o godzinie, kiedy tam będziesz. Wołać z wątku IO. */
+    suspend fun alongRoute(route: RouteResult): List<WeatherPoint> {
         if (route.points.size < 2) return emptyList()
         val engine = NavigationEngine(route)
         val places = listOf(
@@ -328,7 +328,7 @@ object WeatherService {
             .build()
 
         val request = Request.Builder().url(url).header("User-Agent", "MotoNav/1.0").build()
-        extrasClient.newCall(request).execute().use { response ->
+        extrasClient.newCall(request).await().use { response ->
             if (!response.isSuccessful) error("Pogoda niedostępna (kod ${response.code})")
             val body = response.body?.string() ?: return emptyList()
             // Przy kilku miejscach Open-Meteo zwraca listę, przy jednym pojedynczy obiekt
@@ -343,10 +343,12 @@ object WeatherService {
                 val hourly = results.getOrNull(i)?.optJSONObject("hourly") ?: return@mapIndexedNotNull null
                 val target = LocalDateTime.now(zone).plus(offsetMs, ChronoUnit.MILLIS).format(fmt)
                 val times = hourly.getJSONArray("time")
-                var idx = 0
+                var idx = -1
                 for (t in 0 until times.length()) {
                     if (times.getString(t) == target) { idx = t; break }
                 }
+                // Brak tej godziny w prognozie: pomijamy punkt zamiast pokazywać pogodę z początku doby
+                if (idx < 0) return@mapIndexedNotNull null
                 WeatherPoint(
                     label = label,
                     temperatureC = hourly.getJSONArray("temperature_2m").optDouble(idx, 0.0).toInt(),
@@ -409,14 +411,14 @@ object CameraSearch {
      * a odcinek leży w już sprawdzonym obszarze, używamy zapisanych danych. Błąd dopiero, gdy nie ma ani odpowiedzi,
      * ani zapisanych danych dla żadnego odcinka.
      */
-    fun alongRoute(route: RouteResult, cacheFile: File? = null): List<SpeedCamera> =
+    suspend fun alongRoute(route: RouteResult, cacheFile: File? = null): List<SpeedCamera> =
         search(route, cacheFile).cameras
 
     /** Wynik wyszukiwania: [complete] = każdy odcinek trasy pobrany na żywo (nie z pamięci i nie częściowo). */
     class Result(val cameras: List<SpeedCamera>, val complete: Boolean)
 
     /** To samo co [alongRoute], ale z informacją, czy wynik jest kompletny (do ponawiania w tle). */
-    fun search(route: RouteResult, cacheFile: File? = null): Result {
+    suspend fun search(route: RouteResult, cacheFile: File? = null): Result {
         // 1. Własny serwer: jeden plik z całym obszarem, bez zależności od publicznych serwerów Overpass
         serverDump(cacheFile?.parentFile, allowStale = false)?.let { return Result(parse(forRoute(it, route), route), true) }
         // 2. Publiczny Overpass; gdy zawiedzie, ostatnia pobrana kopia z własnego serwera (nawet starsza)
@@ -436,7 +438,7 @@ object CameraSearch {
     private var dumpMem: Pair<Long, JSONArray>? = null   // czas pobrania + elementy
 
     /** Elementy z pliku serwera. allowStale = true: także zapis starszy niż 12 h (gdy serwer nie odpowiada). */
-    private fun serverDump(dir: File?, allowStale: Boolean): JSONArray? {
+    private suspend fun serverDump(dir: File?, allowStale: Boolean): JSONArray? {
         val file = dir?.let { File(it, "cameras_server.json") }
         val now = System.currentTimeMillis()
         synchronized(lock) {
@@ -447,7 +449,7 @@ object CameraSearch {
             try {
                 val request = Request.Builder().url(CAMERAS_URL).header("User-Agent", "MapZ/1.0").build()
                 val client = Net.base.newBuilder().callTimeout(40, java.util.concurrent.TimeUnit.SECONDS).build()
-                client.newCall(request).execute().use { r ->
+                client.newCall(request).await().use { r ->
                     if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
                     val text = r.body?.string() ?: throw java.io.IOException("pusta odpowiedź")
                     val els = JSONObject(text).getJSONArray("elements")
@@ -502,7 +504,7 @@ object CameraSearch {
         return JSONObject().put("elements", out)
     }
 
-    private fun searchOverpass(route: RouteResult, cacheFile: File?): Result {
+    private suspend fun searchOverpass(route: RouteResult, cacheFile: File?): Result {
         val engine = NavigationEngine(route, computeCurves = false)
         val total = engine.totalM
         val count = Math.ceil(total / CHUNK_M).toInt().coerceIn(1, MAX_CHUNKS)
@@ -729,8 +731,8 @@ object TrafficService {
     fun flowTileUrl(key: String) =
         "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=$key&tileSize=256"
 
-    /** Funkcja blokująca: utrudnienia leżące na trasie (w jej kierunku). */
-    fun incidentsAlongRoute(route: RouteResult, key: String): List<TrafficIncident> {
+    /** Utrudnienia leżące na trasie (w jej kierunku). Wołać z wątku IO. */
+    suspend fun incidentsAlongRoute(route: RouteResult, key: String): List<TrafficIncident> {
         if (key.isBlank() || route.points.size < 2) return emptyList()
         val samples = samplePointsAlong(route, stepM = 2000.0, max = 400)
 
@@ -755,7 +757,7 @@ object TrafficService {
                 .addQueryParameter("timeValidityFilter", "present")
                 .build()
             val request = Request.Builder().url(url).header("User-Agent", "MotoNav/1.0").build()
-            extrasClient.newCall(request).execute().use { response ->
+            extrasClient.newCall(request).await().use { response ->
                 if (response.code == 403 || response.code == 401) error("Nieprawidłowy klucz TomTom")
                 if (!response.isSuccessful) return@use
                 val incidents = JSONObject(response.body?.string() ?: "{}").optJSONArray("incidents") ?: return@use

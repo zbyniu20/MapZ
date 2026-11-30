@@ -53,6 +53,30 @@ fun RecordingDoneDialog(
     }
 }
 
+/** Po ubiciu aplikacji w czasie jazdy: propozycja wznowienia nawigacji do tego samego celu. */
+@Composable
+fun ResumeNavigationDialog(
+    destination: String,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    CockpitDialog(
+        kicker = "NAWIGACJA",
+        title = "Wznowić nawigację?",
+        onDismiss = onDismiss,
+        dismissOnClickOutside = false,
+        actions = {
+            CockpitGhostButton("Nie", onDismiss, Modifier.weight(1f))
+            CockpitStartButton(onClick = onResume, enabled = true, modifier = Modifier.weight(1f), label = "Wznów", icon = null)
+        }
+    ) {
+        Text(
+            "Aplikacja została zamknięta w trakcie jazdy. Cel: $destination. Trasa zostanie przeliczona z Twojej pozycji.",
+            fontSize = 15.sp, color = Cockpit.TextDim
+        )
+    }
+}
+
 /** Kafelek z liczbą w oknie po nagraniu: mały podpis, duża wartość. */
 @Composable
 private fun RecordingStat(label: String, value: String, modifier: Modifier = Modifier) {

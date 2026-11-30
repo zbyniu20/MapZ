@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.launch
@@ -238,7 +239,8 @@ fun DirectionsTop(
                     if (!collapsedList && waypoints.size > 3) {
                         Text("Zwiń punkty", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             color = Cockpit.Accent,
-                            modifier = Modifier.padding(start = 22.dp, top = 2.dp).clickable { expanded = false })
+                            modifier = Modifier.heightIn(min = 48.dp).clickable { expanded = false }
+                                .padding(start = 22.dp).wrapContentHeight(Alignment.CenterVertically))
                     }
                     if (!collapsedList && waypoints.size > 5) {
                         Text("… i jeszcze ${waypoints.size - 5}", fontSize = 13.sp,

@@ -72,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -625,22 +626,48 @@ fun MapScreen(mapView: MapView) {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val text = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
-        } catch (e: Exception) {
-            ""
-        }
-        val imported = Gpx.import(text)
-        if (imported.size < 2) {
-            errorText = "W pliku GPX nie znaleziono trasy"
-            return@rememberLauncherForActivityResult
-        }
-        selectedPlace = null
-        screen = Screen.MAP
-        if (Gpx.hasTrack(text)) {
-            // Ślad: serwer odwzorowuje go dokładnie, metr po metrze
-            loading = true
-            scope.launch {
+        // Czytanie i parsowanie poza wątkiem UI, z limitem rozmiaru: ogromny plik nie może wywrócić aplikacji
+        // (OutOfMemoryError) ani zawiesić ekranu.
+        scope.launch {
+            val maxBytes = 10_000_000
+            // text == null: plik za duży; ""-pusty: nie dało się wczytać
+            val parsed = withContext(Dispatchers.IO) {
+                try {
+                    val text = context.contentResolver.openInputStream(uri)?.use { ins ->
+                        val buf = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = ins.read(chunk)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxBytes) return@use null
+                            buf.write(chunk, 0, n)
+                        }
+                        buf.toString("UTF-8")
+                    }
+                    if (text == null) null
+                    else Triple(text, Gpx.import(text), Gpx.hasTrack(text))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Triple("", emptyList<Waypoint>(), false)
+                }
+            }
+            if (parsed == null) {
+                errorText = "Plik GPX jest zbyt duży (limit 10 MB)"
+                return@launch
+            }
+            val (text, imported, hasTrack) = parsed
+            if (imported.size < 2) {
+                errorText = "W pliku GPX nie znaleziono trasy"
+                return@launch
+            }
+            selectedPlace = null
+            screen = Screen.MAP
+            if (hasTrack) {
+                // Ślad: serwer odwzorowuje go dokładnie, metr po metrze
+                loading = true
                 try {
                     val matched = withContext(Dispatchers.IO) { RouteApi.matchTrack(Gpx.trackOnly(text), profile) }
                     waypoints.clear()
@@ -659,11 +686,11 @@ fun MapScreen(mapView: MapView) {
                 } finally {
                     loading = false
                 }
+            } else {
+                importedTrack = null
+                waypoints.clear()
+                waypoints.addAll(imported)
             }
-        } else {
-            importedTrack = null
-            waypoints.clear()
-            waypoints.addAll(imported)
         }
     }
 
@@ -1030,10 +1057,13 @@ fun MapScreen(mapView: MapView) {
     val sunLon = nav.location?.let { Math.round(it.lon * 2) / 2.0 }
     // Jeden motyw (Auto / Jasny / Ciemny) dla mapy i paneli; Auto = słońce w Twoim miejscu i dniu roku (zimą ciemno już po 16),
     // bez pozycji: stałe godziny
-    val themeDark = SunTimes.isDark(
-        settings.theme, minuteNow, sunLat, sunLon,
-        java.util.Calendar.getInstance().apply { timeInMillis = minuteNow }.get(java.util.Calendar.HOUR_OF_DAY)
-    )
+    // Zmienia się najwyżej raz na minutę: bez remember liczone (z alokacją Calendar) przy każdym odczycie GPS
+    val themeDark = remember(settings.theme, minuteNow, sunLat, sunLon) {
+        SunTimes.isDark(
+            settings.theme, minuteNow, sunLat, sunLon,
+            java.util.Calendar.getInstance().apply { timeInMillis = minuteNow }.get(java.util.Calendar.HOUR_OF_DAY)
+        )
+    }
     val effectiveStyle = if (themeDark) "dark" else "liberty"
 
     // Po zmianie wysokości paneli (np. zwinięcie), obrocie ekranu albo wyborze innego wariantu
@@ -1930,6 +1960,22 @@ fun MapScreen(mapView: MapView) {
         )
     }
 
+    // Aplikacja zamknięta w trakcie jazdy (np. ubity proces): proponujemy wznowienie do tego samego celu
+    var resumeOffer by remember { mutableStateOf(NavSession.pendingResume()) }
+    resumeOffer?.takeIf { !nav.navigating }?.let { offer ->
+        ResumeNavigationDialog(
+            destination = offer.remaining.last().label,
+            onResume = {
+                resumeOffer = null
+                NavSession.resume(offer)
+            },
+            onDismiss = {
+                resumeOffer = null
+                NavSession.dismissResume()
+            }
+        )
+    }
+
     // Potwierdzenie dodania stacji wybranej na mapie w czasie nawigacji
     pendingFuel?.let { (name, pt) ->
         FuelStopConfirmDialog(
@@ -2308,8 +2354,9 @@ fun MapScreen(mapView: MapView) {
                                                     if (errorText != null) {
                                                         Text("Zamknij", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                                             color = Cockpit.Accent,
-                                                            modifier = Modifier.clickable { errorText = null }
-                                                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp))
+                                                            modifier = Modifier.heightIn(min = 48.dp).clickable { errorText = null }
+                                                                .padding(horizontal = 12.dp)
+                                                                .wrapContentHeight(Alignment.CenterVertically))
                                                     }
                                                 }
                                             }

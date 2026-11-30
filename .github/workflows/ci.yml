@@ -17,7 +17,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - name: Testy jednostkowe i budowa debug
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+        run: ./gradlew testDebugUnitTest assembleDebug lintDebug --stacktrace
       - name: Raporty testów
         if: failure()
         uses: actions/upload-artifact@v4

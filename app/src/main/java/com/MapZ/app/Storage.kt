@@ -24,6 +24,9 @@ data class SavedRoute(
     val shape: List<GeoPoint> = emptyList()     // uproszczony kształt (miniatura)
 )
 
+/** Trwająca nawigacja: pozostałe punkty (ostatni to cel) i profil. Pozwala wznowić jazdę po ubiciu procesu. */
+data class ActiveNav(val remaining: List<Waypoint>, val profile: String, val savedAt: Long)
+
 /** Ustawienia aplikacji. */
 data class AppSettings(
     val defaultProfile: String = "kreta",
@@ -52,6 +55,20 @@ data class AppSettings(
 class AppStorage(context: Context) {
 
     private val prefs = context.getSharedPreferences("motonav", Context.MODE_PRIVATE)
+
+    // Klucze (TomTom, hasło serwera) leżą w osobnym pliku, który kopie zapasowe pomijają (res/xml/*backup*.xml).
+    // Reszta danych (dom, ulubione, trasy, ustawienia) może spokojnie trafiać do kopii.
+    private val secrets = context.getSharedPreferences("motonav_secrets", Context.MODE_PRIVATE)
+
+    init {
+        // Jednorazowa migracja ze starego miejsca (klucze leżały razem z resztą w "motonav")
+        if (prefs.contains(KEY_TOMTOM) || prefs.contains(KEY_SERVER)) {
+            val moved = secrets.edit()
+            prefs.getString(KEY_TOMTOM, null)?.let { moved.putString(KEY_TOMTOM, it) }
+            prefs.getString(KEY_SERVER, null)?.let { moved.putString(KEY_SERVER, it) }
+            if (moved.commit()) prefs.edit().remove(KEY_TOMTOM).remove(KEY_SERVER).apply()
+        }
+    }
 
     // ---------- Dom ----------
 
@@ -116,6 +133,39 @@ class AppStorage(context: Context) {
 
     fun clearRecentRoutes() = prefs.edit().remove(KEY_ROUTES).apply()
 
+    // ---------- Aktywna nawigacja (wznowienie po ubiciu procesu) ----------
+
+    /** Zapisuje pozostałe punkty trasy; null kasuje zapis (nawigacja zakończona). */
+    fun saveActiveNav(a: ActiveNav?) {
+        val editor = prefs.edit()
+        if (a == null || a.remaining.isEmpty()) {
+            editor.remove(KEY_ACTIVE_NAV)
+        } else {
+            val wps = JSONArray()
+            a.remaining.forEach { wps.put(JSONObject().put("label", it.label).put("point", pointToJson(it.point))) }
+            editor.putString(
+                KEY_ACTIVE_NAV,
+                JSONObject().put("profile", a.profile).put("savedAt", a.savedAt).put("remaining", wps).toString()
+            )
+        }
+        editor.apply()
+    }
+
+    fun loadActiveNav(): ActiveNav? {
+        val raw = prefs.getString(KEY_ACTIVE_NAV, null) ?: return null
+        return try {
+            val o = JSONObject(raw)
+            val arr = o.getJSONArray("remaining")
+            val wps = (0 until arr.length()).map { i ->
+                val w = arr.getJSONObject(i)
+                Waypoint(pointFromJson(w.getJSONObject("point")), w.optString("label", "Cel"))
+            }
+            if (wps.isEmpty()) null else ActiveNav(wps, o.optString("profile", "kreta"), o.optLong("savedAt", 0L))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ---------- Ustawienia ----------
 
     fun loadSettings(): AppSettings = AppSettings(
@@ -133,7 +183,7 @@ class AppStorage(context: Context) {
         curveWarnings = prefs.getBoolean("set_curves", true),
         cameraWarnings = prefs.getBoolean("set_cameras", true),
         voiceName = prefs.getString("set_voice_name", "") ?: "",
-        tomtomKey = prefs.getString("set_tomtom_key", "") ?: "",
+        tomtomKey = secrets.getString(KEY_TOMTOM, "") ?: "",
         showTraffic = prefs.getBoolean("set_traffic", true),
         rideMode = prefs.getBoolean("set_ride", false),
         navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
@@ -142,7 +192,7 @@ class AppStorage(context: Context) {
         carTheme = prefs.getString("set_car_theme", "auto") ?: "auto",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
         wetRoad = prefs.getBoolean("set_wet", false),
-        serverKey = prefs.getString("set_server_key", "") ?: ""
+        serverKey = secrets.getString(KEY_SERVER, "") ?: ""
     )
 
     fun saveSettings(s: AppSettings) {
@@ -159,7 +209,6 @@ class AppStorage(context: Context) {
             .putBoolean("set_curves", s.curveWarnings)
             .putBoolean("set_cameras", s.cameraWarnings)
             .putString("set_voice_name", s.voiceName)
-            .putString("set_tomtom_key", s.tomtomKey.trim())
             .putBoolean("set_traffic", s.showTraffic)
             .putBoolean("set_ride", s.rideMode)
             .putString("set_nav_style", s.navStyle)
@@ -168,7 +217,10 @@ class AppStorage(context: Context) {
             .putString("set_car_theme", s.carTheme)
             .putString("set_ui_style", s.uiStyle)
             .putBoolean("set_wet", s.wetRoad)
-            .putString("set_server_key", s.serverKey.trim())
+            .apply()
+        secrets.edit()
+            .putString(KEY_TOMTOM, s.tomtomKey.trim())
+            .putString(KEY_SERVER, s.serverKey.trim())
             .apply()
     }
 
@@ -196,7 +248,10 @@ class AppStorage(context: Context) {
         val raw = prefs.getString(key, null) ?: return emptyList()
         return try {
             val arr = JSONArray(raw)
-            (0 until arr.length()).map { parse(arr.getJSONObject(it)) }
+            // Jeden uszkodzony wpis nie może wyglądać jak pusta lista (kolejny zapis skasowałby resztę)
+            (0 until arr.length()).mapNotNull { i ->
+                try { parse(arr.getJSONObject(i)) } catch (e: Exception) { null }
+            }
         } catch (e: Exception) {
             emptyList()
         }
@@ -291,6 +346,9 @@ class AppStorage(context: Context) {
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_PLACES = "recent_places"
         private const val KEY_ROUTES = "recent_routes"
+        private const val KEY_ACTIVE_NAV = "active_nav"
+        private const val KEY_TOMTOM = "set_tomtom_key"
+        private const val KEY_SERVER = "set_server_key"
         private const val MAX_ITEMS = 20
     }
 }

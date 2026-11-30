@@ -15,12 +15,12 @@ object NdwHazards {
     private const val MAX_AGE_S = 20 * 60     // dane starsze niż 20 min ignorujemy (serwer przestał je odświeżać)
     private const val MAX_OFF_ROUTE_M = 40.0
 
-    /** Funkcja blokująca. Rzuca wyjątek, gdy serwer nie odpowiada. */
-    fun alongRoute(route: RouteResult): List<TrafficIncident> {
+    /** Wołać z wątku IO. Rzuca wyjątek, gdy serwer nie odpowiada. */
+    suspend fun alongRoute(route: RouteResult): List<TrafficIncident> {
         if (route.points.size < 2) return emptyList()
         val request = Request.Builder().url(NDW_URL).header("User-Agent", "MapZ/1.0").build()
         val client = Net.base.newBuilder().callTimeout(15, TimeUnit.SECONDS).build()
-        val json = client.newCall(request).execute().use { r ->
+        val json = client.newCall(request).await().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
             JSONObject(r.body?.string() ?: throw java.io.IOException("pusta odpowiedź"))
         }

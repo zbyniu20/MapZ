@@ -65,6 +65,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -426,13 +430,20 @@ private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onT
 
 @Composable
 internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    CardRow(onClick = { onChange(!checked) }) {
+    // Cały wiersz jest jednym przełącznikiem dla TalkBack: sam Switch nie ma własnego celu dotyku
+    CardRow(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            role = Role.Switch
+            stateDescription = if (checked) "Włączone" else "Wyłączone"
+        },
+        onClick = { onChange(!checked) }
+    ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
             Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
         }
         Switch(
-            checked = checked, onCheckedChange = onChange,
+            checked = checked, onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.AccentFill, checkedBorderColor = Cockpit.Accent,
                 uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.Inset,
