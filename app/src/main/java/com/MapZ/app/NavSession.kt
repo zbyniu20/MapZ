@@ -128,7 +128,7 @@ object NavSession {
     private const val URGENT_CAMERA_M = 300.0     // ostrzeżenie o fotoradarze bliższym niż tyle też
     private const val MSG_OFFLINE = "Brak sieci: jedź według mapy, trasa przeliczy się po powrocie zasięgu"
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
-    private const val POSITION_LEAD_S = 1.2       // kompensacja opóźnienia GPS i animacji znacznika
+    private const val POSITION_LEAD_S = 1.2       // stała część wyprzedzenia znacznika (animacja); do niej dochodzi wiek odczytu GPS
     private const val RESUME_MAX_AGE_MS = 6 * 3_600_000L  // starszej niż 6 godzin nawigacji nie proponujemy wznowić
     private const val MANUAL_START_M = 100.0     // trasa rysowana ręcznie: tak blisko pierwszego punktu zaczyna się nawigacja
 
@@ -852,11 +852,11 @@ object NavSession {
             lastSnapAlong = null
             return p
         }
-        // Odczyt GPS jest zawsze trochę spóźniony (opóźnienie odbiornika + płynne dojście znacznika ok. 1 s).
-        // Przy prędkości przesuwamy znacznik do przodu wzdłuż trasy o drogę przejechaną w tym czasie,
-        // żeby na skrzyżowaniu był tam, gdzie naprawdę jesteś.
+        // Odczyt GPS jest zawsze trochę spóźniony: wiek odczytu w chwili odbioru plus płynne dojście znacznika ok. 1 s.
+        // Przesuwamy znacznik do przodu wzdłuż trasy o drogę przejechaną w tym czasie (prędkość × czas, ciągle, bez progu),
+        // żeby na skrzyżowaniu był tam, gdzie naprawdę jesteś. Pozycji szacowanej bez GPS nie wyprzedzamy.
         val speedMs = (_state.value.speedKmh ?: 0) / 3.6
-        val lead = if (speedMs > 4.0) speedMs * POSITION_LEAD_S else 0.0
+        val lead = if (_state.value.gpsStale) 0.0 else speedMs * (POSITION_LEAD_S + lastFixAgeS)
         val along = eng.totalM - pr.remainingM + lead
         // Strzałka wskazuje dokładnie wzdłuż drogi (kierunek odcinka trasy kilka metrów dalej)
         lastSnapAlong = along
@@ -2087,6 +2087,7 @@ object NavSession {
                 // Prędkość z suwaka: zmiana działa od następnego kroku (co sekundę)
                 val kmh = _state.value.simSpeedKmh
                 lastBearingMs = System.currentTimeMillis()   // symulacja zna kierunek dokładnie
+                lastFixAgeS = 0.0
                 lastSpeedMs = kmh / 3.6
                 handleLocation(eng.pointAlong(d), eng.bearingAlong(d), kmh)
                 d += kmh / 3.6
