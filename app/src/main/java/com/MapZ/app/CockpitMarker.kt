@@ -120,79 +120,72 @@ object CockpitMarker {
         return bmp
     }
 
-    /** Strzałka pojazdu. Siatka 128 × 128, skalowana do [sizePx]. */
+    /**
+     * Strzałka pojazdu (premium): ostry grot z fasetami (lewa strona ciemniejsza, prawa jaśniejsza), srebrną obwódką,
+     * linią grzbietu z odblaskiem, miękką poświatą w kolorze akcentu i cieniem. Siatka 128 × 128, skalowana do [sizePx].
+     */
     fun puck(sizePx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(sizePx / 128f, sizePx / 128f)
 
-        val cx = 64f; val cy = 64f
-        val rOuter = 52f   // biała obwódka
-        val rInner = 46f   // ciemna tarcza
-
-        // Miękki cień pod tarczą
-        val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xB0000000.toInt()
-            maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
-        }
-        c.drawCircle(cx, cy + 4f, rOuter, shadow)
-        // Metalowa obwódka (szczotkowane srebro z odblaskiem po skosie), a nie płaska biała kreska
-        c.drawCircle(cx, cy, rOuter, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = SweepGradient(cx, cy,
-                intArrayOf(0xFFFFFFFF.toInt(), 0xFFC9CDD2.toInt(), 0xFFF4F5F6.toInt(), 0xFF9FA4AB.toInt(), 0xFFFFFFFF.toInt()),
-                floatArrayOf(0f, 0.28f, 0.52f, 0.78f, 1f))
-        })
-        // Ciemna tarcza z głębią (jaśniej u góry)
-        c.drawCircle(cx, cy, rInner, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(cx, cy - 16f, rInner * 1.3f,
-                0xFF333A44.toInt(), 0xFF0F1216.toInt(), Shader.TileMode.CLAMP)
-        })
-        // Cienki pierścień akcentu przy krawędzi tarczy (bursztyn albo limonka)
-        c.drawCircle(cx, cy, rInner - 3.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (CockpitMode.amber) 0x77FFB000 else lime(0x66)
-            style = Paint.Style.STROKE
-            strokeWidth = 1.8f
-        })
-        // Znaczniki stron świata co 90° przy krawędzi tarczy: tarcza wygląda jak przyrząd, nie guzik
-        val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF; strokeWidth = 2f; strokeCap = Paint.Cap.ROUND }
-        for (k in 1..3) {
-            val a = Math.toRadians(90.0 * k)
-            c.drawLine(cx + (rInner - 9f) * Math.cos(a).toFloat(), cy + (rInner - 9f) * Math.sin(a).toFloat(),
-                cx + (rInner - 5.5f) * Math.cos(a).toFloat(), cy + (rInner - 5.5f) * Math.sin(a).toFloat(), tick)
-        }
-
-        // Strzałka kierunku jazdy wewnątrz tarczy, z fasetami (lewa ciemniejsza, prawa jaśniejsza)
-        val tipX = 64f; val tipY = 22f
-        val wlX = 38f; val wrX = 90f; val wingY = 90f
-        val notchY = 74f
+        val amber = CockpitMode.amber
+        val tipX = 64f; val tipY = 14f
+        val wlX = 28f; val wrX = 100f; val wingY = 110f
+        val notchY = 88f
         val arrow = Path().apply {
             moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); lineTo(wlX, wingY); close()
         }
-        // Miękka poświata pod strzałką
+        val round = android.graphics.CornerPathEffect(5f)
+
+        // Cień pod grotem (przesunięty w dół, rozmyty)
+        c.save()
+        c.translate(0f, 5f)
         c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (CockpitMode.amber) 0x66FFB000 else lime(0x55)
-            maskFilter = BlurMaskFilter(6f, BlurMaskFilter.Blur.NORMAL)
+            color = 0xC0000000.toInt(); pathEffect = round
+            maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
         })
+        c.restore()
+        // Poświata w kolorze akcentu wokół grotu
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (amber) 0x88FFB000.toInt() else lime(0x77); pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
+            maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        })
+        // Obwódka: ciemny kontur dla kontrastu, na nim szczotkowane srebro
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFF0F1216.toInt(); pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
+        })
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(wlX, tipY, wrX, wingY,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFB9BEC5.toInt(), 0xFFF7F8F9.toInt(), 0xFF9AA0A8.toInt()),
+                floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP)
+            pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 8.5f; strokeJoin = Paint.Join.ROUND
+        })
+        // Fasety: lewa ciemniejsza, prawa jaśniejsza
         val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }
         val right = Path().apply { moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); close() }
         c.drawPath(left, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(wlX, wingY, tipX, tipY, (if (CockpitMode.amber) 0xFFB87A10.toInt() else 0xFF7FAA14.toInt()), LIME, Shader.TileMode.CLAMP)
+            shader = LinearGradient(wlX, wingY, tipX, tipY,
+                if (amber) 0xFF8F5A08.toInt() else 0xFF5E8410.toInt(), LIME, Shader.TileMode.CLAMP)
+            pathEffect = round
         })
         c.drawPath(right, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(wrX, wingY, tipX, tipY, (if (CockpitMode.amber) 0xFFFFC85A.toInt() else 0xFFB9EA40.toInt()), (if (CockpitMode.amber) 0xFFFFE6B0.toInt() else 0xFFE2FA8A.toInt()), Shader.TileMode.CLAMP)
+            shader = LinearGradient(wrX, wingY, tipX, tipY,
+                if (amber) 0xFFFFC85A.toInt() else 0xFFB9EA40.toInt(),
+                if (amber) 0xFFFFEBBE.toInt() else 0xFFEAFBA0.toInt(), Shader.TileMode.CLAMP)
+            pathEffect = round
         })
-        // Jasny kontur strzałki dla ostrości
-        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x66FFFFFF
-            style = Paint.Style.STROKE
-            strokeWidth = 1.6f
-            strokeJoin = Paint.Join.ROUND
+        // Odblask na grzbiecie i przy czubku
+        c.drawLine(tipX, tipY + 6f, tipX, notchY - 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x99FFFFFF.toInt(); strokeWidth = 1.8f; strokeCap = Paint.Cap.ROUND
         })
-        // Odblask szkła na górze tarczy: półprzezroczysty łuk, przycięty do tarczy
         c.save()
-        c.clipPath(Path().apply { addCircle(cx, cy, rInner, Path.Direction.CW) })
-        c.drawOval(RectF(cx - 40f, cy - 56f, cx + 40f, cy - 6f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, cy - 56f, 0f, cy - 6f, 0x30FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
+        c.clipPath(arrow)
+        c.drawOval(RectF(tipX - 20f, tipY - 4f, tipX + 20f, tipY + 40f), Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, tipY, 0f, tipY + 40f, 0x55FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP)
         })
         c.restore()
         return bmp
@@ -256,7 +249,7 @@ object CockpitMarker {
      * Okrągły znacznik zapisanego miejsca na mapie: grafitowa tarcza z białą obwódką i limonkową ikoną
      * ([work] = teczka dla pracy, inaczej domek). Kwadrat [sizePx] × [sizePx], kotwica pośrodku.
      */
-    fun badge(sizePx: Int, work: Boolean): Bitmap {
+    fun badge(sizePx: Int, work: Boolean, star: Boolean = false): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(sizePx / 100f, sizePx / 100f)
@@ -276,7 +269,18 @@ object CockpitMarker {
             strokeJoin = Paint.Join.ROUND
         }
         val g = Path()
-        if (work) {
+        if (star) {
+            // Gwiazdka ulubionego miejsca: pięć ramion, wypełniona półprzezroczystym akcentem
+            val rOut = 22f; val rIn = 9.5f
+            for (i in 0 until 10) {
+                val r = if (i % 2 == 0) rOut else rIn
+                val a = Math.toRadians(-90.0 + 36.0 * i)
+                val x = 50f + r * Math.cos(a).toFloat(); val y = 52f + r * Math.sin(a).toFloat()
+                if (i == 0) g.moveTo(x, y) else g.lineTo(x, y)
+            }
+            g.close()
+            c.drawPath(g, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = lime(0x55) })
+        } else if (work) {
             g.addRoundRect(RectF(27f, 40f, 73f, 70f), 6f, 6f, Path.Direction.CW)
             g.moveTo(40f, 40f); g.lineTo(40f, 32f); g.lineTo(60f, 32f); g.lineTo(60f, 40f)
             g.moveTo(27f, 55f); g.lineTo(73f, 55f)

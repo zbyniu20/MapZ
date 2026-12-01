@@ -140,16 +140,19 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
-        // Zapisane miejsca (Dom, Praca): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
+        // Zapisane miejsca (Dom, Praca, ulubione): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
         style.addSource(GeoJsonSource(SAVED_SOURCE))
         style.addImage("saved-home", CockpitMarker.badge(88, false))
         style.addImage("saved-work", CockpitMarker.badge(88, true))
+        style.addImage("saved-fav", CockpitMarker.badge(76, false, star = true))
         style.addLayer(
             SymbolLayer("saved-places", SAVED_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.concat(Expression.literal("saved-"), Expression.get("k"))),
                 PropertyFactory.iconSize(1.0f),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true)
+                PropertyFactory.iconIgnorePlacement(true),
+                // Dom i Praca nad ulubionymi, gdy leżą blisko siebie
+                PropertyFactory.symbolSortKey(Expression.get("s"))
             )
         )
         // Punkty trasy

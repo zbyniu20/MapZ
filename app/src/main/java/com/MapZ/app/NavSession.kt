@@ -93,8 +93,9 @@ object NavSession {
             get() = aheadIncidents.any { it.jam || it.closure || it.delaySec >= 60 } || ndwHazards.isNotEmpty()
     }
 
-    private const val OFF_ROUTE_M = 50.0          // dalej niż tyle od trasy = zjechałeś z trasy
-    private const val REROUTE_PAUSE_MS = 15_000L  // minimalny odstęp między przeliczeniami
+    private const val OFF_ROUTE_M = 40.0          // dalej niż tyle od trasy = zjechałeś z trasy
+    private const val OFF_ROUTE_FAR_M = 120.0     // dalej niż tyle: przeliczamy od razu, już po pierwszym odczycie
+    private const val REROUTE_PAUSE_MS = 5_000L   // minimalny odstęp między przeliczeniami
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
     private const val POSITION_LEAD_S = 1.2       // kompensacja opóźnienia GPS i animacji znacznika
     private const val RESUME_MAX_AGE_MS = 6 * 3_600_000L  // starszej niż 6 godzin nawigacji nie proponujemy wznowić
@@ -1003,9 +1004,10 @@ object NavSession {
             } catch (e: Exception) { }
         }
 
-        // Zjechanie z trasy: 3 pozycje z rzędu daleko od linii
+        // Zjechanie z trasy: 2 pozycje z rzędu daleko od linii, a przy dużej odległości (skręt w inną drogę) od razu
         offRouteCount = if (pr.distanceToRouteM > OFF_ROUTE_M) offRouteCount + 1 else 0
-        if (offRouteCount >= 3 && nowMs - lastRerouteMs > REROUTE_PAUSE_MS) {
+        val farOff = pr.distanceToRouteM > OFF_ROUTE_FAR_M
+        if ((offRouteCount >= 2 || farOff) && nowMs - lastRerouteMs > REROUTE_PAUSE_MS) {
             lastRerouteMs = nowMs
             reroute(p, force = false)
         }
@@ -1386,7 +1388,9 @@ object NavSession {
         val wasSimulating = simJob?.isActive == true
         // Bez korekty z tempa jazdy: nowa trasa z serwera jej nie ma, więc porównujemy te same czasy
         val oldRemainingMs = _state.value.progress?.remainingTimeMs?.minus(etaTracker.adjustmentMs)
-        val usedPath = traveledPath()
+        // „Najszybsza” ma zawsze prowadzić głównymi drogami i dopasować się do Twojej jazdy: bez omijania przejechanych
+        // dróg (to spychało trasę na boczne drogi i wydłużało zapytanie). Unikanie powtórek tylko dla tras krętych.
+        val usedPath = if (profile == "auto") emptyList() else traveledPath()
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {

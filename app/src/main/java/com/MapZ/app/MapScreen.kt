@@ -1611,20 +1611,23 @@ fun MapScreen(mapView: MapView) {
     }
     val camerasOnMap = if (nav.navigating && settings.cameraWarnings) nav.cameras else emptyList()
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
-    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, nav.stopsAhead, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, nav.navigating) {
+    val favoritesSnapshot = favorites.toList()
+    LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, nav.stopsAhead, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, favoritesSnapshot, nav.navigating) {
         val style = mapStyle ?: return@LaunchedEffect
-        // Zapisany dom i praca jako znaczniki z ikoną (w trakcie jazdy ukryte, żeby nie zaśmiecać mapy)
+        // Zapisane miejsca (Dom, Praca, ulubione) są zawsze widoczne na mapie, także w trakcie jazdy
+        val savedMarks = listOfNotNull(home?.let { Triple("home", it, 2) }, work?.let { Triple("work", it, 2) }) +
+                favoritesSnapshot.map { Triple("fav", it, 1) }
         style.getSourceAs<GeoJsonSource>(SAVED_SOURCE)?.setGeoJson(
             FeatureCollection.fromFeatures(
-                if (nav.navigating) emptyList<Feature>() else listOfNotNull(
-                    "home" to home, "work" to work
-                ).mapNotNull { (kind, p) ->
+                savedMarks.mapNotNull { (kind, p, sort) ->
                     // Pinezka punktu trasy w tym samym miejscu (np. cel = Praca) zastępuje znacznik zapisanego miejsca
-                    val covered = p != null && shownWaypoints.any {
+                    val covered = shownWaypoints.any {
                         Math.abs(it.point.lat - p.point.lat) < 0.0005 && Math.abs(it.point.lon - p.point.lon) < 0.0008
                     }
-                    if (p == null || covered) null
-                    else Feature.fromGeometry(Point.fromLngLat(p.point.lon, p.point.lat)).also { it.addStringProperty("k", kind) }
+                    if (covered) null
+                    else Feature.fromGeometry(Point.fromLngLat(p.point.lon, p.point.lat)).also {
+                        it.addStringProperty("k", kind); it.addNumberProperty("s", sort)
+                    }
                 }
             )
         )

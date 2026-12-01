@@ -62,7 +62,8 @@ object RouteApi {
             }
         }
         val first = routeWithUsed(waypoints, profile, avoid, blocked, used)
-        if (waypoints.size < 3) return first
+        // „Najszybsza”: jedno zapytanie, bez liczenia odcinków po kolei (szybko i po głównych drogach)
+        if (waypoints.size < 3 || profile == "auto") return first
         // Jedno zapytanie przez wszystkie punkty potrafi wrócić z punktu pośredniego tą samą drogą, którą tam
         // dojechałeś. Gdy tak jest, liczymy odcinki po kolei, a drogi z poprzednich odcinków mocno zniechęcamy.
         val share = try { repeatedShare(first) } catch (e: Exception) { 0.0 }
@@ -360,6 +361,10 @@ object RouteApi {
             priority.put(rule("road_class == PRIMARY || road_class == SECONDARY", "0.45"))
             priority.put(rule("road_class == RESIDENTIAL || urban_density == RESIDENTIAL", "0.45"))
             priority.put(rule("road_class == LIVING_STREET || urban_density == CITY", "0.3"))
+        }
+        // "Najszybsza": prowadzimy głównymi drogami, a skróty przez osiedla i ulice podrzędne są mniej opłacalne
+        if (profile == "auto" && extras) {
+            priority.put(rule("road_class == RESIDENTIAL || road_class == LIVING_STREET", "0.7"))
         }
         // Wszystkie profile: bez ścieżek rowerowych i pieszych, bez parkingów, dojazdów do stacji
         // i dróg prywatnych (tylko gdy cel leży właśnie tam)
