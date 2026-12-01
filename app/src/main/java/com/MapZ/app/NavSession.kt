@@ -84,7 +84,8 @@ object NavSession {
         val curveSeries: CurveSeries? = null,                         // najbliższy zakręt lub seria zakrętów
         val altitudeM: Double? = null,                                // wysokość nad poziomem morza
         val lanes: List<Lane>? = null,                                // pasy ruchu przed manewrem (z OSM)
-        val altOffer: AltOffer? = null                                // propozycja szybszej trasy
+        val altOffer: AltOffer? = null,                               // propozycja szybszej trasy
+        val etaPaceAdjustMs: Long = 0L                                // o ile tempo jazdy zmieniło czas do celu (już wliczone w progress.remainingTimeMs)
     ) {
         /** Korki i utrudnienia przed nami (jak czerwony czas w Mapach Google). */
         private val aheadIncidents: List<TrafficIncident>
@@ -94,16 +95,38 @@ object NavSession {
         val trafficAheadDelayMs: Long get() = aheadIncidents.sumOf { it.delaySec } * 1000L
 
         /** Jedyny czas do celu (ms) dla wszystkich ekranów i powiadomienia: czas z trasy i tempa jazdy plus opóźnienie z korków. */
-        val etaMs: Long get() = (progress?.remainingTimeMs ?: 0L) + trafficAheadDelayMs
+        val etaMs: Long
+            get() {
+                // Tempo jazdy (progress.remainingTimeMs) już obejmuje to, że korek przed nami spowolnił Cię wcześniej:
+                // z opóźnienia z korków doliczamy tylko tyle, ile ponad korektę z tempa (bez liczenia tego samego dwa razy)
+                val extra = (trafficAheadDelayMs - etaPaceAdjustMs.coerceAtLeast(0L)).coerceAtLeast(0L)
+                return (progress?.remainingTimeMs ?: 0L) + extra
+            }
 
         /** Czy na trasie przed nami są korki, zamknięcia albo inne utrudnienia: czas dojazdu na czerwono. */
         val trafficHindrance: Boolean
             get() = aheadIncidents.any { it.jam || it.closure || it.delaySec >= 60 } || ndwHazards.isNotEmpty()
     }
 
-    private const val OFF_ROUTE_M = 40.0          // dalej niż tyle od trasy = zjechałeś z trasy
-    private const val OFF_ROUTE_FAR_M = 120.0     // dalej niż tyle: przeliczamy od razu, już po pierwszym odczycie
-    private const val REROUTE_PAUSE_MS = 5_000L   // minimalny odstęp między przeliczeniami
+    // Progi zjechania z trasy i zawracania: patrz OffRouteDetector (NavigationEngine.kt)
+    private val REROUTE_BACKOFF_MS = longArrayOf(5_000L, 15_000L, 45_000L, 120_000L)   // przerwy po kolejnych nieudanych przeliczeniach
+    private const val MESSAGE_SHOW_MS = 9_000L    // tyle widać komunikat o błędzie przeliczania
+    private const val BEARING_MIN_SPEED_MS = 2.5  // kurs z GPS uznajemy od tej prędkości (ok. 9 km/h): poniżej jest losowy
+    private const val BEARING_VALID_MS = 20_000L  // tyle kierunek jazdy zostaje „znany” bez nowego wiarygodnego odczytu
+    private const val STALE_FIX_MS = 3_000L       // tyle bez odczytu GPS = brak fixa (tunel): liczymy pozycję z prędkości
+    private const val DEAD_RECKONING_MAX_MS = 45_000L   // najdłużej tyle przesuwamy postęp po trasie bez GPS
+    private const val LAST_KNOWN_MAX_AGE_MS = 120_000L  // starszej ostatniej pozycji systemu nie używamy
+    private const val ALTITUDE_SAMPLE_MS = 5_000L // wysokość przeliczamy co tyle (konwerter jest kosztowny)
+    private const val ACTIVE_ROUTE_FILE = "active_route.json"   // trasa aktywnej nawigacji (wznowienie bez sieci)
+    private const val RECORDING_TMP_FILE = "recording_tmp.csv"  // przyrostowy zapis nagrywanego przejazdu
+    private const val RECORDING_FLUSH_MS = 30_000L
+    private const val HEADING_MIN_SPEED_MS = 3.0  // kierunek jazdy do serwera tras tylko powyżej tej prędkości (ok. 11 km/h)
+    private const val USED_PATH_MIN_M = 60.0      // przejechanej drogi nie omijamy, dopóki nie ma jej co najmniej tyle (ułamkowy zjazd)
+    private const val REUSE_EXTRAS_SHARE = 0.9    // nowa trasa pokrywa się ze starą w tylu procentach: fotoradary, korki i paliwo zostają
+    private const val ALT_ROUTE_MAX_DIST_M = 100.0   // szybsza trasa: dalej niż tyle od jej początku oferta jest nieaktualna
+    private const val URGENT_MANEUVER_M = 150.0   // zapowiedź manewru bliższego niż tyle przerywa inne komunikaty
+    private const val URGENT_CAMERA_M = 300.0     // ostrzeżenie o fotoradarze bliższym niż tyle też
+    private const val MSG_OFFLINE = "Brak sieci: jedź według mapy, trasa przeliczy się po powrocie zasięgu"
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
     private const val POSITION_LEAD_S = 1.2       // kompensacja opóźnienia GPS i animacji znacznika
     private const val RESUME_MAX_AGE_MS = 6 * 3_600_000L  // starszej niż 6 godzin nawigacji nie proponujemy wznowić
@@ -122,8 +145,17 @@ object NavSession {
     private val etaTracker = EtaTracker()   // korekta czasu dojazdu o rzeczywiste tempo jazdy
     private var planner = AnnouncementPlanner()
     private val remaining = mutableListOf<GeoPoint>()   // pozostałe przystanki i cel
-    private var offRouteCount = 0
-    private var lastRerouteMs = 0L
+    private val offRoute = OffRouteDetector()
+    private var rerouteFinishedMs = 0L         // kiedy zakończyło się ostatnie przeliczanie (odstęp liczymy od końca)
+    private var rerouteFailures = 0            // ile przeliczeń z rzędu się nie udało (do wydłużania przerw)
+    private var rerouteNotBeforeMs = 0L        // wcześniej niż to nie próbujemy ponownie
+    private var rerouteWanted = false          // zjechaliśmy z trasy, ale przeliczenie nie wyszło (np. brak sieci): ponów po powrocie sieci
+    private var rerouteErrorText: String? = null
+    private var planJob: Job? = null           // trwające wyznaczanie trasy przed startem (planAndStart / startLoop)
+    private var altJob: Job? = null            // szukanie szybszej trasy
+    private var startJob: Job? = null          // budowa silnika trasy poza głównym wątkiem
+    private var deadReckonJob: Job? = null
+    private val laneJobs = mutableMapOf<String, Job>()
     // Ręcznie narysowana trasa: nawigacja zaczyna od pierwszego zaznaczonego punktu (nie od Twojej pozycji)
     // i nie przelicza trasy od Twojej pozycji, dopóki nie dojedziesz do tego startu.
     private var manualRoute = false
@@ -135,7 +167,7 @@ object NavSession {
     private var rerouteJob: Job? = null   // trwające przeliczanie trasy: kończymy je przy stop() i nowym starcie
 
     private val announcedCurves = mutableSetOf<Double>()
-    private val announcedCameras = mutableSetOf<Double>()
+    private val announcedCameras = mutableSetOf<String>()   // klucze ze współrzędnych (po zmianie trasy odległość wzdłuż trasy jest inna)
     private var arrivalStopScheduled = false
     private var nearEndSince = 0L      // od kiedy jesteśmy mniej niż ARRIVE_NEAR_M od celu (0 = nie jesteśmy)
     private var fuelJob: Job? = null
@@ -155,6 +187,19 @@ object NavSession {
     private var gpsIntervalMs = 0L
     private val recorded = mutableListOf<Pair<GeoPoint, Long>>()
     private var lastFixForBearing: GeoPoint? = null
+    private var arrowGen = -1                      // dla której trasy (routeGen) policzono miejsca strzałek kierunku
+    private var arrowAlongs = DoubleArray(0)
+    private var lastOfflineMsgMs = 0L
+    private var lastBearingMs = 0L                 // kiedy ostatnio mieliśmy wiarygodny kierunek jazdy
+    private var lastFixPos: GeoPoint? = null       // poprzedni odczyt (do prędkości z przemieszczenia)
+    private var lastFixElapsedMs = 0L
+    private var lastFixAgeS = 0.0                  // wiek ostatniego odczytu GPS w chwili odbioru (s)
+    private var lastSpeedMs = 0.0
+    private var lastGpsReconfigMs = 0L
+    private var lastAltMs = 0L
+    private var altConverter: Any? = null          // jedna instancja AltitudeConverter (API 34+)
+    private var pendingRecordFlush = 0             // ile punktów nagrania już zapisano w pliku tymczasowym
+    private var lastRecordFlushMs = 0L
     private var lastSnapBearing: Double? = null
     private var lastSnapAlong: Double? = null
 
@@ -185,62 +230,80 @@ object NavSession {
     private var lastProfileAlong = -1e9
 
     /**
-     * Kierunek jazdy bez „skakania”: z GPS tylko przy pewnym odczycie i prędkości powyżej ok. 11 km/h,
-     * w innym razie z przesunięcia o co najmniej 8 m. Na postoju kierunek się nie zmienia.
+     * Kierunek jazdy bez „skakania”: z GPS tylko przy pewnym odczycie i prędkości od [BEARING_MIN_SPEED_MS] (ok. 9 km/h),
+     * w innym razie z przesunięcia o co najmniej 8 m, ale tylko gdy prędkość odczytu to potwierdza (na postoju szum
+     * GPS „przesuwa” pozycję o kilka metrów i dawałby losowy kierunek). Zwraca null, gdy nie ma świeżego, wiarygodnego kierunku.
      */
     private fun movementBearing(location: Location, here: GeoPoint): Double? {
-        val reliable = location.hasBearing() && location.speed > 2f &&
+        val reliable = location.hasBearing() && location.hasSpeed() && location.speed > BEARING_MIN_SPEED_MS &&
                 (android.os.Build.VERSION.SDK_INT < 26 || !location.hasBearingAccuracy() ||
                         location.bearingAccuracyDegrees < 25f)
         val prev = lastFixForBearing
         if (reliable) {
             lastFixForBearing = here
+            lastBearingMs = System.currentTimeMillis()
             return location.bearing.toDouble()
         }
         if (prev == null) {
             lastFixForBearing = here
             return null
         }
-        if (Geo.distance(prev, here) >= 8.0) {
+        // Bez potwierdzenia prędkością (lub gdy odczyt jej nie podaje) przesunięcie traktujemy jak szum
+        val moving = if (location.hasSpeed()) location.speed > 1.5f else lastSpeedMs > 1.5
+        if (moving && Geo.distance(prev, here) >= 8.0) {
             lastFixForBearing = here
+            lastBearingMs = System.currentTimeMillis()
             return Geo.bearing(prev, here)
         }
         return null
+    }
+
+    /** Czy kierunek jazdy jest wiarygodny: był świeży odczyt, a na postoju zostaje ostatni znany. */
+    private fun bearingKnownNow(nowMs: Long, speedKmh: Int?): Boolean {
+        if (lastBearingMs == 0L) return false
+        return nowMs - lastBearingMs <= BEARING_VALID_MS || (speedKmh ?: 0) < 4
     }
 
     /** Kierunek drogi w miejscu znacznika (podczas jazdy po trasie), albo null poza trasą. */
     fun snappedBearing(): Double? = lastSnapBearing
 
     /** Propozycja szybszej trasy, gdy na obecnej jest korek. */
-    data class AltOffer(val route: RouteResult, val savingMin: Int)
+    data class AltOffer(val route: RouteResult, val savingMin: Int, val gen: Int = 0)   // gen: numer trasy (routeGen), dla której policzono ofertę
 
     private val recordedExtra = mutableListOf<Pair<Double?, Double?>>()   // (wysokość, prędkość) dla punktów nagrania
     private val laneCache = mutableMapOf<String, List<Lane>?>()
     private val viaAlongs = mutableListOf<Double>()   // gdzie na trasie leżą kolejne punkty pośrednie (metry od startu)
 
-    /** Położenie punktów pośrednich na trasie (bez celu), do zaliczania ich po przejechaniu. */
-    private fun recomputeViaAlongs(route: RouteResult) {
-        viaAlongs.clear()
-        if (remaining.size <= 1) return
-        val measure = NavigationEngine(route, computeCurves = false)
-        for (i in 0 until remaining.size - 1) {
-            val pr = measure.update(remaining[i])
-            viaAlongs.add(if (pr.distanceToRouteM < 200.0) measure.totalM - pr.remainingM else Double.MAX_VALUE)
-        }
-    }
     private val laneLoading = mutableSetOf<String>()
     private var altDismissedMs = 0L
 
     private var gpsFixMs = 0L
+    private const val WEAK_FIX_M = 80f   // odczyty gorsze niż tyle pomijamy, gdy dopiero co mieliśmy dobry
     private var altSmoothed: Double? = null
 
     /** Wspólna obsługa odczytu pozycji (z systemowego GPS-u albo z Fused Location Provider). */
     private fun onFix(location: Location) {
         if (simJob?.isActive == true) return // w symulacji ignorujemy prawdziwy GPS
-        gpsFixMs = System.currentTimeMillis()
+        val nowMs = System.currentTimeMillis()
+        val acc = if (location.hasAccuracy()) location.accuracy else null
+        // Słaby odczyt (tunel, wąskie ulice, sieć zamiast GPS) pomijamy, gdy dopiero co mieliśmy dobry: dotyczy każdego źródła, także poza nawigacją
+        if (acc != null && acc > WEAK_FIX_M && nowMs - gpsFixMs < 10_000L) return
+        gpsFixMs = nowMs
         val here = GeoPoint(location.latitude, location.longitude)
-        val s = if (location.hasSpeed()) (location.speed * 3.6f).toInt() else null
-        handleLocation(here, movementBearing(location, here), s)
+        // Wiek odczytu: GPS podaje pozycję sprzed kilkudziesięciu do kilkuset ms
+        lastFixAgeS = ((android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1e9).coerceIn(0.0, 3.0)
+        val elapsedMs = android.os.SystemClock.elapsedRealtime()
+        // Prędkość: z odczytu, a gdy odbiornik jej nie podaje, z przemieszczenia od poprzedniego odczytu
+        val speedMs: Double? = if (location.hasSpeed()) location.speed.toDouble() else {
+            val pp = lastFixPos
+            val dt = (elapsedMs - lastFixElapsedMs) / 1000.0
+            if (pp != null && dt in 0.4..6.0) Geo.distance(pp, here) / dt else null
+        }
+        lastFixPos = here
+        lastFixElapsedMs = elapsedMs
+        lastSpeedMs = speedMs ?: 0.0
+        val s = speedMs?.let { (it * 3.6).toInt() }
+        handleLocation(here, movementBearing(location, here), s, acc)
         handleAltitude(location)
     }
 
@@ -283,12 +346,8 @@ object NavSession {
         fusedActive = false
     }
 
-    /** Odczyt z Fused: w nawigacji pomijamy słabe odczyty z sieci (tunel, wąskie ulice), gdy dopiero co mieliśmy dobry. */
-    private fun onFusedFix(location: Location) {
-        val weak = location.hasAccuracy() && location.accuracy > 80f
-        if (_state.value.navigating && weak && System.currentTimeMillis() - gpsFixMs < 10_000L) return
-        onFix(location)
-    }
+    /** Odczyt z Fused: ta sama obsługa co z GPS-u. */
+    private fun onFusedFix(location: Location) = onFix(location)   // filtr słabych odczytów jest w onFix (dla każdego źródła)
 
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) = onFix(location)
@@ -309,7 +368,11 @@ object NavSession {
             if (simJob?.isActive == true) return
             if (_state.value.navigating) return
             if (System.currentTimeMillis() - gpsFixMs < 8000L) return
-            handleLocation(GeoPoint(location.latitude, location.longitude), null, null)
+            // Sieć nie zna prędkości: zostaje ostatnia (inaczej licznik by migał, a kierunek tracił sens)
+            handleLocation(
+                GeoPoint(location.latitude, location.longitude), null, _state.value.speedKmh,
+                if (location.hasAccuracy()) location.accuracy else null
+            )
         }
 
         override fun onProviderEnabled(provider: String) {}
@@ -326,12 +389,17 @@ object NavSession {
             return
         }
         if (!location.hasAltitude()) return
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastAltMs < ALTITUDE_SAMPLE_MS) return   // wysokość zmienia się wolno: nie przeliczamy jej przy każdym odczycie
+        lastAltMs = nowMs
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             // GPS podaje wysokość nad elipsoidą; Android przelicza ją na wysokość nad poziomem morza
             val copy = Location(location)
+            val converter = (altConverter as? android.location.altitude.AltitudeConverter)
+                ?: android.location.altitude.AltitudeConverter().also { altConverter = it }
             scope.launch(Dispatchers.IO) {
                 try {
-                    android.location.altitude.AltitudeConverter().addMslAltitudeToLocation(app, copy)
+                    converter.addMslAltitudeToLocation(app, copy)
                     if (copy.hasMslAltitude()) {
                         val m = copy.mslAltitudeMeters
                         withContext(Dispatchers.Main) { applyAltitude(m) }
@@ -369,6 +437,8 @@ object NavSession {
         RouteApi.serverKey = s.serverKey
         wetRoad = s.wetRoad
         _state.value = _state.value.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate, profile = s.defaultProfile)
+        registerNetworkCallback()
+        recoverRecording()
         updateGps()
     }
 
@@ -397,8 +467,7 @@ object NavSession {
     fun updateGps() {
         val manager = locationManager ?: return
         val need = uiVisible || carVisible || _state.value.navigating || _state.value.recording
-        // Pozycja w czasie rzeczywistym: w nawigacji każdy odczyt, poza nią co sekundę
-        val wanted = if (_state.value.navigating) 500L else 1000L
+        val wanted = desiredIntervalMs()
         if (need && hasPermission()) {
             if (gpsOn && gpsIntervalMs != wanted) {
                 manager.removeUpdates(listener)
@@ -408,8 +477,10 @@ object NavSession {
             }
             if (!gpsOn) {
                 try {
-                    val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
-                        ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                    // Ostatnia pozycja systemu tylko świeża: sprzed godziny pokazałaby znacznik w złym miejscu
+                    val fresh = { l: Location? -> l != null && System.currentTimeMillis() - l.time < LAST_KNOWN_MAX_AGE_MS }
+                    val last = manager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.takeIf(fresh)
+                        ?: manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)?.takeIf(fresh)
                     if (last != null && _state.value.location == null) {
                         update { it.copy(location = GeoPoint(last.latitude, last.longitude)) }
                     }
@@ -437,6 +508,23 @@ object NavSession {
             stopFused()
             gpsOn = false
         }
+    }
+
+    /**
+     * Jak często prosić o pozycję: 500 ms tylko, gdy ekran jest widoczny (telefon albo auto), jedziemy szybciej niż ok. 30 km/h
+     * i telefon nie oszczędza baterii; w pozostałych przypadkach co 1000 ms (płynność na ekranie wygaszonym i tak nie jest potrzebna).
+     * Histereza: raz włączone 500 ms zostaje do spadku poniżej 20 km/h.
+     */
+    private fun desiredIntervalMs(): Long {
+        val st = _state.value
+        if (!st.navigating) return 1000L
+        val screenOn = uiVisible || carVisible
+        val powerSave = try {
+            (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode
+        } catch (e: Exception) { false }
+        if (!screenOn || powerSave) return 1000L
+        val kmh = st.speedKmh ?: 0
+        return if (kmh > 30 || (gpsIntervalMs == 500L && kmh > 20)) 500L else 1000L
     }
 
     private fun hasPermission(): Boolean =
@@ -473,12 +561,38 @@ object NavSession {
     // Nawigacja
     // =================================================================
 
+    /** Zeruje wszystko, co należy do jednej nawigacji (nowy start i koniec): żeby nic ze starej trasy nie przeciekało do nowej. */
+    private fun resetNavFields() {
+        offRoute.reset()
+        rerouteFinishedMs = 0L
+        rerouteFailures = 0
+        rerouteNotBeforeMs = 0L
+        rerouteWanted = false
+        rerouteErrorText = null
+        overLimitCount = 0
+        nearEndSince = 0L
+        curveKeyShown = null
+        lastSnapAlong = null
+        lastSnapBearing = null
+        lastFixForBearing = null
+        lastBearingMs = 0L
+        snapIn = null
+        snapOut = null
+        lastProfileAlong = -1e9
+        arrowGen = -1
+        announcedCurves.clear()
+        announcedCameras.clear()
+        announcedIncidents.clear()
+        avoidedClosures.clear()
+        viaAlongs.clear()
+    }
+
     /** Start nawigacji gotową trasą (z telefonu albo z podglądu tras w samochodzie). */
     fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String, manualStart: Boolean = false) {
         val s = storage.loadSettings().also { settingsCache = it }
         val loc = _state.value.location
         if (!s.simulate && loc == null) {
-            update { it.copy(message = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy.") }
+            update { it.copy(planning = false, message = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy.") }
             return
         }
 
@@ -498,12 +612,16 @@ object NavSession {
 
         rerouteJob?.cancel()   // stare przeliczanie nie może nadpisać nowej trasy
         rerouteJob = null
-        engine = NavigationEngine(route)
+        planJob?.cancel()
+        planJob = null
+        startJob?.cancel()
+        altJob?.cancel()
+        cancelLaneJobs()
+        engine = null          // silnik powstaje poza głównym wątkiem (kilkadziesiąt tysięcy punktów); do tego czasu telefon pokazuje tylko pozycję
         etaTracker.reset()
-        routeGen++
+        val gen = ++routeGen
         planner = AnnouncementPlanner()
-        lastProfileAlong = -1e9
-        lastSnapBearing = null
+        resetNavFields()
         remaining.clear()
         // Jeśli jesteś daleko od startu trasy, nawigacja najpierw doprowadzi Cię do startu
         val farFromStart = !s.simulate && loc != null && waypoints.isNotEmpty() &&
@@ -514,28 +632,21 @@ object NavSession {
         manualStarted = !manualRoute || s.simulate      // w trybie testowym symulacja rusza od razu od startu trasy
         lastApproachText = null
         remaining.addAll(if (farFromStart && !manualRoute) points else points.drop(1))
-        recomputeViaAlongs(route)
-        offRouteCount = 0
-        lastRerouteMs = 0L
-        overLimitCount = 0
 
         update {
             it.copy(
                 navigating = true, arrived = false, progress = null, route = route,
                 waypoints = waypoints, stopsAhead = remaining.dropLast(1).toList(), profile = profile, rerouting = false, planning = false,
-                message = null, simulate = s.simulate, voiceOn = s.voiceOn, voiceMode = s.voiceMode
+                message = null, simulate = s.simulate, voiceOn = s.voiceOn, voiceMode = s.voiceMode,
+                hazardText = null, hazardKind = null, sectionActive = false, cameras = emptyList(),
+                fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0,
+                maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
+                curveLine = emptyList(), curveProfile = emptyList(), delayNote = null, lanes = null, altOffer = null,
+                etaPaceAdjustMs = 0L, gpsStale = false
             )
         }
-        announcedCurves.clear()
-        announcedCameras.clear()
-        announcedIncidents.clear()
-        avoidedClosures.clear()
-        update {
-            it.copy(hazardText = null, hazardKind = null, sectionActive = false, cameras = emptyList(),
-                fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0)
-        }
-        loadExtras(route)
         persistActive()
+        persistRoute(route)
         say("Nawigacja rozpoczęta")
         if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) {
             update {
@@ -545,24 +656,44 @@ object NavSession {
         }
         NavForegroundService.start(app)
         updateGps()
-        if (s.simulate) startSimulation() else stopSimulation()
+        startDeadReckoning()
+        val targets = remaining.toList()
+        startJob = scope.launch {
+            val eng = withContext(Dispatchers.Default) { NavigationEngine(route) }
+            if (routeGen != gen || !_state.value.navigating) return@launch
+            val via = withContext(Dispatchers.Default) { computeViaAlongs(route, targets) }
+            if (routeGen != gen || !_state.value.navigating) return@launch
+            engine = eng
+            viaAlongs.clear()
+            viaAlongs.addAll(via)
+            loadExtras(route)
+            if (s.simulate) startSimulation() else stopSimulation()
+        }
     }
 
     /** Wyznacza trasę i od razu rusza (np. cel wybrany w samochodzie). */
     fun planAndStart(waypoints: List<Waypoint>, profile: String) {
+        planJob?.cancel()   // nowe żądanie zastępuje poprzednie
         update { it.copy(planning = true, message = null) }
-        scope.launch {
+        val job = scope.launch {
             try {
                 val avoid = settings().avoid
                 val r = withContext(Dispatchers.IO) { RouteApi.route(waypoints.map { it.point }, profile, avoid) }
-                update { it.copy(planning = false) }
+                planJob = null   // dalej start() sam ustawia planning = false
                 start(r, waypoints, profile)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(planning = false, message = userErrorText(e, "Nie udało się wyznaczyć trasy")) }
+                update { it.copy(message = userErrorText(e, "Nie udało się wyznaczyć trasy")) }
+            } finally {
+                // Anulowane (stop/nowe żądanie) wyznaczanie nie zeruje flagi nowego
+                if (planJob === coroutineContext[Job]) {
+                    planJob = null
+                    update { it.copy(planning = false) }
+                }
             }
         }
+        planJob = job
     }
 
     /**
@@ -575,8 +706,9 @@ object NavSession {
             update { it.copy(message = "Czekam na sygnał GPS… Pętla ruszy z Twojej pozycji.") }
             return
         }
+        planJob?.cancel()
         update { it.copy(planning = true, message = null) }
-        scope.launch {
+        val job = scope.launch {
             try {
                 val avoid = settings().avoid
                 val seed = System.currentTimeMillis() % 100_000
@@ -598,13 +730,13 @@ object NavSession {
                     found
                 }
                 // Punkty pośrednie na pętli (jak na telefonie): po zjechaniu z trasy przeliczanie prowadzi przez nie z powrotem
-                val eng = NavigationEngine(loop, computeCurves = false)
+                val eng = withContext(Dispatchers.Default) { NavigationEngine(loop, computeCurves = false) }
                 val waypoints = buildList {
                     add(Waypoint(here, "Moja pozycja"))
                     listOf(0.2, 0.4, 0.6, 0.8).forEachIndexed { i, f -> add(Waypoint(eng.pointAlong(eng.totalM * f), "Pętla ${i + 1}")) }
                     add(Waypoint(here, "Meta (start pętli)"))
                 }
-                update { it.copy(planning = false) }
+                planJob = null
                 start(loop, waypoints, profile)
                 if (usedKm != distanceKm) {
                     update { it.copy(message = "Z tego miejsca nie ma dość dróg na $distanceKm km — pętla $usedKm km") }
@@ -612,9 +744,15 @@ object NavSession {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(planning = false, message = userErrorText(e, "Nie udało się wyznaczyć pętli")) }
+                update { it.copy(message = userErrorText(e, "Nie udało się wyznaczyć pętli")) }
+            } finally {
+                if (planJob === coroutineContext[Job]) {
+                    planJob = null
+                    update { it.copy(planning = false) }
+                }
             }
         }
+        planJob = job
     }
 
     /** Jedź do miejsca z aktualnej pozycji. */
@@ -652,6 +790,9 @@ object NavSession {
     fun startRecording() {
         recorded.clear()
         recordedExtra.clear()
+        deleteRecordingTmp()
+        pendingRecordFlush = 0
+        lastRecordFlushMs = System.currentTimeMillis()
         update { it.copy(recording = true, recordedM = 0.0, recordStartMs = System.currentTimeMillis(), finishedRecording = null) }
         _state.value.location?.let {
             recorded.add(it to System.currentTimeMillis())
@@ -679,6 +820,8 @@ object NavSession {
                 try { RideStore.save(app, ride) } catch (e: Exception) { }
             }
         }
+        deleteRecordingTmp()   // przejazd jest już zapisany w całości
+        pendingRecordFlush = 0
         update { it.copy(recording = false, finishedRecording = if (track.size >= 2) track else null) }
         updateGps()
         if (!_state.value.navigating) NavForegroundService.stop(app)
@@ -732,12 +875,31 @@ object NavSession {
         storage.saveActiveNav(ActiveNav(labelled, st.profile, System.currentTimeMillis()))
     }
 
-    /** Niedokończona nawigacja z poprzedniego uruchomienia (nie starsza niż 6 godzin) albo null. */
+    /** Zapisuje całą trasę aktywnej nawigacji do pliku (w tle): po ubiciu procesu bez sieci wznowimy jazdę bez pytania serwera. */
+    private fun persistRoute(route: RouteResult) {
+        val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
+        scope.launch(Dispatchers.IO) {
+            try { file.writeText(RouteApi.serialize(route)) } catch (e: Exception) { }
+        }
+    }
+
+    private fun deleteRouteFile() {
+        val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
+        scope.launch(Dispatchers.IO) {
+            try { file.delete() } catch (e: Exception) { }
+        }
+    }
+
+    /**
+     * Niedokończona nawigacja z poprzedniego uruchomienia (nie starsza niż 6 godzin) albo null.
+     * Nie wymaga sieci: zapisane punkty i profil wystarczą, a [resume] przy braku sieci użyje trasy zapisanej w pliku.
+     */
     fun pendingResume(): ActiveNav? {
         if (!::storage.isInitialized || _state.value.navigating) return null
         val a = storage.loadActiveNav() ?: return null
         if (System.currentTimeMillis() - a.savedAt > RESUME_MAX_AGE_MS) {
             storage.saveActiveNav(null)
+            deleteRouteFile()
             return null
         }
         return a
@@ -745,10 +907,16 @@ object NavSession {
 
     /** Użytkownik nie chce wznawiać: kasujemy zapis. */
     fun dismissResume() {
-        if (::storage.isInitialized) storage.saveActiveNav(null)
+        if (::storage.isInitialized) {
+            storage.saveActiveNav(null)
+            deleteRouteFile()
+        }
     }
 
-    /** Wznawia jazdę: trasa z bieżącej pozycji przez pozostałe punkty do celu. */
+    /**
+     * Wznawia jazdę: trasa z bieżącej pozycji przez pozostałe punkty do celu.
+     * Bez sieci używa trasy zapisanej w pliku (jeśli jest), a po powrocie sieci i zjechaniu z niej przeliczy się sama.
+     */
     fun resume(a: ActiveNav) {
         val here = _state.value.location
         if (here == null && !settings().simulate) {
@@ -756,15 +924,53 @@ object NavSession {
             return
         }
         val from = here ?: a.remaining.first().point
-        planAndStart(listOf(Waypoint(from, MY_POSITION_LABEL)) + a.remaining, a.profile)
+        val waypoints = listOf(Waypoint(from, MY_POSITION_LABEL)) + a.remaining
+        if (_state.value.online) {
+            planAndStart(waypoints, a.profile)
+            return
+        }
+        planJob?.cancel()
+        update { it.copy(planning = true, message = null) }
+        val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
+        val job = scope.launch {
+            try {
+                val cached = withContext(Dispatchers.IO) {
+                    try { if (file.exists()) RouteApi.deserialize(file.readText()) else null } catch (e: Exception) { null }
+                }
+                planJob = null
+                if (cached != null) {
+                    start(cached, waypoints, a.profile)
+                    update { it.copy(message = "Brak sieci: wznowiono trasę zapisaną w telefonie") }
+                } else {
+                    update { it.copy(planning = false, message = "Brak sieci: nie mogę wyznaczyć trasy. Spróbuj, gdy wróci zasięg.") }
+                }
+            } finally {
+                if (planJob === coroutineContext[Job]) {
+                    planJob = null
+                    update { it.copy(planning = false) }
+                }
+            }
+        }
+        planJob = job
     }
 
     fun stop() {
         stopSimulation()
         storage.saveActiveNav(null)   // jazda zakończona przez użytkownika albo dojazd: nie ma czego wznawiać
+        deleteRouteFile()
         rerouteJob?.cancel()
         rerouteJob = null
+        planJob?.cancel()
+        planJob = null
+        startJob?.cancel()
+        startJob = null
+        altJob?.cancel()
+        altJob = null
+        deadReckonJob?.cancel()
+        deadReckonJob = null
+        cancelLaneJobs()
         engine = null
+        etaTracker.reset()
         manualRoute = false
         manualStarted = true
         lastApproachText = null
@@ -773,11 +979,19 @@ object NavSession {
         cameraJob?.cancel()
         trafficJob?.cancel()
         ndwJob?.cancel()
+        fuelRoute = null
+        fuelCoveredToM = 0.0
+        resetNavFields()
+        routeGen++   // unieważnia wyniki, które dopiero wracają z tła (silnik, stacje, szybsza trasa)
         update {
             it.copy(navigating = false, arrived = false, progress = null, route = null,
                 rerouting = false, planning = false, hazardText = null, hazardKind = null,
                 sectionActive = false, cameras = emptyList(), fuel = emptyList(),
-                incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0, lanes = null, altOffer = null)
+                fuelLoading = false, fuelError = null, message = null,
+                incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0, lanes = null, altOffer = null,
+                maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
+                curveLine = emptyList(), curveProfile = emptyList(), delayNote = null, etaPaceAdjustMs = 0L,
+                stopsAhead = emptyList(), gpsStale = false)
         }
         laneCache.clear()
         laneLoading.clear()
@@ -788,6 +1002,8 @@ object NavSession {
     /**
      * Dodaje przystanek (np. stację paliw) w czasie jazdy.
      * Przystanek trafia we właściwe miejsce trasy, a trasa przelicza się od razu.
+     * Lista przystanków i komunikat „Dodano przystanek” zmieniają się dopiero po udanym przeliczeniu:
+     * gdy się nie uda (brak sieci), jedziemy dalej starą trasą i nie ma „fantomowego” przystanku.
      */
     fun addStop(point: GeoPoint, label: String) {
         val st = _state.value
@@ -809,34 +1025,60 @@ object NavSession {
                 break
             }
         }
-        remaining.add(index.coerceAtLeast(0), point)
-
+        val newRemaining = remaining.toMutableList().also { it.add(index.coerceAtLeast(0), point) }
         val wps = st.waypoints.toMutableList()
         wps.add((wps.size - 1).coerceAtLeast(0), Waypoint(point, label))
-        update { it.copy(waypoints = wps, stopsAhead = remaining.dropLast(1).toList()) }
-        persistActive()
+        reroute(from, force = true, newRemaining = newRemaining, newWaypoints = wps, doneSpeech = "Dodano przystanek")
+    }
 
-        say("Dodano przystanek")
-        reroute(from, force = true)
+    /**
+     * Pomija najbliższy przystanek pośredni i przelicza trasę dalej (przycisk „Pomiń” na telefonie i w aucie).
+     * Działa tylko, gdy jest jakiś przystanek przed celem; sam cel zostaje. Jak [addStop]: zmiana dopiero po udanym przeliczeniu.
+     */
+    fun skipNextStop() {
+        val st = _state.value
+        if (!st.navigating || remaining.size <= 1) return
+        val from = st.location ?: return
+        if (manualRoute && !manualStarted) return
+        val newRemaining = remaining.drop(1)
+        val skipped = remaining[0]
+        val wps = st.waypoints.toMutableList()
+        val at = wps.indexOfFirst { it.point == skipped }
+        if (at >= 0) wps.removeAt(at)
+        reroute(from, force = true, newRemaining = newRemaining, newWaypoints = wps, doneSpeech = "Pominięto przystanek")
     }
 
     // =================================================================
     // Wnętrze
     // =================================================================
 
-    private fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?) {
+    /**
+     * Obsługa nowej pozycji. [accuracyM] to dokładność odczytu (null = nieznana, np. symulacja), [synthetic] = true dla pozycji
+     * policzonej z prędkości po utracie GPS (dead reckoning): taka pozycja nie jest nagrywana i nie służy do wykrywania zjazdu z trasy.
+     */
+    private fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?, accuracyM: Float? = null, synthetic: Boolean = false) {
         val st = _state.value
-        var next = st.copy(location = p, bearing = bearing ?: st.bearing, speedKmh = speed)
+        val nowMs = System.currentTimeMillis()
+        var next = st.copy(
+            location = p, bearing = bearing ?: st.bearing, speedKmh = speed, accuracyM = accuracyM,
+            bearingKnown = bearingKnownNow(nowMs, speed), gpsStale = synthetic
+        )
 
         // Nagrywanie przejazdu: punkt co najmniej co 5 m
-        if (st.recording) {
+        if (st.recording && !synthetic) {
             val last = recorded.lastOrNull()?.first
             if (last == null || Geo.distance(last, p) >= 5.0) {
                 val add = if (last == null) 0.0 else Geo.distance(last, p)
-                recorded.add(p to System.currentTimeMillis())
+                recorded.add(p to nowMs)
                 recordedExtra.add(altSmoothed to speed?.toDouble())
                 next = next.copy(recordedM = st.recordedM + add)
+                flushRecording(false)
             }
+        }
+        // Interwał GPS zależy od prędkości i widoczności ekranu: zmieniamy go rzadko (zmiana to ponowna rejestracja odbiornika)
+        if (!synthetic && st.navigating && nowMs - lastGpsReconfigMs > 20_000L && desiredIntervalMs() != gpsIntervalMs) {
+            lastGpsReconfigMs = nowMs
+            updateGps()
         }
         val eng = engine
         if (!st.navigating || st.arrived || eng == null) {
@@ -858,23 +1100,23 @@ object NavSession {
             }
             manualStarted = true
             lastApproachText = null
-            offRouteCount = 0
-            lastRerouteMs = System.currentTimeMillis()
+            offRoute.reset()
+            rerouteFinishedMs = nowMs
             planner = AnnouncementPlanner()
             next = next.copy(message = null)
             say("Początek trasy")
         }
 
-        val planned = eng.update(p, bearing)   // kierunek jazdy pomaga wybrać właściwy odcinek tam, gdzie trasa się przecina
+        val planned = eng.update(p, bearing, skipFullSearch = st.rerouting)   // kierunek jazdy pomaga wybrać właściwy odcinek tam, gdzie trasa się przecina
         // Czas do celu dostosowany do tego, jak naprawdę jedziesz (światła, wolna jazda wydłużają, szybka skraca), jak w Mapach Google
         val before = planned.remainingTimeMs
         // W trybie testowym jedziemy z prędkością suwaka, a nie drogową, więc korekty nie liczymy
-        val adjustedMs = if (planned.arrived || st.simulate) before else etaTracker.adjust(System.currentTimeMillis(), before)
+        val adjustedMs = if (planned.arrived || st.simulate) before else etaTracker.adjust(nowMs, before)
         val pr = if (adjustedMs == before) planned else planned.copy(
             remainingTimeMs = adjustedMs,
             stopTimeMs = if (planned.stopTimeMs > 0L && before > 0L) planned.stopTimeMs * adjustedMs / before else planned.stopTimeMs
         )
-        next = next.copy(progress = pr)
+        next = next.copy(progress = pr, etaPaceAdjustMs = if (st.simulate) 0L else etaTracker.adjustmentMs)
         // Pozycja na trasie liczona raz i zapamiętana dla ekranu telefonu i auta
         snapOut = snapWith(eng, p, pr)
         snapIn = p
@@ -889,19 +1131,21 @@ object NavSession {
                 maneuverLine = line,
                 maneuverHead = line.lastOrNull()?.let { it to eng.bearingAlong(at + 20.0) }
             )
-        } else {
+        } else if (st.maneuverLine.isNotEmpty() || st.maneuverHead != null) {
             next = next.copy(maneuverLine = emptyList(), maneuverHead = null)
         }
 
-        // Strzałki kierunku na najbliższych skrzyżowaniach i zjazdach (do 3 km przed Tobą)
-        st.route?.let { route ->
-            val arrows = route.instructions
+        // Strzałki kierunku na najbliższych skrzyżowaniach i zjazdach (do 3 km przed Tobą).
+        // Miejsca manewrów liczymy raz na trasę (wg routeGen), a nie przy każdym odczycie
+        if (arrowGen != routeGen) {
+            arrowAlongs = eng.route.instructions
                 .filter { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
-                .map { it to eng.alongOfIndex(it.startIndex) }
-                .filter { (_, a) -> a > pr.alongM + 5 && a < pr.alongM + 3000 }
-                .take(6)
-            next = next.copy(turnArrows = arrows.map { (_, a) -> eng.pointAlong(a) to eng.bearingAlong(a + 4.0) })
+                .map { eng.alongOfIndex(it.startIndex) }
+                .toDoubleArray()
+            arrowGen = routeGen
         }
+        val arrowList = arrowAlongs.filter { it > pr.alongM + 5 && it < pr.alongM + 3000 }.take(6)
+        next = next.copy(turnArrows = arrowList.map { a -> eng.pointAlong(a) to eng.bearingAlong(a + 4.0) })
 
         // Pasy ruchu przed manewrem (z OSM, pobierane raz na manewr)
         val laneMan = pr.nextInstruction
@@ -919,7 +1163,8 @@ object NavSession {
                     val qp = eng.pointAlong((at - 45.0).coerceAtLeast(0.0))
                     val qb = eng.bearingAlong((at - 45.0).coerceAtLeast(0.0))
                     val sign = laneMan.sign
-                    scope.launch {
+                    // Zadanie jest śledzone, żeby stop() mogło je anulować (inaczej wynik starej trasy trafiałby do pamięci nowej)
+                    laneJobs[key] = scope.launch {
                         try {
                             laneCache[key] = withContext(Dispatchers.IO) { LaneAssist.lanesFor(qp, qb, sign) }
                         } catch (e: CancellationException) {
@@ -959,22 +1204,28 @@ object NavSession {
 
         // Zaliczanie punktów pośrednich: gdy minąłeś ich miejsce na trasie (albo byłeś bliżej niż 60 m).
         // Dzięki temu po przeliczeniu trasy nawigacja nie każe wracać do punktu, który już przejechałeś.
+        // Warunek „blisko” liczy się tylko, gdy jesteśmy też w pobliżu miejsca tego punktu na trasie (±150 m):
+        // trasa potrafi przejść obok punktu, który leży na innym jej odcinku (pętle, powroty), i wtedy to nie jest zaliczenie.
         var passedVia = false
         while (remaining.size > 1) {
-            val passedOnRoute = viaAlongs.isNotEmpty() && pr.alongM >= viaAlongs[0] - 25.0
-            val near = Geo.distance(p, remaining[0]) < 60.0
+            val viaAlong = viaAlongs.getOrNull(0)
+            val passedOnRoute = viaAlong != null && pr.alongM >= viaAlong - 25.0
+            val alongNear = viaAlong == null || viaAlong == Double.MAX_VALUE || Math.abs(pr.alongM - viaAlong) <= 150.0
+            val near = alongNear && Geo.distance(p, remaining[0]) < 60.0
             if (!passedOnRoute && !near) break
             remaining.removeAt(0)
             if (viaAlongs.isNotEmpty()) viaAlongs.removeAt(0)
             passedVia = true
         }
-        if (passedVia) persistActive()   // po minięciu punktu pośredniego wznowienie nie wraca do niego
+        if (passedVia) {
+            persistActive()   // po minięciu punktu pośredniego wznowienie nie wraca do niego
+            say("Punkt pośredni zaliczony")
+        }
         if (next.stopsAhead.size != remaining.size - 1) next = next.copy(stopsAhead = remaining.dropLast(1).toList())
 
         // GPS często staje 30-50 m przed celem: po chwili postoju (albo po dłuższym czasie blisko celu) kończymy nawigację sami
-        val arriveNowMs = System.currentTimeMillis()
-        if (pr.remainingM < NavTuning.ARRIVE_NEAR_M) { if (nearEndSince == 0L) nearEndSince = arriveNowMs } else nearEndSince = 0L
-        val finishedNear = NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, arriveNowMs, speed)
+        if (pr.remainingM < NavTuning.ARRIVE_NEAR_M) { if (nearEndSince == 0L) nearEndSince = nowMs } else nearEndSince = 0L
+        val finishedNear = NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, nowMs, speed)
         if (pr.arrived || finishedNear) {
             nearEndSince = 0L
             _state.value = next.copy(arrived = true)
@@ -991,33 +1242,72 @@ object NavSession {
             }
             return
         }
-        val maneuverText = planner.check(pr, (speed ?: 0) / 3.6)
-        if (maneuverText != null) say(maneuverText)
-        _state.value = checkHazards(next, pr, speed, maneuverText != null)
+        // Zapowiedź manewru i ostrzeżenia z jednego odczytu łączymy w jedno zdanie (osobne komunikaty przerywałyby się nawzajem)
+        beginSpeechBatch()
+        try {
+            val maneuverText = planner.check(pr, (speed ?: 0) / 3.6)
+            if (maneuverText != null) say(maneuverText, urgent = pr.distanceToNextM < URGENT_MANEUVER_M)
+            _state.value = checkHazards(next, pr, speed, maneuverText != null)
+        } finally {
+            flushSpeechBatch()
+        }
 
         // Ostrzeżenie o przekroczeniu prędkości: krótki sygnał (najwyżej co 20 s)
         val limit = pr.speedLimitKmh
         overLimitCount = if (limit != null && speed != null && speed > limit + 5) overLimitCount + 1 else 0
-        val nowMs = System.currentTimeMillis()
         if (overLimitCount >= 3 && nowMs - lastSpeedWarnMs > 60_000 && _state.value.voiceOn) {
             lastSpeedWarnMs = nowMs
+            var tg: ToneGenerator? = null
             try {
-                // ToneGenerator trzyma zasób audio do zwolnienia: robimy to po wybrzmieniu sygnału
-                val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
+                // ToneGenerator trzyma zasób audio do zwolnienia: robimy to po wybrzmieniu sygnału (także gdy start się nie uda)
+                tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 80)
                 tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 400)
+                val toRelease = tg
                 scope.launch {
                     delay(700)
-                    tg.release()
+                    toRelease.release()
                 }
-            } catch (e: Exception) { }
+            } catch (e: Exception) {
+                try { tg?.release() } catch (e2: Exception) { }
+            }
         }
 
-        // Zjechanie z trasy: 2 pozycje z rzędu daleko od linii, a przy dużej odległości (skręt w inną drogę) od razu
-        offRouteCount = if (pr.distanceToRouteM > OFF_ROUTE_M) offRouteCount + 1 else 0
-        val farOff = pr.distanceToRouteM > OFF_ROUTE_FAR_M
-        if ((offRouteCount >= 2 || farOff) && nowMs - lastRerouteMs > REROUTE_PAUSE_MS) {
-            lastRerouteMs = nowMs
-            reroute(p, force = false)
+        // Zjechanie z trasy i zawracanie (pozycje policzone z prędkości nie biorą udziału: to nie jest pomiar)
+        if (!synthetic && !st.rerouting && !(manualRoute && !manualStarted)) {
+            val speedMs = speed?.let { it / 3.6 }
+            var decision = offRoute.onFix(nowMs, pr.distanceToRouteM, accuracyM, speedMs, p, rerouteFinishedMs)
+            var uTurn = false
+            if (decision == OffRouteDecision.NONE && bearing != null && pr.distanceToRouteM < OffRouteDetector.OFF_ROUTE_M) {
+                // Kierunek GPS ok. 180° względem odcinka trasy: zawróciłeś na trasie (bearing != null to tylko świeży, wiarygodny odczyt)
+                var diff = Math.abs(bearing - eng.bearingAlong(pr.alongM)) % 360.0
+                if (diff > 180.0) diff = 360.0 - diff
+                if (offRoute.onHeading(nowMs, diff, speedMs, p, rerouteFinishedMs)) {
+                    decision = OffRouteDecision.REROUTE
+                    uTurn = true
+                }
+            }
+            if (decision != OffRouteDecision.NONE) {
+                when {
+                    !st.online -> {
+                        rerouteWanted = true
+                        if (nowMs - lastOfflineMsgMs > 30_000L) {
+                            lastOfflineMsgMs = nowMs
+                            showTimed(MSG_OFFLINE)
+                        }
+                    }
+                    nowMs < rerouteNotBeforeMs -> rerouteWanted = true   // po błędach czekamy (5/15/45/120 s)
+                    else -> reroute(p, force = false, certain = decision == OffRouteDecision.REROUTE_CERTAIN, announce = true, uTurn = uTurn)
+                }
+            } else if (pr.distanceToRouteM < OffRouteDetector.OFF_ROUTE_M) {
+                // Wróciłeś na trasę: nie ma czego przeliczać, a komunikat o błędzie przeliczania już nic nie mówi
+                rerouteWanted = false
+                val err = rerouteErrorText
+                if (err != null && _state.value.message == err) {
+                    rerouteErrorText = null
+                    next = next.copy(message = null)
+                    _state.value = _state.value.copy(message = null)
+                }
+            }
         }
     }
 
@@ -1035,7 +1325,7 @@ object NavSession {
         val lastStart = cams.lastOrNull { it.kind == CameraKind.SECTION_START && it.alongM <= along }
         val lastEnd = cams.lastOrNull { it.kind == CameraKind.SECTION_END && it.alongM <= along }
         val inSection = s.cameraWarnings && lastStart != null && (lastEnd == null || lastEnd.alongM < lastStart.alongM)
-        if (cur.sectionActive && !inSection && lastEnd != null && announcedCameras.add(lastEnd.alongM)) {
+        if (cur.sectionActive && !inSection && lastEnd != null && announcedCameras.add(cameraKey(lastEnd, "end"))) {
             say("Koniec pomiaru", important = true)
         }
 
@@ -1052,20 +1342,23 @@ object NavSession {
                 val inText = if (far >= 1000) "za ${String.format(java.util.Locale.US, "%.1f", far / 1000.0).replace('.', ',')} kilometra" else "za $far metrów"
                 // Przypomnienie tuż przed radarem tylko przy przekroczeniu limitu (klucz ujemny, by nie zlewał się z pierwszym komunikatem)
                 val tooFast = cam.maxSpeed != null && speed != null && speed > cam.maxSpeed + 3
-                if (dist < 300 && tooFast && !justSpoke && announcedCameras.add(-cam.alongM - 1.0)) {
-                    say((if (cam.kind == CameraKind.FIXED) "Fotoradar" else "Odcinkowy pomiar") + ", zwolnij do ${cam.maxSpeed}", important = true)
+                // Fotoradar nie czeka na koniec zapowiedzi manewru: gdy padają w jednym odczycie, łączymy je w jedno zdanie
+                if (dist < 300 && tooFast && announcedCameras.add(cameraKey(cam, "over"))) {
+                    say((if (cam.kind == CameraKind.FIXED) "Fotoradar" else "Odcinkowy pomiar") + ", zwolnij do ${cam.maxSpeed}",
+                        important = true, urgent = true)
                 }
                 if (cam.kind == CameraKind.FIXED) {
                     text = "Fotoradar$limitText"
                     kind = "camera"
-                    if (dist < sayFrom && !justSpoke && announcedCameras.add(cam.alongM)) {
-                        say("Fotoradar $inText" + (cam.maxSpeed?.let { ", ograniczenie $it" } ?: ""), important = true)
+                    if (dist < sayFrom && announcedCameras.add(cameraKey(cam, "say"))) {
+                        say("Fotoradar $inText" + (cam.maxSpeed?.let { ", ograniczenie $it" } ?: ""),
+                            important = true, urgent = dist < URGENT_CAMERA_M)
                     }
                 } else {
                     text = "Odcinkowy pomiar prędkości$limitText"
                     kind = "section"
-                    if (dist < sayFrom && !justSpoke && announcedCameras.add(cam.alongM)) {
-                        say("Odcinkowy pomiar prędkości $inText", important = true)
+                    if (dist < sayFrom && announcedCameras.add(cameraKey(cam, "say"))) {
+                        say("Odcinkowy pomiar prędkości $inText", important = true, urgent = dist < URGENT_CAMERA_M)
                     }
                 }
             }
@@ -1101,7 +1394,8 @@ object NavSession {
                 kind = "traffic"
                 dist = d
             }
-            val key = "${inc.category}-${inc.alongM.toInt()}"
+            // Klucz ze współrzędnych: po zmianie trasy ten sam korek ma inną odległość wzdłuż trasy, a nie wolno go zapowiadać drugi raz
+            val key = "${inc.category}-${String.format(java.util.Locale.US, "%.4f,%.4f", inc.point.lat, inc.point.lon)}"
             if (d < warnAt && !justSpoke && announcedIncidents.add(key)) {
                 say(inc.title + if (d >= 300) " za ${roundSpeech(d)} metrów" else "", important = true)
             }
@@ -1114,6 +1408,9 @@ object NavSession {
         }
         return cur.copy(hazardText = text, hazardKind = kind, hazardDistanceM = dist, sectionActive = inSection)
     }
+
+    private fun cameraKey(c: SpeedCamera, kind: String): String =
+        kind + ":" + String.format(java.util.Locale.US, "%.5f,%.5f", c.point.lat, c.point.lon)
 
     private fun roundSpeech(m: Double): Int = maxOf(50, ((m / 50).toInt()) * 50)
 
@@ -1177,7 +1474,7 @@ object NavSession {
      */
     private fun checkFasterRoute(list: List<TrafficIncident>) {
         val st = _state.value
-        if (!st.navigating || st.altOffer != null || st.rerouting) return
+        if (!st.navigating || st.altOffer != null || st.rerouting || !st.online) return
         if (System.currentTimeMillis() - altDismissedMs < 10 * 60_000L) return
         if (manualRoute && !manualStarted) return
         val pr = st.progress ?: return
@@ -1190,12 +1487,15 @@ object NavSession {
         val currentSec = (pr.remainingTimeMs - etaTracker.adjustmentMs) / 1000 + jams.sumOf { it.delaySec }
         val profile = st.profile
         val avoid = settings().avoid
-        scope.launch {
+        val gen = routeGen   // oferta dotyczy tej trasy: po jej zmianie (przeliczenie) jest nieaktualna
+        altJob?.cancel()
+        altJob = scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, jams.map { it.point }) }
+                if (routeGen != gen) return@launch
                 val saving = currentSec - r.timeMs / 1000
                 if (saving >= 180 && _state.value.navigating) {
-                    update { it.copy(altOffer = AltOffer(r, (saving / 60).toInt())) }
+                    update { it.copy(altOffer = AltOffer(r, (saving / 60).toInt(), gen)) }
                     say("Dostępna szybsza trasa", important = true)
                     delay(30_000L)
                     if (_state.value.altOffer?.route === r) update { it.copy(altOffer = null) }
@@ -1208,28 +1508,37 @@ object NavSession {
         }
     }
 
-    /** Przycisk „Zmień”: jedziemy szybszą trasą. */
+    /**
+     * Przycisk „Zmień”: jedziemy szybszą trasą. Oferta została policzona z miejsca, w którym byłeś wcześniej:
+     * jeśli trasa od tego czasu się zmieniła albo odjechałeś od niej, liczymy ofertę od nowa zamiast prowadzić w złą stronę.
+     */
     fun acceptAlternative() {
         val offer = _state.value.altOffer ?: return
-        engine = NavigationEngine(offer.route)
-        etaTracker.onRouteChanged()
-        routeGen++
-        recomputeViaAlongs(offer.route)
-        planner = AnnouncementPlanner()
-        lastProfileAlong = -1e9
-        announcedCurves.clear()
-        announcedCameras.clear()
-        update { it.copy(route = offer.route, altOffer = null) }
-        loadExtras(offer.route)
-        say("Nowa trasa")
-    }
-
-    /**
-     * Pomija najbliższy przystanek pośredni i przelicza trasę dalej (przycisk „Pomiń” na telefonie i w aucie).
-     * Szkielet kontraktu: właściwa implementacja należy do właściciela NavSession.
-     */
-    fun skipNextStop() {
-        // do zaimplementowania: usunięcie remaining[0] i viaAlongs[0] (gdy jest więcej niż jeden punkt), persistActive, reroute(force = true)
+        update { it.copy(altOffer = null) }
+        if (offer.gen != routeGen) return   // trasa zmieniła się po złożeniu oferty
+        rerouteJob?.cancel()
+        rerouteJob = null
+        val wasSimulating = simJob?.isActive == true
+        val targets = remaining.toList()
+        val gen = routeGen
+        scope.launch {
+            val prep = prepareRoute(offer.route, targets)
+            if (routeGen != gen || !_state.value.navigating) return@launch
+            val here = _state.value.location
+            if (here != null && !wasSimulating && prep.engine.update(here).distanceToRouteM > ALT_ROUTE_MAX_DIST_M) {
+                // Odjechałeś od początku oferowanej trasy: ta oferta jest nieaktualna, szukamy nowej
+                altDismissedMs = 0L
+                checkFasterRoute(_state.value.incidents)
+                return@launch
+            }
+            update { it.copy(rerouting = false) }
+            applyRoute(offer.route, prep, null, null)
+            offRoute.reset()
+            persistActive()
+            persistRoute(offer.route)
+            say("Nowa trasa")
+            if (wasSimulating) startSimulation()
+        }
     }
 
     /** Przycisk „Ignoruj”: przez 10 minut bez kolejnych propozycji. */
@@ -1245,10 +1554,131 @@ object NavSession {
         val closures = list.filter { it.closure && it.alongM > along + 200 }
         val fresh = closures.filter { c -> avoidedClosures.none { Geo.distance(it, c.point) < 100 } }
         if (fresh.isEmpty()) return
-        avoidedClosures.addAll(fresh.map { it.point })
         val here = _state.value.location ?: return
+        if (!_state.value.online) return   // bez sieci nie przeliczymy: zamknięcie zostaje „do obsłużenia” przy następnym odświeżeniu
+        avoidedClosures.addAll(fresh.map { it.point })
         say("Droga zamknięta, objazd", important = true)
         reroute(here, force = true)
+    }
+
+    // --- Pomocnicze: przygotowanie nowej trasy poza głównym wątkiem ---
+
+    /** Silnik, położenie punktów pośrednich i (gdy nowa trasa pokrywa się ze starą) przeliczone dodatki. */
+    private class Prepared(
+        val engine: NavigationEngine,
+        val via: List<Double>,
+        val overlap: Double,
+        val remap: Remapped?,
+        val oldAlongM: Double
+    )
+
+    private class Remapped(
+        val cameras: List<SpeedCamera>,
+        val incidents: List<TrafficIncident>,
+        val ndw: List<TrafficIncident>,
+        val fuel: List<FuelStation>
+    )
+
+    /** Położenie punktów pośrednich na trasie (bez celu), do zaliczania ich po przejechaniu. */
+    private fun computeViaAlongs(route: RouteResult, targets: List<GeoPoint>): List<Double> {
+        if (targets.size <= 1) return emptyList()
+        val measure = NavigationEngine(route, computeCurves = false)
+        return (0 until targets.size - 1).map { i ->
+            val pr = measure.update(targets[i])
+            if (pr.distanceToRouteM < 200.0) measure.totalM - pr.remainingM else Double.MAX_VALUE
+        }
+    }
+
+    /** Buduje wszystko, czego potrzebuje nowa trasa, poza głównym wątkiem (silnik, zakręty, punkty pośrednie, zgodność ze starą trasą). */
+    private suspend fun prepareRoute(r: RouteResult, targets: List<GeoPoint>): Prepared {
+        val old = engine?.route
+        val st = _state.value
+        val cams = st.cameras
+        val inc = st.incidents
+        val ndw = st.ndwHazards
+        val fuel = st.fuel
+        val oldAlong = st.progress?.alongM ?: 0.0
+        return withContext(Dispatchers.Default) {
+            val eng = NavigationEngine(r)
+            val via = computeViaAlongs(r, targets)
+            val overlap = if (old != null) routeOverlapShare(old, r) else 0.0
+            val remap = if (overlap > REUSE_EXTRAS_SHARE) {
+                // Nowa trasa to prawie ta sama droga: dodatki zostają, tylko ich odległości liczymy względem nowej trasy
+                val m = NavigationEngine(r, computeCurves = false)
+                fun alongOf(pt: GeoPoint): Double? {
+                    val pr = m.update(pt)
+                    return if (pr.distanceToRouteM <= 150.0) m.totalM - pr.remainingM else null
+                }
+                Remapped(
+                    cameras = cams.mapNotNull { c -> alongOf(c.point)?.let { c.copy(alongM = it) } }.sortedBy { it.alongM },
+                    incidents = inc.mapNotNull { c -> alongOf(c.point)?.let { c.copy(alongM = it) } }.sortedBy { it.alongM },
+                    ndw = ndw.mapNotNull { c -> alongOf(c.point)?.let { c.copy(alongM = it) } }.sortedBy { it.alongM },
+                    fuel = fuel.mapNotNull { f -> alongOf(f.point)?.let { f.copy(distanceFromStartM = it) } }.sortedBy { it.distanceFromStartM }
+                )
+            } else null
+            Prepared(eng, via, overlap, remap, oldAlong)
+        }
+    }
+
+    /** Przełącza nawigację na nową trasę (wywoływane na głównym wątku, bez ciężkich obliczeń). */
+    private fun applyRoute(r: RouteResult, prep: Prepared, newRemaining: List<GeoPoint>?, newWaypoints: List<Waypoint>?) {
+        if (newRemaining != null) {
+            remaining.clear()
+            remaining.addAll(newRemaining)
+        }
+        engine = prep.engine
+        etaTracker.onRouteChanged()
+        routeGen++
+        viaAlongs.clear()
+        viaAlongs.addAll(prep.via)
+        planner = AnnouncementPlanner()
+        lastProfileAlong = -1e9
+        curveKeyShown = null
+        lastSnapAlong = null
+        lastSnapBearing = null
+        snapIn = null
+        snapOut = null
+        arrowGen = -1
+        announcedCurves.clear()   // klucze zakrętów to odległości wzdłuż trasy: po zmianie trasy nie mają sensu
+        val keep = prep.remap
+        val here = _state.value.location
+        val progress = here?.let { prep.engine.update(it) }
+        // Dodatki starej trasy czyścimy, zanim dociągną się nowe (albo przeliczamy je dla nowej, gdy trasa prawie się nie zmieniła)
+        update {
+            it.copy(
+                route = r, message = null,
+                waypoints = newWaypoints ?: it.waypoints,
+                stopsAhead = remaining.dropLast(1).toList(),
+                progress = progress ?: it.progress, altOffer = null,
+                cameras = keep?.cameras ?: emptyList(),
+                incidents = keep?.incidents ?: emptyList(),
+                ndwHazards = keep?.ndw ?: emptyList(),
+                fuel = keep?.fuel ?: emptyList(),
+                fuelLoading = false, fuelError = null,
+                trafficDelaySec = if (keep != null) it.trafficDelaySec else 0,
+                hazardText = null, hazardKind = null, sectionActive = false,
+                lanes = null, curveSeries = null, curveLine = emptyList(), curveProfile = emptyList(),
+                maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList()
+            )
+        }
+        if (keep == null) {
+            loadExtras(r)
+        } else {
+            // Nic nie pobieramy od nowa; tylko dokończenie tego, co było w toku dla starej trasy
+            fuelRoute = r
+            fuelCoveredToM = (fuelCoveredToM - prep.oldAlongM).coerceAtLeast(0.0)
+            if (fuelJob?.isActive == true) loadFuel(r, force = true)
+            if (cameraJob?.isActive == true) startCameras(r, settings())
+        }
+    }
+
+    /** Komunikat, który sam znika po [ms] (o ile nikt go w międzyczasie nie zastąpił). */
+    private fun showTimed(text: String, ms: Long = MESSAGE_SHOW_MS) {
+        update { it.copy(message = text) }
+        scope.launch {
+            delay(ms)
+            update { if (it.message == text) it.copy(message = null) else it }
+        }
     }
 
     /** Stacje paliw i fotoradary wzdłuż trasy (w tle, nie blokuje nawigacji). */
@@ -1295,41 +1725,45 @@ object NavSession {
                 }
             }
         }
+        startCameras(route, s)
+    }
+
+    private fun startCameras(route: RouteResult, s: AppSettings) {
         cameraJob?.cancel()
-        if (s.cameraWarnings) {
-            cameraJob = scope.launch {
-                // Ponawianie w tle: po 20 s, 1 min, 2 min, potem co 5 min (maks. 10 prób), aż wszystkie odcinki
-                // trasy zostaną pobrane na żywo. Wynik z pamięci albo częściowy pokazujemy od razu, a kolejne próby go uzupełniają.
-                // Komunikat z przyczyną (znika po 10 s) tylko gdy po dwóch próbach nie ma żadnych danych,
-                // żeby było wiadomo, że fotoradarów nie ma, a nie że ich po prostu brak na trasie.
-                val cacheFile = java.io.File(app.filesDir, "cameras_cache.json")
-                val waits = longArrayOf(20_000L, 60_000L, 120_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L)
-                var lastError: Exception? = null
-                var gotAny = false
-                for (attempt in 0..waits.size) {
-                    try {
-                        val res = withContext(Dispatchers.IO) { CameraSearch.search(route, cacheFile) }
-                        if (_state.value.route == null) return@launch   // trasa już zamknięta
-                        update { it.copy(cameras = res.cameras) }
-                        gotAny = true
-                        lastError = null
-                        if (res.complete) break
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        lastError = e
-                    }
-                    val err = lastError
-                    if (attempt == 1 && !gotAny && err != null) {
-                        val text = "Fotoradary niedostępne: " + (err.message ?: "błąd").replace('\n', ' ').trim().take(140)
-                        update { if (it.message == null) it.copy(message = text) else it }
-                        scope.launch {
-                            delay(10_000L)
-                            update { if (it.message == text) it.copy(message = null) else it }
-                        }
-                    }
-                    if (attempt < waits.size) delay(waits[attempt])
+        if (!s.cameraWarnings) return
+        cameraJob = scope.launch {
+            // Ponawianie w tle: po 20 s, 1 min, 2 min, potem co 5 min (maks. 10 prób), aż wszystkie odcinki
+            // trasy zostaną pobrane na żywo. Wynik z pamięci albo częściowy pokazujemy od razu, a kolejne próby go uzupełniają.
+            // Komunikat z przyczyną (znika po 10 s) tylko gdy po dwóch próbach nie ma żadnych danych,
+            // żeby było wiadomo, że fotoradarów nie ma, a nie że ich po prostu brak na trasie.
+            val cacheFile = java.io.File(app.filesDir, "cameras_cache.json")
+            val waits = longArrayOf(20_000L, 60_000L, 120_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L, 300_000L)
+            var lastError: Exception? = null
+            var gotAny = false
+            for (attempt in 0..waits.size) {
+                try {
+                    val res = withContext(Dispatchers.IO) { CameraSearch.search(route, cacheFile) }
+                    if (_state.value.route == null) return@launch   // trasa już zamknięta
+                    if (_state.value.route !== route) return@launch   // trasa zmieniła się w międzyczasie: dla nowej szuka nowe zadanie
+                    update { it.copy(cameras = res.cameras) }
+                    gotAny = true
+                    lastError = null
+                    if (res.complete) break
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
                 }
+                val err = lastError
+                if (attempt == 1 && !gotAny && err != null) {
+                    val text = "Fotoradary niedostępne: " + (err.message ?: "błąd").replace('\n', ' ').trim().take(140)
+                    update { if (it.message == null) it.copy(message = text) else it }
+                    scope.launch {
+                        delay(10_000L)
+                        update { if (it.message == text) it.copy(message = null) else it }
+                    }
+                }
+                if (attempt < waits.size) delay(waits[attempt])
             }
         }
     }
@@ -1390,36 +1824,94 @@ object NavSession {
     private fun traveledPath(): List<GeoPoint> {
         val eng = engine ?: return emptyList()
         val along = _state.value.progress?.alongM ?: return emptyList()
-        if (along < 100.0) return emptyList()
+        if (along < USED_PATH_MIN_M) return emptyList()
         return eng.segment((along - 10_000.0).coerceAtLeast(0.0), along)
     }
 
-    private fun reroute(from: GeoPoint, force: Boolean) {
-        if (remaining.isEmpty()) return
+    /**
+     * Przelicza trasę od [from] przez pozostałe punkty ([newRemaining] = zmieniona lista punktów, stosowana dopiero po sukcesie).
+     * - [certain]: zjazd z trasy jest pewny (daleko od niej, dobry odczyt): wtedy omijamy przejechane drogi (profile kręte);
+     *   przy niepewnym zjeździe (szum GPS) nie, bo to spychałoby trasę na boczne drogi;
+     * - [announce]: powiedz „Przeliczam trasę”; [uTurn]: zawrócenie na trasie (przejechane drogi nie są omijane, bo droga powrotna jest właśnie nimi);
+     * - [doneSpeech]: komunikat po udanej zmianie (np. „Dodano przystanek”) zamiast „Nowa trasa”.
+     * Kierunek jazdy trafia do serwera tylko przy prędkości powyżej ok. 11 km/h i wiarygodnym kierunku, żeby trasa nie startowała pod prąd.
+     * Wynik jest sprawdzany po powrocie: gdy w międzyczasie wróciłeś na starą trasę, wynik odrzucamy; gdy odjechałeś od początku nowej, liczymy jeszcze raz od bieżącej pozycji.
+     */
+    private fun reroute(
+        from: GeoPoint,
+        force: Boolean,
+        certain: Boolean = false,
+        announce: Boolean = false,
+        uTurn: Boolean = false,
+        newRemaining: List<GeoPoint>? = null,
+        newWaypoints: List<Waypoint>? = null,
+        doneSpeech: String? = null
+    ) {
+        val targets = newRemaining ?: remaining.toList()
+        if (targets.isEmpty()) return
         if (_state.value.rerouting && !force) return
+        if (!_state.value.online) {
+            rerouteWanted = true
+            showTimed(MSG_OFFLINE)
+            return
+        }
         update { it.copy(rerouting = true) }
-        val points = listOf(from) + remaining.toList()
-        val profile = _state.value.profile
+        if (announce && certain && !uTurn) say("Przeliczam trasę", important = true)
+        val st0 = _state.value
+        val profile = st0.profile
         val avoid = settings().avoid
         val wasSimulating = simJob?.isActive == true
         // Bez korekty z tempa jazdy: nowa trasa z serwera jej nie ma, więc porównujemy te same czasy
-        val oldRemainingMs = _state.value.progress?.remainingTimeMs?.minus(etaTracker.adjustmentMs)
+        val oldRemainingMs = st0.progress?.remainingTimeMs?.minus(etaTracker.adjustmentMs)
         // „Najszybsza” ma zawsze prowadzić głównymi drogami i dopasować się do Twojej jazdy: bez omijania przejechanych
-        // dróg (to spychało trasę na boczne drogi i wydłużało zapytanie). Unikanie powtórek tylko dla tras krętych.
-        val usedPath = if (profile == "auto") emptyList() else traveledPath()
+        // dróg (to spychało trasę na boczne drogi i wydłużało zapytanie). Unikanie powtórek tylko dla tras krętych
+        // i tylko przy pewnym zjeździe (przejechane co najmniej USED_PATH_MIN_M).
+        val usedPath = if (profile == "auto" || !certain || uTurn || force) emptyList() else traveledPath()
+        val gen = routeGen
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {
                 val blocked = avoidedClosures.toList()
-                val r = withContext(Dispatchers.IO) { RouteApi.route(points, profile, avoid, blocked, usedPath) }
-                val newEngine = withContext(Dispatchers.Default) { NavigationEngine(r) }
-                engine = newEngine
-                etaTracker.onRouteChanged()
-                routeGen++
-                recomputeViaAlongs(r)
-                planner = AnnouncementPlanner()
-                lastProfileAlong = -1e9
-                update { it.copy(route = r, message = null) }
+                var start = from
+                var attempt = 0
+                var r: RouteResult
+                var prep: Prepared
+                while (true) {
+                    val cur0 = _state.value
+                    val h = if (!wasSimulating && (cur0.speedKmh ?: 0) / 3.6 > HEADING_MIN_SPEED_MS && cur0.bearingKnown)
+                        listOf(cur0.bearing) else null
+                    r = withContext(Dispatchers.IO) { RouteApi.route(listOf(start) + targets, profile, avoid, blocked, usedPath, h) }
+                    if (routeGen != gen || !_state.value.navigating) return@launch   // w międzyczasie zmieniła się trasa albo koniec jazdy
+                    prep = prepareRoute(r, targets)
+                    if (routeGen != gen || !_state.value.navigating) return@launch
+                    val cur = _state.value.location
+                    if (cur == null || wasSimulating) break
+                    // Wróciłeś na starą trasę, zanim serwer odpowiedział: nowa trasa byłaby już zbędna
+                    if (!force && !uTurn) {
+                        val oldEng = engine
+                        if (oldEng != null && oldEng.update(cur).distanceToRouteM < OffRouteDetector.OFF_ROUTE_M) {
+                            offRoute.reset()
+                            rerouteFailures = 0
+                            rerouteWanted = false
+                            return@launch
+                        }
+                    }
+                    // Odjechałeś od początku nowej trasy (długie zapytanie): liczymy jeszcze raz od bieżącej pozycji
+                    if (attempt == 0 && prep.engine.update(cur).distanceToRouteM > OffRouteDetector.OFF_ROUTE_M + 20.0) {
+                        attempt++
+                        start = cur
+                        continue
+                    }
+                    break
+                }
+                applyRoute(r, prep, newRemaining, newWaypoints)
+                offRoute.reset()
+                persistActive()
+                persistRoute(r)
+                rerouteFailures = 0
+                rerouteNotBeforeMs = 0L
+                rerouteWanted = false
+                rerouteErrorText = null
                 // Ile dłużej (lub krócej) potrwa dojazd po zmianie trasy
                 if (oldRemainingMs != null) {
                     update { it.copy(delayNote = delayNoteText(r.timeMs - oldRemainingMs)) }
@@ -1428,22 +1920,155 @@ object NavSession {
                         update { it.copy(delayNote = null) }
                     }
                 }
-                announcedCurves.clear()
-                announcedCameras.clear()
-                loadExtras(r)
-                say("Nowa trasa")
+                say(doneSpeech ?: "Nowa trasa")
                 if (wasSimulating) startSimulation()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                update { it.copy(message = userErrorText(e, "Nie udało się przeliczyć trasy")) }
+                // Błąd sieci albo serwera: komunikat znika po kilku sekundach, a kolejne próby idą z rosnącą przerwą (5/15/45/120 s)
+                rerouteFailures++
+                rerouteNotBeforeMs = System.currentTimeMillis() +
+                        REROUTE_BACKOFF_MS[(rerouteFailures - 1).coerceIn(0, REROUTE_BACKOFF_MS.size - 1)]
+                rerouteWanted = true
+                val text = RouteApi.rerouteFailureText(e)
+                rerouteErrorText = text
+                showTimed(text)
             } finally {
-                // Anulowane (stop/nowy start) przeliczanie nie zeruje flagi nowego
+                // Anulowane (stop/nowy start) przeliczanie nie zeruje flagi nowego. Odstęp od następnego liczymy od końca przeliczania.
                 if (rerouteJob === coroutineContext[Job]) {
-                    offRouteCount = 0
+                    rerouteFinishedMs = System.currentTimeMillis()
                     update { it.copy(rerouting = false) }
                 }
             }
+        }
+    }
+
+    // =================================================================
+    // Sieć
+    // =================================================================
+
+    /** Śledzi dostępność internetu (State.online): bez niej nie wysyłamy zapytań o trasę, a po powrocie zasięgu robimy jedną próbę. */
+    private fun registerNetworkCallback() {
+        try {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            update { it.copy(online = Net.isOnline(app)) }
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    val ok = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    scope.launch { setOnline(ok) }
+                }
+
+                override fun onLost(network: android.net.Network) {
+                    scope.launch { setOnline(false) }
+                }
+            })
+        } catch (e: Exception) {
+            // brak usługi albo uprawnienia: zakładamy, że sieć jest (zapytanie samo zgłosi błąd)
+        }
+    }
+
+    private fun setOnline(value: Boolean) {
+        if (_state.value.online == value) return
+        update { it.copy(online = value) }
+        if (!value) return
+        // Sieć wróciła: kasujemy komunikat o jej braku i próbujemy jeszcze raz, jeśli nadal jesteśmy poza trasą
+        update { if (it.message == MSG_OFFLINE || it.message == rerouteErrorText) it.copy(message = null) else it }
+        rerouteFailures = 0
+        rerouteNotBeforeMs = 0L
+        val st = _state.value
+        if (rerouteWanted && st.navigating && !st.rerouting) {
+            val loc = st.location
+            val pr = st.progress
+            if (loc != null && pr != null && pr.distanceToRouteM > OffRouteDetector.OFF_ROUTE_M) {
+                reroute(loc, force = false, certain = false, announce = false)
+            } else {
+                rerouteWanted = false
+            }
+        }
+    }
+
+    // =================================================================
+    // Pozycja bez GPS (tunel)
+    // =================================================================
+
+    /**
+     * Gdy GPS milczy dłużej niż [STALE_FIX_MS] (tunel, garaż), przesuwamy postęp po trasie o prędkość × czas (do [DEAD_RECKONING_MAX_MS]),
+     * dzięki czemu zapowiedzi manewrów i czas dojazdu idą dalej. State.gpsStale = true pokazuje, że pozycja jest szacowana.
+     * Po powrocie GPS pozycja wraca do prawdziwej.
+     */
+    private fun startDeadReckoning() {
+        deadReckonJob?.cancel()
+        deadReckonJob = scope.launch {
+            var baseAlong: Double? = null
+            while (isActive && _state.value.navigating) {
+                delay(1000L)
+                if (simJob?.isActive == true || _state.value.arrived || gpsFixMs == 0L) continue
+                val ageMs = System.currentTimeMillis() - gpsFixMs
+                if (ageMs <= STALE_FIX_MS) {
+                    baseAlong = null
+                    continue
+                }
+                val eng = engine ?: continue
+                val st = _state.value
+                if (!st.gpsStale) update { it.copy(gpsStale = true) }
+                if (ageMs > DEAD_RECKONING_MAX_MS || lastSpeedMs < 1.0) continue
+                if (baseAlong == null) baseAlong = st.progress?.alongM ?: continue
+                val along = (baseAlong + lastSpeedMs * ageMs / 1000.0).coerceAtMost(eng.totalM - 5.0)
+                handleLocation(eng.pointAlong(along), eng.bearingAlong(along), (lastSpeedMs * 3.6).toInt(), null, synthetic = true)
+            }
+        }
+    }
+
+    // =================================================================
+    // Nagrywanie: zapis przyrostowy do pliku (przeżywa ubicie procesu)
+    // =================================================================
+
+    private val recordFileLock = Any()
+
+    /** Dopisuje nowe punkty nagrania do pliku tymczasowego (co ok. 30 s albo na żądanie). */
+    private fun flushRecording(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastRecordFlushMs < RECORDING_FLUSH_MS) return
+        if (pendingRecordFlush >= recorded.size) return
+        val sb = StringBuilder()
+        for (i in pendingRecordFlush until recorded.size) {
+            val (pt, t) = recorded[i]
+            val extra = recordedExtra.getOrNull(i)
+            sb.append(pt.lat).append(',').append(pt.lon).append(',').append(t).append(',')
+                .append(extra?.first ?: "").append(',').append(extra?.second ?: "").append('\n')
+        }
+        pendingRecordFlush = recorded.size
+        lastRecordFlushMs = now
+        val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
+        val text = sb.toString()
+        scope.launch(Dispatchers.IO) {
+            try { synchronized(recordFileLock) { file.appendText(text) } } catch (e: Exception) { }
+        }
+    }
+
+    private fun deleteRecordingTmp() {
+        val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
+        try { synchronized(recordFileLock) { file.delete() } } catch (e: Exception) { }
+    }
+
+    /** Po ubiciu procesu w trakcie nagrywania: zapisujemy to, co zdążyło trafić do pliku, jako przejazd. */
+    private fun recoverRecording() {
+        val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
+        scope.launch(Dispatchers.IO) {
+            try {
+                if (!file.exists()) return@launch
+                val pts = synchronized(recordFileLock) { file.readLines() }.mapNotNull { line ->
+                    val f = line.split(',')
+                    if (f.size < 5) return@mapNotNull null
+                    val lat = f[0].toDoubleOrNull() ?: return@mapNotNull null
+                    val lon = f[1].toDoubleOrNull() ?: return@mapNotNull null
+                    val t = f[2].toLongOrNull() ?: return@mapNotNull null
+                    RidePoint(lat, lon, t, f[3].toDoubleOrNull(), f[4].toDoubleOrNull())
+                }
+                if (pts.size >= 2) RideStore.save(app, Ride(id = pts.first().t.toString(), name = "Przejazd (odzyskany)", points = pts))
+                synchronized(recordFileLock) { file.delete() }
+            } catch (e: Exception) { }
         }
     }
 
@@ -1461,6 +2086,8 @@ object NavSession {
             while (isActive && _state.value.navigating && !_state.value.arrived) {
                 // Prędkość z suwaka: zmiana działa od następnego kroku (co sekundę)
                 val kmh = _state.value.simSpeedKmh
+                lastBearingMs = System.currentTimeMillis()   // symulacja zna kierunek dokładnie
+                lastSpeedMs = kmh / 3.6
                 handleLocation(eng.pointAlong(d), eng.bearingAlong(d), kmh)
                 d += kmh / 3.6
                 delay(1000)
@@ -1473,10 +2100,13 @@ object NavSession {
         simJob = null
     }
 
-    /**
-     * Mówi komunikat zależnie od trybu głosu:
-     * wszystkie dźwięki / tylko ważne alerty (wypadek, objazd, zamknięta droga, korek, fotoradar) / cicho.
-     */
+    private fun cancelLaneJobs() {
+        laneJobs.values.forEach { it.cancel() }
+        laneJobs.clear()
+        laneCache.clear()
+        laneLoading.clear()
+    }
+
     private fun delayNoteText(diffMs: Long): String {
         val min = Math.round(diffMs / 60000.0)
         return when {
@@ -1486,15 +2116,47 @@ object NavSession {
         }
     }
 
-    private fun say(text: String, important: Boolean = false) {
+    // --- Głos: komunikaty z jednego odczytu łączymy w jedno zdanie ---
+
+    private class Utterance(val text: String, val urgent: Boolean)
+
+    private val speechBatch = ArrayList<Utterance>()
+    private var batching = false
+
+    private fun beginSpeechBatch() {
+        speechBatch.clear()
+        batching = true
+    }
+
+    private fun flushSpeechBatch() {
+        batching = false
+        if (speechBatch.isEmpty()) return
+        // Kilka komunikatów z jednego odczytu (np. skręt i fotoradar) czytamy jako jedno zdanie; pilność ma, jeśli którykolwiek jest pilny
+        val text = speechBatch.joinToString(". ") { it.text }
+        val urgent = speechBatch.any { it.urgent }
+        speechBatch.clear()
+        voice?.speak(text, urgent)
+    }
+
+    /**
+     * Mówi komunikat zależnie od trybu głosu:
+     * wszystkie dźwięki / tylko ważne alerty (wypadek, objazd, zamknięta droga, korek, fotoradar) / cicho.
+     * [urgent] (skręt tuż-tuż, fotoradar blisko) przerywa to, co właśnie mówione; zwykłe komunikaty czekają w kolejce.
+     */
+    private fun say(text: String, important: Boolean = false, urgent: Boolean = false) {
         val mode = _state.value.voiceMode
         if (mode == "off") return
         if (mode == "important" && !important) return
-        voice?.speak(text)
+        if (batching) {
+            speechBatch.add(Utterance(text, urgent))
+            return
+        }
+        voice?.speak(text, urgent)
     }
 
     // Atomowa zmiana: stan współdzielą telefon, auto i usługa, więc odczyt i zapis nie mogą się rozjechać
     private inline fun update(change: (State) -> State) {
         _state.update { change(it) }
     }
+
 }

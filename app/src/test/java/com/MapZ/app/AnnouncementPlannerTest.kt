@@ -30,7 +30,34 @@ class AnnouncementPlannerTest {
         val pl = AnnouncementPlanner()
         assertEquals("Za 500 metrów skręć w prawo", pl.check(progress(right, 500.0)))
         assertNull(pl.check(progress(right, 480.0)))
-        assertNull(pl.check(progress(right, 300.0)))
+        assertNull(pl.check(progress(right, 350.0)))
+    }
+
+    @Test fun midStage_inTown_isSaidOnceAt300m() {
+        val pl = AnnouncementPlanner()
+        assertEquals("Za 500 metrów skręć w prawo", pl.check(progress(right, 500.0), speedMs = 10.0))
+        assertEquals("Za 300 metrów skręć w prawo", pl.check(progress(right, 295.0), speedMs = 10.0))
+        assertNull(pl.check(progress(right, 250.0), speedMs = 10.0))
+        assertEquals("Skręć w prawo", pl.check(progress(right, 40.0), speedMs = 10.0))
+    }
+
+    @Test fun midStage_atHighwaySpeed_isSkipped() {
+        val pl = AnnouncementPlanner()
+        assertEquals("Za 800 metrów skręć w prawo", pl.check(progress(right, 790.0), speedMs = 25.0))
+        assertNull(pl.check(progress(right, 295.0), speedMs = 25.0))
+    }
+
+    @Test fun thenInstruction_closeBehind_isAppended() {
+        val left = Instruction("Skręć w lewo", Sign.LEFT, 100.0, 12)
+        val p = progress(right, 40.0).copy(thenInstruction = left, thenDistanceM = 120.0)
+        assertEquals("Skręć w prawo, a następnie skręć w lewo", AnnouncementPlanner().check(p))
+        val far = progress(right, 40.0).copy(thenInstruction = left, thenDistanceM = 600.0)
+        assertEquals("Skręć w prawo", AnnouncementPlanner().check(far))
+    }
+
+    @Test fun roundaboutExit_isSpokenAsOrdinalWord() {
+        val round = Instruction("Na rondzie wybierz 2. zjazd na Dorpsstraat", Sign.ROUNDABOUT, 300.0, 15)
+        assertEquals("Za 150 metrów na rondzie wybierz drugi zjazd", AnnouncementPlanner().check(progress(round, 150.0)))
     }
 
     @Test fun nearAnnouncement_isShortCommand() {

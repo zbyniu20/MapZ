@@ -1,6 +1,7 @@
 package com.MapZ.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -160,15 +161,44 @@ class NavigationEngineTest {
         assertEquals(80.0, e.limitAt(900.0) ?: -1.0, 0.0)
     }
 
-    @Test fun update_emptyRoute_isArrivedAndDoesNotCrash() {
+    @Test fun update_emptyRoute_isNotArrivedAndDoesNotCrash() {
         val e = NavigationEngine(RouteResult(emptyList(), 0.0, 0, emptyList()))
         val pr = e.update(p(0.0, 0.0))
-        assertTrue(pr.arrived)
+        assertFalse(pr.arrived)   // brak trasy to nie cel
     }
 
     @Test fun update_singlePointRoute_doesNotCrash() {
         val e = NavigationEngine(RouteResult(listOf(p(0.0, 0.0)), 0.0, 0, emptyList()))
-        assertTrue(e.update(p(0.0, 0.0)).arrived)
+        assertFalse(e.update(p(0.0, 0.0)).arrived)
+    }
+
+    // --- czas z instrukcji (interpolacja po dystansie) ---
+
+    @Test fun update_remainingTime_usesInstructionTimes() {
+        // 1000 m: pierwsze 200 m zajmuje 60 s (miasto), kolejne 800 m tylko 40 s (autostrada); proporcja dystansu dałaby 20 s po 200 m
+        val ins = listOf(
+            Instruction("Jedź prosto", Sign.CONTINUE, 200.0, 0, timeMs = 60_000),
+            Instruction("Skręć w prawo", Sign.RIGHT, 800.0, 2, timeMs = 40_000),
+            Instruction("Cel", Sign.FINISH, 0.0, 10, timeMs = 0)
+        )
+        val e = NavigationEngine(straight(1000, ins).copy(timeMs = 100_000), computeCurves = false)
+        assertEquals(100_000.0, e.update(p(0.0, 0.0)).remainingTimeMs.toDouble(), 500.0)
+        assertEquals(40_000.0, e.update(p(0.0, 200.0)).remainingTimeMs.toDouble(), 1500.0)
+        assertEquals(20_000.0, e.update(p(0.0, 600.0)).remainingTimeMs.toDouble(), 1500.0)
+    }
+
+    @Test fun update_shortRemainder_isNeverTruncatedToZero() {
+        // 90 m do celu przy planie 1 s: dolna granica 110 km/h to ok. 2,9 s (a nie 2 s po obcięciu do pełnych sekund)
+        val e = NavigationEngine(straight(1000).copy(timeMs = 10_000), computeCurves = false)
+        val t = e.update(p(0.0, 910.0)).remainingTimeMs
+        assertTrue("czas $t", t >= 2_900)
+    }
+
+    @Test fun routeOverlapShare_identicalAndDifferentRoutes() {
+        val a = straight(2000)
+        assertEquals(1.0, routeOverlapShare(a, straight(2000)), 0.01)
+        val far = RouteResult((0..20).map { p(500.0, it * 100.0) }, 2000.0, 60_000, emptyList())
+        assertEquals(0.0, routeOverlapShare(a, far), 0.01)
     }
 
     // --- kierunek jazdy przy trasie tam i z powrotem ---

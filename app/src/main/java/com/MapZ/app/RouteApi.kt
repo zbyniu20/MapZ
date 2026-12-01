@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -46,18 +47,18 @@ object RouteApi {
         avoid: AvoidOptions = AvoidOptions(),
         blocked: List<GeoPoint> = emptyList(),  // zamknięte drogi do ominięcia (z TomToma)
         used: List<GeoPoint> = emptyList(),     // drogi już przejechane: trasa ma unikać powrotu nimi
-        headings: List<Double>? = null          // kierunek jazdy w każdym punkcie (stopnie); dla ręcznie rysowanych tras
+        headings: List<Double>? = null          // kierunek jazdy (stopnie): po jednym na punkt (ręcznie rysowane trasy) albo jeden dla startu (przeliczanie w jeździe)
     ): RouteResult {
         require(waypoints.size >= 2) { "Potrzebne są co najmniej 2 punkty" }
         // Ręcznie narysowana trasa na autostradzie: stuknięcie może trafić na przeciwną jezdnię. Podajemy serwerowi
         // kierunek jazdy (od punktu do następnego), żeby start i meta leżały na właściwej jezdni.
         // Gdy serwer nie przyjmie kierunków, liczymy zwykłą trasę (jak dotąd).
-        if (headings != null && headings.size == waypoints.size) {
+        if (headingsValid(headings, waypoints.size)) {
             val extrasBefore = extrasSupported
             try {
-                return routeOnce(waypoints, profile, avoid, blocked, emptyList(), headings)
+                return routeOnce(waypoints, profile, avoid, blocked, used, headings)
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
+                if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
                 extrasSupported = extrasBefore
             }
         }
@@ -71,7 +72,7 @@ object RouteApi {
         val sequential = try {
             routeBySegments(waypoints, profile, avoid, blocked, used)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
             null
         }
         if (sequential != null) {
@@ -80,6 +81,10 @@ object RouteApi {
         }
         return first
     }
+
+    /** Kierunki: po jednym na każdy punkt albo jeden (dla startu), tylko skończone liczby. */
+    private fun headingsValid(headings: List<Double>?, points: Int): Boolean =
+        headings != null && (headings.size == points || headings.size == 1) && headings.all { it.isFinite() }
 
     private suspend fun routeOnce(
         waypoints: List<GeoPoint>,
@@ -92,6 +97,7 @@ object RouteApi {
         sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used, headings) }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
+        if (e is RouteServerException) throw e
         // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
         if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used, headings) } else throw e
     }
@@ -109,7 +115,7 @@ object RouteApi {
         return try {
             routeOnce(waypoints, profile, avoid, blocked, used)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
             extrasSupported = extrasBefore
             routeOnce(waypoints, profile, avoid, blocked, emptyList())
         }
@@ -340,10 +346,10 @@ object RouteApi {
             .put("locale", "pl")
             .put("instructions", true)
             .put("details", detailsArray())
-        if (headings != null && headings.size == waypoints.size) {
+        if (headingsValid(headings, waypoints.size)) {
             // Kierunki wymagają trybu elastycznego (bez CH); heading_penalty: kara za start pod prąd (sekundy)
             body.put("ch.disable", true)
-            body.put("headings", JSONArray().also { a -> headings.forEach { h -> a.put(h) } })
+            body.put("headings", JSONArray().also { a -> headings!!.forEach { h -> a.put(h) } })
             body.put("heading_penalty", 600)
         }
 
@@ -500,26 +506,73 @@ object RouteApi {
     var serverKey: String = ""
 
     /**
-     * Zapytanie z ponowieniem przy chwilowym braku sieci (np. tunel, słaby zasięg):
-     * do 3 prób z rosnącą przerwą. Nie ponawiamy, gdy serwer odpowiedział błędem.
+     * Zapytanie z ponowieniem przy chwilowych błędach:
+     * - błędy sieci ([java.io.IOException]: brak hosta, zerwane połączenie, przekroczony czas, błąd SSL) do 3 prób z rosnącą przerwą
+     *   (po przekroczeniu czasu tylko jedno ponowienie, bo jedna próba trwa długo); anulowanie korutyny nigdy nie jest ponawiane;
+     * - odpowiedzi 429/502/503/504: czekamy ([RETRY_AFTER_MAX_MS] najwyżej; nagłówek Retry-After albo 1-2-4 s) i ponawiamy do 2 razy.
+     * Pozostałe odpowiedzi serwera (błąd trasy, 403) zwracamy od razu.
      */
     private suspend fun callWithRetry(request: Request): okhttp3.Response {
-        var last: java.io.IOException? = null
-        repeat(3) { attempt ->
+        var netAttempt = 0
+        var statusRetries = 0
+        while (true) {
             try {
-                return client.newCall(request).await()
-            } catch (e: java.net.UnknownHostException) {
-                last = e
-            } catch (e: java.net.ConnectException) {
-                last = e
-            } catch (e: java.net.NoRouteToHostException) {
-                last = e
-            } catch (e: java.net.SocketException) {
-                last = e
+                val response = client.newCall(request).await()
+                if (response.code in RETRY_CODES && statusRetries < 2) {
+                    val wait = retryAfterMs(response) ?: (1000L shl statusRetries)
+                    response.close()
+                    statusRetries++
+                    kotlinx.coroutines.delay(wait.coerceIn(500L, RETRY_AFTER_MAX_MS))
+                    continue
+                }
+                return response
+            } catch (e: java.io.IOException) {
+                // Anulowanie zapytania OkHttp wraca jako IOException("Canceled"): to nie jest błąd sieci
+                kotlin.coroutines.coroutineContext.ensureActive()
+                netAttempt++
+                val maxAttempts = if (e is java.net.SocketTimeoutException) 2 else 3
+                if (netAttempt >= maxAttempts) throw e
+                kotlinx.coroutines.delay(800L * netAttempt)   // anulowanie korutyny przerywa też przerwę
             }
-            if (attempt < 2) kotlinx.coroutines.delay(800L * (attempt + 1))   // anulowanie korutyny przerywa też przerwę
         }
-        throw last ?: java.io.IOException("Brak połączenia z serwerem tras")
+    }
+
+    private val RETRY_CODES = setOf(429, 502, 503, 504)
+    private const val RETRY_AFTER_MAX_MS = 8_000L
+
+    /** Nagłówek Retry-After w sekundach (data HTTP jest rzadka: wtedy null) przeliczony na ms. */
+    private fun retryAfterMs(response: okhttp3.Response): Long? =
+        response.header("Retry-After")?.trim()?.toLongOrNull()?.let { it * 1000L }
+
+    /** Rodzaj błędu odpowiedzi serwera tras (do komunikatów i rozsądnego ponawiania w NavSession). */
+    enum class ServerErrorKind { RATE_LIMIT, MONTHLY_CAP, UNAVAILABLE }
+
+    /**
+     * Błąd serwera tras z gotowym polskim komunikatem. Dziedziczy po IOException, żeby nie trafiał do łapania
+     * [IllegalStateException] (zapasowe zapytania bez reguł), a [userErrorText] pokazuje jego treść.
+     */
+    class RouteServerException(message: String, val kind: ServerErrorKind, val retryAfterMs: Long? = null) : java.io.IOException(message)
+
+    /** Co zrobić z błędem trasy: brak sieci, serwer (limit/niedostępny) albo błąd trasy (bez sensu ponawiać). */
+    enum class FailureKind { NO_NETWORK, SERVER_BUSY, MONTHLY_CAP, OTHER }
+
+    fun failureKind(e: Throwable): FailureKind = when {
+        e is RouteServerException -> when (e.kind) {
+            ServerErrorKind.MONTHLY_CAP -> FailureKind.MONTHLY_CAP
+            else -> FailureKind.SERVER_BUSY
+        }
+        e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.NoRouteToHostException -> FailureKind.NO_NETWORK
+        e is java.io.IOException -> FailureKind.SERVER_BUSY   // przekroczony czas, SSL, zerwane połączenie
+        else -> FailureKind.OTHER
+    }
+
+    /** Komunikat podczas jazdy, gdy nie udało się przeliczyć trasy (bez technicznych szczegółów). */
+    fun rerouteFailureText(e: Throwable): String = when (failureKind(e)) {
+        FailureKind.NO_NETWORK -> "Brak sieci: jedź według mapy, trasa przeliczy się po powrocie zasięgu"
+        FailureKind.MONTHLY_CAP -> "Serwer tras osiągnął miesięczny limit: jedź według mapy"
+        FailureKind.SERVER_BUSY -> if (e is RouteServerException && e.kind == ServerErrorKind.RATE_LIMIT)
+            "Zbyt wiele zapytań o trasę: spróbuję ponownie za chwilę" else "Serwer tras chwilowo nie odpowiada: spróbuję ponownie za chwilę"
+        FailureKind.OTHER -> userErrorText(e, "Nie udało się przeliczyć trasy")
     }
 
     private suspend fun execute(original: Request): RouteResult {
@@ -528,10 +581,23 @@ object RouteApi {
         callWithRetry(request).use { response ->
             if (response.code == 403) error("Serwer odrzucił połączenie: sprawdź „Hasło serwera” w ustawieniach")
             val text = response.body?.string() ?: error("Pusta odpowiedź serwera")
+            // Limit zapytań (429, chwilowy) to co innego niż miesięczny limit ruchu serwera (trwa do końca miesiąca)
+            if (response.code == 429) {
+                throw RouteServerException("Zbyt wiele zapytań do serwera tras. Poczekaj chwilę i spróbuj ponownie.",
+                    ServerErrorKind.RATE_LIMIT, retryAfterMs(response))
+            }
             val json = try {
                 JSONObject(text)
             } catch (e: Exception) {
-                error("Serwer nie odpowiada poprawnie (kod ${response.code}). Sprawdź, czy serwer działa i czy nie osiągnął miesięcznego limitu ruchu.")
+                val l = text.lowercase()
+                val capped = response.code == 509 || response.code == 402 ||
+                        listOf("quota", "bandwidth", "traffic limit", "monthly").any { it in l }
+                if (capped) throw RouteServerException(
+                    "Serwer tras osiągnął miesięczny limit ruchu. Trasy będą działać od początku następnego miesiąca.",
+                    ServerErrorKind.MONTHLY_CAP)
+                if (response.code in RETRY_CODES) throw RouteServerException(
+                    "Serwer tras jest chwilowo niedostępny. Spróbuj ponownie za chwilę.", ServerErrorKind.UNAVAILABLE)
+                error("Serwer nie odpowiada poprawnie (kod ${response.code}). Sprawdź, czy serwer działa.")
             }
             if (!response.isSuccessful) {
                 error(json.optString("message", "Błąd serwera ${response.code}"))
@@ -572,17 +638,26 @@ object RouteApi {
                     text = conciseText(ins, insSign, isExit, isEntry) ?: ins.optString("text", ""),
                     sign = insSign,
                     distanceM = ins.optDouble("distance", 0.0),
-                    startIndex = si
+                    startIndex = si,
+                    timeMs = ins.optLong("time", 0L)
                 )
             }
             // Rozwidlenie tuż przed rondem (np. „trzymaj się prawej”, a 5 m dalej „na rondzie w lewo”) tylko myli:
             // pomijamy je, zostaje manewr na rondzie. Zjazdy z autostrady zostają.
-            val instructions = allInstructions.filterIndexed { i, ins ->
+            // Czas pominiętego rozwidlenia doliczamy do poprzedniego manewru, żeby suma czasów instrukcji się zgadzała
+            val instructions = ArrayList<Instruction>(allInstructions.size)
+            allInstructions.forEachIndexed { i, ins ->
                 val fork = ins.sign == Sign.KEEP_LEFT || ins.sign == Sign.KEEP_RIGHT ||
                         ins.sign == Sign.SLIGHT_LEFT || ins.sign == Sign.SLIGHT_RIGHT
                 val next = allInstructions.getOrNull(i + 1)
                 val beforeRoundabout = fork && next?.sign == Sign.ROUNDABOUT && ins.distanceM < FORK_BEFORE_ROUNDABOUT_M
-                !(beforeRoundabout && exitList.none { it === insList[i] } && !ins.text.startsWith("Wjedź na"))
+                val drop = beforeRoundabout && exitList.none { it === insList[i] } && !ins.text.startsWith("Wjedź na")
+                if (!drop) {
+                    instructions.add(ins)
+                } else if (instructions.isNotEmpty() && ins.timeMs > 0L) {
+                    val prev = instructions[instructions.size - 1]
+                    instructions[instructions.size - 1] = prev.copy(timeMs = prev.timeMs + ins.timeMs)
+                }
             }
             attachExitNumbers(instructions, exitPoints)
 
@@ -838,6 +913,47 @@ object RouteApi {
         if (main != null) sb.append(" na ").append(main)
         if (sub != null) sb.append(" › ").append(sub)
         return sb.toString()
+    }
+
+    // ------------------------------------------------------------------
+    // Zapis trasy do pliku (wznowienie nawigacji po ubiciu procesu, także bez sieci)
+    // ------------------------------------------------------------------
+
+    /** Cała trasa jako JSON (punkty jako płaska tablica lat, lon, lat, lon…, żeby plik był mały). */
+    fun serialize(r: RouteResult): String {
+        val pts = JSONArray()
+        r.points.forEach { pts.put(it.lat).put(it.lon) }
+        val ins = JSONArray()
+        r.instructions.forEach {
+            ins.put(JSONArray().put(it.text).put(it.sign).put(it.distanceM).put(it.startIndex).put(it.timeMs).put(it.exitNo ?: ""))
+        }
+        val lim = JSONArray()
+        r.speedLimits.forEach { lim.put(JSONArray().put(it.fromIndex).put(it.toIndex).put(it.kmh)) }
+        return JSONObject().put("v", 1).put("d", r.distanceM).put("t", r.timeMs)
+            .put("p", pts).put("i", ins).put("l", lim).toString()
+    }
+
+    /** Odczyt trasy zapisanej przez [serialize]; null, gdy plik jest uszkodzony albo w innym formacie. */
+    fun deserialize(text: String): RouteResult? = try {
+        val o = JSONObject(text)
+        if (o.optInt("v", 0) != 1) null else {
+            val pa = o.getJSONArray("p")
+            val points = (0 until pa.length() / 2).map { GeoPoint(pa.getDouble(2 * it), pa.getDouble(2 * it + 1)) }
+            val ia = o.getJSONArray("i")
+            val instructions = (0 until ia.length()).map { k ->
+                val a = ia.getJSONArray(k)
+                Instruction(a.getString(0), a.getInt(1), a.getDouble(2), a.getInt(3), a.optLong(4, 0L))
+                    .also { ins -> a.optString(5, "").takeIf { it.isNotEmpty() }?.let { ins.exitNo = it } }
+            }
+            val la = o.getJSONArray("l")
+            val limits = (0 until la.length()).map { k ->
+                val a = la.getJSONArray(k)
+                SpeedInterval(a.getInt(0), a.getInt(1), a.getInt(2))
+            }
+            if (points.size < 2) null else RouteResult(points, o.getDouble("d"), o.getLong("t"), instructions, limits)
+        }
+    } catch (e: Exception) {
+        null
     }
 
     private fun rule(condition: String, multiplyBy: String) =
