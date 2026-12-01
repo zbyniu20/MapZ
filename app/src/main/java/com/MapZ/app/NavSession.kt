@@ -240,8 +240,7 @@ object NavSession {
      */
     private fun movementBearing(location: Location, here: GeoPoint): Double? {
         val reliable = location.hasBearing() && location.hasSpeed() && location.speed > BEARING_MIN_SPEED_MS &&
-                (android.os.Build.VERSION.SDK_INT < 26 || !location.hasBearingAccuracy() ||
-                        location.bearingAccuracyDegrees < 25f)
+                (!location.hasBearingAccuracy() || location.bearingAccuracyDegrees < 25f)
         val prev = lastFixForBearing
         if (reliable) {
             lastFixForBearing = here
