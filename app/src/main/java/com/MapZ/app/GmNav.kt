@@ -296,8 +296,8 @@ fun GmNavigationOverlay(
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
     stopLabel: String? = null,
-    trafficDelayMs: Long = 0L,
-    trafficHindrance: Boolean = false
+    trafficHindrance: Boolean = false,
+    extras: NavExtras = NavExtras()
 ) {
     val c = if (night) GmColors.Dark else GmColors.Light
     val (stopArmed, requestStop) = rememberStopConfirm(arrived, onStop)
@@ -312,7 +312,7 @@ fun GmNavigationOverlay(
     val toStop = !arrived && stopDist != null
     // Czas jak w Mapach Google: zielony bez utrudnień, czerwony z korkami (korki doliczone do czasu)
     val panelTimeMs = if (toStop) progress?.stopTimeMs ?: 0L
-        else (progress?.remainingTimeMs ?: 0L) + trafficDelayMs
+        else extras.etaMs ?: progress?.remainingTimeMs ?: 0L   // etaMs z NavSession już zawiera korki
     val etaColor = if (trafficHindrance) TRAFFIC_RED else c.eta
     val panelDistM = if (toStop) stopDist ?: 0.0 else progress?.remainingM ?: 0.0
     val panelDistLabel = when {
@@ -374,6 +374,9 @@ fun GmNavigationOverlay(
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
+            // „Brak GPS” / „Brak sieci”: widoczne od razu, ale bez zasłaniania manewru
+            if (!arrived) NavStatusBanners(extras, Modifier.align(Alignment.CenterHorizontally))
+
             // Pionowo ostrzeżenia są w tej kolumnie; poziomo stoją po stronie mapy (patrz niżej), bo dolny stos lewej kolumny
             // przykrywał je przy małej wysokości ekranu
             if (!land) WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c)
@@ -417,6 +420,8 @@ fun GmNavigationOverlay(
                 Icon(AppIcon.Fuel, contentDescription = "Stacje paliw",
                     tint = c.buttonIcon, modifier = Modifier.size(26.dp))
             }
+            // Kompas: północ u góry / kierunek jazdy (wybór jest zapamiętywany)
+            NorthToggleButton(extras, s, c.button, c.buttonIcon)
             // Przycisk „Cała trasa” (ikona trasy) usunięty z pionowego widoku jazdy: nie był potrzebny, a zajmował miejsce
             // przy dymku „Potem…”. Poziomo „Trasa” zostaje w dolnym panelu (LandscapeCockpit).
         }
@@ -435,6 +440,8 @@ fun GmNavigationOverlay(
             if (altSavingMin != null && !arrived && lanes == null && (progress?.distanceToNextM ?: 1e9) > 300.0) {
                 AltRouteCard(altSavingMin, c.sheet, c.sheetText, onAcceptAlt, onDismissAlt)
             }
+            // Przystanek pośredni: można go pominąć (np. stacja, na którą jednak nie jedziemy)
+            if (toStop) SkipStopChip(extras, c.button, c.sheetText, c.outline)
             // Tryb testowy: suwak prędkości jazdy (w zwykłej nawigacji go nie ma)
             if (simulate && !arrived) {
                 SimSpeedSlider(simSpeedKmh, onSimSpeed, c, land)

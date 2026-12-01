@@ -98,8 +98,8 @@ fun ClassicNavigationOverlay(
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},   // wysokość dolnego panelu: kamera ustawia pojazd i zoom jak w Cockpit
     onTopStack: (Int) -> Unit = {},      // wysokość górnego stosu (karta, pasy, ostrzeżenia)
-    trafficDelayMs: Long = 0L,
-    trafficHindrance: Boolean = false
+    trafficHindrance: Boolean = false,
+    extras: NavExtras = NavExtras()
 ) {
     val c = if (night) ClassicColors.Dark else ClassicColors.Light
     val (stopArmed, requestStop) = rememberStopConfirm(arrived, onStop)
@@ -130,6 +130,12 @@ fun ClassicNavigationOverlay(
             if (lanes != null && !arrived) {
                 Spacer(Modifier.height(8.dp))
                 LaneRow(lanes, c.card)
+            }
+
+            // „Brak GPS” / „Brak sieci”
+            if (!arrived && (extras.gpsStale || !extras.online)) {
+                Spacer(Modifier.height(8.dp))
+                NavStatusBanners(extras, Modifier.align(Alignment.CenterHorizontally))
             }
 
             if (!arrived && limit != null && speedKmh != null && speedKmh > limit + 20) {
@@ -196,6 +202,7 @@ fun ClassicNavigationOverlay(
                 Icon(if (muted) AppIcon.VolumeOff else AppIcon.Volume, contentDescription = "Głos",
                     tint = c.buttonIcon, modifier = Modifier.size(30.dp))
             }
+            NorthToggleButton(extras, s, c.button, c.buttonIcon)
             GmRoundButton(c, s, onFuel) {
                 Icon(AppIcon.Fuel, contentDescription = "Stacje paliw",
                     tint = c.buttonIcon, modifier = Modifier.size(30.dp))
@@ -272,6 +279,10 @@ fun ClassicNavigationOverlay(
                 AltRouteCard(altSavingMin, c.sheet, c.sheetText, onAcceptAlt, onDismissAlt)
                 Spacer(Modifier.height(10.dp))
             }
+            if (progress?.stopDistanceM != null && !arrived) {
+                SkipStopChip(extras, c.button, c.sheetText, c.outline)
+                Spacer(Modifier.height(10.dp))
+            }
             if (!following) {
                 Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button, shadowElevation = 6.dp) {
                     Row(
@@ -317,11 +328,11 @@ fun ClassicNavigationOverlay(
                                 arrived -> Text("Dotarłeś do celu", color = c.sheetText,
                                     fontSize = if (land) 24.sp else 28.sp, fontWeight = FontWeight.Bold)
                                 progress != null -> {
-                                    NavFitText(formatDuration(progress.remainingTimeMs + trafficDelayMs), if (trafficHindrance) TRAFFIC_RED else c.eta,
+                                    NavFitText(formatDuration(extras.etaMs ?: progress.remainingTimeMs), if (trafficHindrance) TRAFFIC_RED else c.eta,
                                         maxSize = if (land) 34.sp else 42.sp, minSize = if (land) 24.sp else 30.sp,
                                         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                                     NavFitText(
-                                        "${formatDistanceShort(progress.remainingM)} • ${arrivalClock(progress.remainingTimeMs + trafficDelayMs)}",
+                                        "${formatDistanceShort(progress.remainingM)} • ${arrivalClock(extras.etaMs ?: progress.remainingTimeMs)}",
                                         c.sheetSub, maxSize = if (land) 19.sp else 22.sp, minSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center
                                     )

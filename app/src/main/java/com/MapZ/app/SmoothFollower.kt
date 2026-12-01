@@ -25,7 +25,9 @@ data class FollowFrame(
     val along: Double? = null,      // pozycja na trasie (metry od startu), gdy jedziesz po trasie
     val routeGen: Int = 0,          // numer trasy (zmienia się po przeliczeniu)
     val speedMps: Double? = null,   // prędkość z GPS (m/s): dzięki niej ruch płynie dalej między odczytami
-    val northUp: Boolean = false    // true: bearing to tylko kierunek jazdy (strzałka), a kamera zostaje skierowana na północ
+    val northUp: Boolean = false,   // true: bearing to tylko kierunek jazdy (strzałka), a kamera zostaje skierowana na północ
+    val accuracyM: Float? = null,   // dokładność odczytu GPS (m): martwa strefa na postoju i promień koła dokładności
+    val bearingKnown: Boolean = true // false: kierunek niewiarygodny, strzałki nie rysujemy (neutralny znacznik)
 )
 
 /**
@@ -79,6 +81,9 @@ class SmoothFollower(
     // Ruch swobodny (poza trasą): prędkość w stopniach na sekundę
     private var vLat = 0.0
     private var vLon = 0.0
+    // Ekstrapolacja w ruchu swobodnym ma histerezę (włącza się od ok. 7,6 km/h, wyłącza poniżej 5 km/h)
+    private var extrapOn = false
+    private val zoomFilter = ZoomFilter()
 
     private val frameCb = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -106,9 +111,17 @@ class SmoothFollower(
     }
 
     /** Nowy odczyt pozycji. Może być wywołany kilka razy dla tego samego odczytu: nie psuje to ruchu. */
-    fun setTarget(frame: FollowFrame) {
+    fun setTarget(raw: FollowFrame) {
         val old = target
+        var frame = raw
+        val speed = raw.speedMps
+        if (initialized && old != null && speed != null) {
+            // Martwa strefa na postoju: dryf GPS rzędu kilku metrów nie przesuwa celu (znacznik stoi, a nie „pływa”)
+            val moved = movedM(old, raw)
+            if (FollowerMath.inDeadZone(speed, moved, raw.accuracyM)) frame = raw.copy(lat = old.lat, lon = old.lon, along = old.along)
+        }
         target = frame
+        extrapOn = FollowerMath.extrapolationOn(extrapOn, (frame.speedMps ?: 0.0).coerceAtLeast(0.0))
         if (!initialized || abs(frame.lat - lat) > 0.01 || abs(frame.lon - lon) > 0.01) {
             // Pierwszy odczyt albo duży skok (przerwa w GPS): ustawiamy od razu
             snapTo(frame)
@@ -116,6 +129,16 @@ class SmoothFollower(
         }
         if (old == null || !samePosition(old, frame)) fixMs = SystemClock.uptimeMillis()
         kick()
+    }
+
+    /** O ile metrów nowy odczyt różni się od dotychczasowego celu (wzdłuż trasy, a poza trasą w linii prostej). */
+    private fun movedM(a: FollowFrame, b: FollowFrame): Double {
+        val aa = a.along
+        val ba = b.along
+        if (aa != null && ba != null && a.routeGen == b.routeGen) return abs(ba - aa)
+        val dLat = (b.lat - a.lat) * M_PER_DEG
+        val dLon = (b.lon - a.lon) * M_PER_DEG * cos(Math.toRadians(a.lat))
+        return Math.hypot(dLat, dLon)
     }
 
     private fun samePosition(a: FollowFrame, b: FollowFrame): Boolean {
@@ -137,6 +160,7 @@ class SmoothFollower(
         sAlong = al ?: 0.0
         vAlong = (f.speedMps ?: 0.0).coerceAtLeast(0.0)
         routeGen = f.routeGen
+        zoomFilter.reset()
         onFrame(f)
         kick()
     }
@@ -165,12 +189,13 @@ class SmoothFollower(
         // Do ok. 2 s po odczycie jedziemy dalej z prędkością z GPS (np. gdy odczyt się spóźnia); potem hamujemy łagodnie
         val te = ((nowMs - fixMs) / 1000.0).coerceIn(0.0, MAX_EXTRAP_S)
         val live = te < MAX_EXTRAP_S
-        val speed = if (live) (t.speedMps ?: 0.0).coerceAtLeast(0.0) else 0.0
+        val rawSpeed = (t.speedMps ?: 0.0).coerceAtLeast(0.0)
+        val speed = if (live) rawSpeed else 0.0
         var settled = speed <= 0.05
 
-        // --- Kamera: zoom, pochylenie i marginesy dochodzą płynnie ---
+        // --- Kamera: zoom (asymetrycznie, wolniej niż pozycja), pochylenie i marginesy dochodzą płynnie ---
         val kCam = 1.0 - exp(-dt / CAMERA_TAU_S)
-        zoom += (t.zoom - zoom) * kCam
+        zoom = zoomFilter.step(zoom, t.zoom, dt, nowMs)
         tilt += (t.tilt - tilt) * kCam
         padL += (t.padLeft - padL) * kCam
         padT += (t.padTop - padT) * kCam
@@ -207,9 +232,10 @@ class SmoothFollower(
                 // Sprężyna z tłumieniem: pozycja dąży do przewidywanej, a prędkość do prędkości z GPS
                 val sPred = ta + speed * te
                 val e = sPred - sAlong
-                vAlong += (OMEGA * OMEGA * e + 2.0 * OMEGA * (speed - vAlong)) * dt
-                if (vAlong < 0.0) vAlong = 0.0            // nigdy nie cofamy znacznika po trasie
-                sAlong += vAlong * dt
+                // Prędkość sprężyny ograniczona do ok. 3× prędkości z GPS, nigdy ujemna; przy błędzie > 70 m przeskok
+                val st = FollowerMath.stepAlong(sAlong, vAlong, sPred, speed, dt, OMEGA)
+                sAlong = st.s
+                vAlong = st.v
                 val pb = proj(sAlong)
                 if (pb != null) {
                     val k = exp(-dt / OFFSET_TAU_S)
@@ -241,14 +267,26 @@ class SmoothFollower(
                 offLon = 0.0
             }
             val br = Math.toRadians(t.bearing)
-            val tvLat = speed * cos(br) / M_PER_DEG
-            val tvLon = speed * sin(br) / (M_PER_DEG * cosLat)
-            val eLat = t.lat + tvLat * te - lat
-            val eLon = t.lon + tvLon * te - lon
-            vLat += (OMEGA * OMEGA * eLat + 2.0 * OMEGA * (tvLat - vLat)) * dt
-            vLon += (OMEGA * OMEGA * eLon + 2.0 * OMEGA * (tvLon - vLon)) * dt
-            lat += vLat * dt
-            lon += vLon * dt
+            // Prędkość docelowa: poniżej progu ekstrapolacji (z histerezą) i po MAX_EXTRAP_S zero. Pozycję docelową zostawiamy
+            // w miejscu ekstrapolacji (te jest ograniczone), więc po 2 s znacznik się zatrzymuje, a nie cofa („gumka”)
+            val extrapSpeed = if (extrapOn) rawSpeed else 0.0
+            val velSpeed = if (live) extrapSpeed else 0.0
+            val tvLat = velSpeed * cos(br) / M_PER_DEG
+            val tvLon = velSpeed * sin(br) / (M_PER_DEG * cosLat)
+            val eLat = t.lat + extrapSpeed * cos(br) / M_PER_DEG * te - lat
+            val eLon = t.lon + extrapSpeed * sin(br) / (M_PER_DEG * cosLat) * te - lon
+            val errM = Math.hypot(eLat * M_PER_DEG, eLon * M_PER_DEG * cosLat)
+            if (errM > FollowerMath.SNAP_M) {
+                lat += eLat; lon += eLon; vLat = tvLat; vLon = tvLon
+            } else {
+                vLat += (OMEGA * OMEGA * eLat + 2.0 * OMEGA * (tvLat - vLat)) * dt
+                vLon += (OMEGA * OMEGA * eLon + 2.0 * OMEGA * (tvLon - vLon)) * dt
+                val capped = FollowerMath.clampMagnitude(vLon * M_PER_DEG * cosLat, vLat * M_PER_DEG, FollowerMath.speedCap(rawSpeed))
+                vLon = capped.first / (M_PER_DEG * cosLat)
+                vLat = capped.second / M_PER_DEG
+                lat += vLat * dt
+                lon += vLon * dt
+            }
             if (abs(eLat) > 2e-7 || abs(eLon) > 2e-7 ||
                 abs(vLat - tvLat) > 5e-7 || abs(vLon - tvLon) > 5e-7) settled = false
         }
@@ -266,7 +304,9 @@ class SmoothFollower(
                 along = if (inRoute) sAlong else null,
                 routeGen = if (inRoute) routeGen else 0,
                 speedMps = t.speedMps,
-                northUp = t.northUp
+                northUp = t.northUp,
+                accuracyM = t.accuracyM,
+                bearingKnown = t.bearingKnown
             )
         )
         return !settled
@@ -275,7 +315,7 @@ class SmoothFollower(
     private companion object {
         const val OMEGA = 3.5                    // sztywność sprężyny: mniej = łagodniej, więcej = szybciej dogania GPS
         const val MAX_EXTRAP_S = 2.0             // jak długo jedziemy dalej bez nowego odczytu
-        const val CAMERA_TAU_S = 0.35            // czas dochodzenia zoomu, pochylenia i marginesów
+        const val CAMERA_TAU_S = 0.35            // czas dochodzenia pochylenia i marginesów (zoom: ZoomFilter, wolniej i asymetrycznie)
         const val BEARING_TAU_S = 0.18           // czas dochodzenia kierunku
         const val OFFSET_TAU_S = 0.7             // zanikanie przesunięcia przy wejściu na trasę
         const val MIN_FRAME_NS = 14_500_000L     // ok. 60 klatek/s
@@ -328,7 +368,8 @@ class FrameGate {
                 abs(f.zoom - l.zoom) > 0.003 || abs(f.tilt - l.tilt) > 0.1 ||
                 abs(f.padTop - l.padTop) > 0.5 || abs(f.padBottom - l.padBottom) > 0.5 ||
                 abs(f.padLeft - l.padLeft) > 0.5 || abs(f.padRight - l.padRight) > 0.5 ||
-                f.moveCamera != l.moveCamera
+                f.moveCamera != l.moveCamera || f.northUp != l.northUp || f.bearingKnown != l.bearingKnown ||
+                f.accuracyM != l.accuracyM
         if (moved) last = f
         return moved
     }
