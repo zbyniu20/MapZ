@@ -433,6 +433,9 @@ object NavSession {
         app = context.applicationContext
         storage = AppStorage(app)
         voice = speech ?: VoiceGuide(app)   // [speech]: podstawiony głos (testy, urządzenie bez TTS)
+        (voice as? VoiceGuide)?.onPolishVoiceMissing = {
+            update { it.copy(message = "Brak polskiego głosu: zainstaluj go w ustawieniach syntezatora mowy") }
+        }
         locationManager = app.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val s = storage.loadSettings().also { settingsCache = it }
         voice?.setPreferredVoice(s.voiceName)
@@ -555,9 +558,17 @@ object NavSession {
         storage.saveSettings(s)
         settingsCache = s
         update { it.copy(voiceOn = s.voiceOn, voiceMode = mode) }
+        if (mode == "off") voice?.stopSpeaking()   // wyciszenie przerywa mówione zdanie i czyści kolejkę
     }
 
     fun clearMessage() = update { it.copy(message = null) }
+
+    /** Start usługi w tle; gdy system go odrzuci (np. start z auta przy zablokowanym telefonie), pokazujemy przyczynę. */
+    private fun startForegroundGuard() {
+        if (!NavForegroundService.start(app)) {
+            NavForegroundService.issue.value?.let { msg -> update { it.copy(message = msg) } }
+        }
+    }
 
     // =================================================================
     // Nawigacja
@@ -656,7 +667,7 @@ object NavSession {
                         "żeby widzieć nawigację na ekranie blokady.")
             }
         }
-        NavForegroundService.start(app)
+        startForegroundGuard()
         updateGps()
         startDeadReckoning()
         val targets = remaining.toList()
@@ -801,7 +812,7 @@ object NavSession {
             recordedExtra.add(altSmoothed to null)
         }
         updateGps()
-        NavForegroundService.start(app)
+        startForegroundGuard()
     }
 
     fun stopRecording() {

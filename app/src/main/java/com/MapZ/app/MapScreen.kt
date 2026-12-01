@@ -360,6 +360,15 @@ fun MapScreen(mapView: MapView) {
         screen = Screen.MAP
     }
 
+    // Cel z intencji geo: (udostępnienie lokalizacji, link z innej aplikacji): podgląd trasy, bez automatycznego startu jazdy
+    LaunchedEffect(Unit) {
+        PendingGeo.target.collect { t ->
+            if (t != null && !NavSession.state.value.navigating) {
+                PendingGeo.consume()?.toPlace()?.let { directionsTo(it) }
+            }
+        }
+    }
+
     fun addStop(place: Place) {
         val wp = Waypoint(place.point, place.name)
         if (nav.navigating) {
