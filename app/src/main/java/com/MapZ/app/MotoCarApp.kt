@@ -57,7 +57,16 @@ import java.util.TimeZone
 
 class MotoCarAppService : CarAppService() {
     // Aplikacja prywatna: pozwalamy na połączenie z każdym systemem Android Auto
-    override fun createHostValidator(): HostValidator = HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+    // Wersja debugowalna (Android Studio, DHU): każdy host. Wersja wydana (Play, „fast”): tylko znane hosty
+    // Android Auto z listy dołączonej do biblioteki, żeby obca aplikacja nie mogła podpiąć się pod usługę.
+    override fun createHostValidator(): HostValidator =
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            HostValidator.ALLOW_ALL_HOSTS_VALIDATOR
+        } else {
+            HostValidator.Builder(applicationContext)
+                .addAllowedHosts(androidx.car.app.R.array.hosts_allowlist_sample)
+                .build()
+        }
 
     override fun onCreateSession(): Session = MotoCarSession()
 }
@@ -179,7 +188,7 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
     init {
         // Stuknięcie w stację na mapie: pytamy, czy dodać ją do trasy (tylko w trakcie nawigacji)
         renderer.onFuelTap = { st ->
-            if (NavSession.state.value.navigating) screenManager.push(CarAddStationScreen(carContext, st))
+            if (NavSession.state.value.navigating) renderer.showStationPrompt(st)
         }
         // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
         navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
@@ -446,7 +455,9 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
     private var job: Job? = null
 
     override fun build(): Template {
-        val list = ItemList.Builder().setNoItemsMessage("Wpisz co najmniej 3 litery")
+        // Stan „Szukam…” to tylko komunikat listy: setLoading(true) podmieniał pole wyszukiwania na spinner
+        // i host gubił klawiaturę oraz wpisany tekst (po 2 literach nie dało się pisać dalej).
+        val list = ItemList.Builder().setNoItemsMessage(if (loading) "Szukam…" else "Wpisz co najmniej $SEARCH_MIN_CHARS znaki")
         results.take(listLimit(carContext)).forEach { place ->
             val row = Row.Builder().setTitle(place.name)
                 .setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
@@ -460,23 +471,30 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
             .setHeaderAction(Action.BACK)
             .setSearchHint("Adres lub miejsce")
             .setShowKeyboardByDefault(true)
-        if (loading) builder.setLoading(true) else builder.setItemList(list.build())
+        builder.setItemList(list.build())
         return builder.build()
     }
 
     private fun search(text: String) {
         job?.cancel()
-        if (text.trim().length < 3) {
+        if (text.trim().length < SEARCH_MIN_CHARS) {
+            // Przebudowujemy szablon tylko, gdy coś się zmienia: każdy invalidate() w trakcie pisania to ryzyko dla pola tekstowego
+            val changed = results.isNotEmpty() || loading
             results = emptyList()
-            invalidate()
+            loading = false
+            if (changed) invalidate()
             return
         }
         job = lifecycleScope.launch {
-            delay(400)
+            delay(500)
+            // Poprzednie wyniki zostają widoczne w trakcie szukania; komunikat „Szukam…” tylko przy pustej liście
+            val showLoading = results.isEmpty()
             loading = true
-            invalidate()
+            if (showLoading) invalidate()
             results = try {
-                withContext(Dispatchers.IO) { PlaceSearch.search(text.trim(), NavSession.state.value.location) }
+                // Te same wyniki co na telefonie (Photon + TomTom), z kluczem TomTom z Ustawień
+                val key = withContext(Dispatchers.IO) { AppStorage(carContext).loadSettings().tomtomKey }
+                CombinedSearch.search(text.trim(), NavSession.state.value.location, key)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -518,7 +536,15 @@ class CarRoutePreviewScreen(
                 val pts = waypoints.map { it.point }
                 val result = coroutineScope {
                     profiles.map { prof ->
-                        prof to async(Dispatchers.IO) { runCatching { RouteApi.route(pts, prof, avoid) }.getOrNull() }
+                        prof to async(Dispatchers.IO) {
+                            try {
+                                RouteApi.route(pts, prof, avoid)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                null
+                            }
+                        }
                     }.mapNotNull { (prof, job) -> job.await()?.let { prof to it } }
                 }
                 routes = result
@@ -639,23 +665,6 @@ class CarFuelScreen(carContext: CarContext) : SafeScreen(carContext) {
  * Bazowy ekran Android Auto. Jeśli budowanie szablonu się nie uda,
  * pokazujemy zwykły komunikat zamiast "W aplikacji wystąpił nieoczekiwany błąd".
  */
-/** Potwierdzenie dodania stacji (stuknięcie w jej kafelek na mapie) do trasy. */
-class CarAddStationScreen(carContext: CarContext, private val station: FuelStation) : SafeScreen(carContext) {
-    override fun build(): Template = androidx.car.app.model.MessageTemplate.Builder("Dodać stację do trasy?")
-        .setTitle(station.name)
-        .setHeaderAction(Action.BACK)
-        .addAction(
-            Action.Builder().setTitle("Dodaj")
-                .setOnClickListener {
-                    NavSession.addStop(station.point, "⛽ " + station.name)
-                    screenManager.pop()
-                }.build()
-        )
-        .addAction(Action.Builder().setTitle("Anuluj").setOnClickListener { screenManager.pop() }.build())
-        .build()
-}
-
-
 abstract class SafeScreen(carContext: CarContext) : Screen(carContext) {
 
     abstract fun build(): Template

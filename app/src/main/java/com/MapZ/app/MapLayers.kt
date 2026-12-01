@@ -140,24 +140,29 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
-        // Zapisane miejsca (Dom, Praca): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
+        // Zapisane miejsca (Dom, Praca, ulubione): okrągłe znaczniki z ikoną, pod punktami trasy; rodzaj w właściwości „k”
         style.addSource(GeoJsonSource(SAVED_SOURCE))
         style.addImage("saved-home", CockpitMarker.badge(88, false))
         style.addImage("saved-work", CockpitMarker.badge(88, true))
+        style.addImage("saved-fav", CockpitMarker.badge(76, false, star = true))
         style.addLayer(
             SymbolLayer("saved-places", SAVED_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.concat(Expression.literal("saved-"), Expression.get("k"))),
                 PropertyFactory.iconSize(1.0f),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true)
+                PropertyFactory.iconIgnorePlacement(true),
+                // Dom i Praca nad ulubionymi, gdy leżą blisko siebie
+                PropertyFactory.symbolSortKey(Expression.get("s"))
             )
         )
         // Punkty trasy
         style.addSource(GeoJsonSource(WAYPOINT_SOURCE))
         style.addLayer(glow("wp-glow", WAYPOINT_SOURCE, "#FFFFFF", 17f))
         // Pinezki Cockpit: cel (limonka z metą) i punkt pośredni (grafit z pierścieniem); rodzaj w właściwości „k”
-        style.addImage("wp-end", CockpitMarker.pin(72, true))
+        style.addImage("wp-end", CockpitMarker.flag(84))
         style.addImage("wp-via", CockpitMarker.pin(72, false))
+        style.addImage("wp-fuel", CockpitMarker.viaPin(72, 0, true))
+        for (n in 1..WaypointMarkers.MAX_NUMBERED) style.addImage("wp-via$n", CockpitMarker.viaPin(72, n, false))
         style.addLayer(
             SymbolLayer("wp-circle", WAYPOINT_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.concat(Expression.literal("wp-"), Expression.get("k"))),
@@ -333,7 +338,9 @@ object MapLayers {
                 // Latarnia: ogonek na środku ("bottom"), stary dymek: w lewym dolnym rogu ("bottom-left")
                 PropertyFactory.iconAnchor(Expression.get("anchor")),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true)
+                // Latarnia zajmuje swoje miejsce w układzie etykiet: pastylki stacji i nazwy z mapy pod nią ustępują,
+                // zamiast prześwitywać albo wystawać zza niej
+                PropertyFactory.iconIgnorePlacement(false)
             )
         )
         // Plakietka fotoradaru jak przy stacjach (obraz „cam-tile-…” z CameraTile, dodawany w MapScreen i CarMapRenderer).

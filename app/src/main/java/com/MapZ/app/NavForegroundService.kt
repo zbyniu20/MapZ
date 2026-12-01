@@ -47,7 +47,12 @@ class NavForegroundService : Service() {
 
         // Android wymaga startForeground() od razu po starcie usługi
         val st = NavSession.state.value
-        showForeground(buildNotification(st))
+        if (!showForeground(buildNotification(st))) {
+            // Bez pierwszego planu system i tak zabiłby proces po kilku sekundach: kończymy usługę.
+            // GPS dalej działa w NavSession, nawigacja nie ginie, traci tylko ochronę w tle.
+            finish()
+            return START_NOT_STICKY
+        }
 
         if (collector == null) {
             collector = scope.launch {
@@ -87,18 +92,27 @@ class NavForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun showForeground(n: Notification) {
+    /** Wchodzi na pierwszy plan. Zwraca false, gdy się nie udało (wtedy usługa musi się zakończyć). */
+    private fun showForeground(n: Notification): Boolean {
         try {
             val type = if (Build.VERSION.SDK_INT >= 29 && hasLocationPermission()) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             } else 0
             ServiceCompat.startForeground(this, NOTIFICATION_ID, n, type)
+            return true
         } catch (e: Exception) {
-            // Ostateczność: spróbuj bez typu, żeby system nie zgłosił błędu
+            android.util.Log.e("NavForegroundService", "startForeground z typem lokalizacji nie powiodło się", e)
+        }
+        // Typ 0 przy deklaracji foregroundServiceType="location" jest odrzucany od Androida 14, więc tylko na starszych
+        if (Build.VERSION.SDK_INT < 34) {
             try {
                 ServiceCompat.startForeground(this, NOTIFICATION_ID, n, 0)
-            } catch (e2: Exception) { }
+                return true
+            } catch (e2: Exception) {
+                android.util.Log.e("NavForegroundService", "startForeground bez typu też nie powiodło się", e2)
+            }
         }
+        return false
     }
 
     private fun hasLocationPermission(): Boolean =
@@ -107,9 +121,14 @@ class NavForegroundService : Service() {
                 ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) ==
                 PackageManager.PERMISSION_GRANTED
 
+    private var oldChannelRemoved = false
+
     private fun ensureChannel() {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+        if (!oldChannelRemoved) {   // migracja tylko raz na proces, a nie przy każdej zmianie tekstu powiadomienia
+            manager.deleteNotificationChannel(OLD_CHANNEL_ID)
+            oldChannelRemoved = true
+        }
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
                 // DEFAULT: powiadomienie w zwykłej liście, a nie w sekcji "Ciche".

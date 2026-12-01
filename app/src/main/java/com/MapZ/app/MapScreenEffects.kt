@@ -36,6 +36,17 @@ fun RequestStartupPermissions() {
         hasLocationPermission = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
                 result[Manifest.permission.ACCESS_COARSE_LOCATION] == true || isLocationGranted(context)
         NavSession.updateGps()
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+                PackageManager.PERMISSION_GRANTED
+        // Bez pozwolenia (albo z samym przybliżonym) nawigacja nie będzie działać dokładnie: mówimy to wprost
+        val warning = when {
+            !hasLocationPermission ->
+                "Bez dostępu do lokalizacji nawigacja nie ruszy. Włącz go w ustawieniach telefonu: Aplikacje → MapZ → Uprawnienia."
+            !fine ->
+                "Masz tylko przybliżoną lokalizację (błąd rzędu kilometra). Do nawigacji wybierz „Dokładna” w uprawnieniach MapZ."
+            else -> null
+        }
+        if (warning != null) android.widget.Toast.makeText(context, warning, android.widget.Toast.LENGTH_LONG).show()
     }
 
     LaunchedEffect(Unit) {
@@ -62,6 +73,19 @@ fun KeepScreenOn(enabled: Boolean) {
         view.keepScreenOn = enabled
         onDispose { view.keepScreenOn = false }
     }
+}
+
+/** Bieżący czas w ms, odświeżany co minutę: pozwala zmienić motyw dokładnie o zmierzchu, a nie dopiero o pełnej godzinie. */
+@Composable
+fun rememberMinuteNow(): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis() / 60_000L * 60_000L) }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            now = System.currentTimeMillis() / 60_000L * 60_000L
+            delay(30_000)
+        }
+    }
+    return now
 }
 
 /** Aktualna godzina (0-23), odświeżana co minutę. Służy do automatycznego stylu mapy dzień / noc. */
@@ -128,7 +152,8 @@ internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double
  * (od ok. 150 m jest już w pełni), żeby było widać układ pasów i to, w którym pasie się znaleźć.
  */
 internal fun laneJunctionZoom(zoom: Double, lanes: List<Lane>?, toNextM: Double): Double {
-    if (lanes.isNullOrEmpty() || toNextM > NavTuning.LANE_ZOOM_START_M) return zoom
+    // Zbliżenie tylko tam, gdzie wybór pasa ma znaczenie (są pasy niewłaściwe); gdy wszystkie pasy pasują, droga jest ważniejsza
+    if (lanes.isNullOrEmpty() || lanes.all { it.valid } || toNextM > NavTuning.LANE_ZOOM_START_M) return zoom
     val k = ((NavTuning.LANE_ZOOM_START_M - toNextM) / (NavTuning.LANE_ZOOM_START_M - NavTuning.LANE_ZOOM_FULL_M)).coerceIn(0.0, 1.0)
     return maxOf(zoom, zoom + (NavTuning.LANE_ZOOM_TARGET - zoom) * k)
 }

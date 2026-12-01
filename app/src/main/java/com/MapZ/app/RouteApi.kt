@@ -6,6 +6,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -55,16 +57,23 @@ object RouteApi {
             try {
                 return routeOnce(waypoints, profile, avoid, blocked, emptyList(), headings)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 extrasSupported = extrasBefore
             }
         }
         val first = routeWithUsed(waypoints, profile, avoid, blocked, used)
-        if (waypoints.size < 3) return first
+        // „Najszybsza”: jedno zapytanie, bez liczenia odcinków po kolei (szybko i po głównych drogach)
+        if (waypoints.size < 3 || profile == "auto") return first
         // Jedno zapytanie przez wszystkie punkty potrafi wrócić z punktu pośredniego tą samą drogą, którą tam
         // dojechałeś. Gdy tak jest, liczymy odcinki po kolei, a drogi z poprzednich odcinków mocno zniechęcamy.
         val share = try { repeatedShare(first) } catch (e: Exception) { 0.0 }
         if (share <= ROUTE_REPEAT_LIMIT) return first
-        val sequential = try { routeBySegments(waypoints, profile, avoid, blocked, used) } catch (e: Exception) { null }
+        val sequential = try {
+            routeBySegments(waypoints, profile, avoid, blocked, used)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            null
+        }
         if (sequential != null) {
             val share2 = try { repeatedShare(sequential) } catch (e: Exception) { 1.0 }
             if (share2 < share - 0.02) return sequential
@@ -82,6 +91,7 @@ object RouteApi {
     ): RouteResult = try {
         sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used, headings) }
     } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
         if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used, headings) } else throw e
     }
@@ -99,6 +109,7 @@ object RouteApi {
         return try {
             routeOnce(waypoints, profile, avoid, blocked, used)
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             extrasSupported = extrasBefore
             routeOnce(waypoints, profile, avoid, blocked, emptyList())
         }
@@ -165,6 +176,7 @@ object RouteApi {
             try {
                 result = sendWithFallback(build)
             } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 lastError = e
                 // Niektóre ustawienia serwera wymagają wyłączenia przyspieszenia LM dla pętli
                 if (e.message?.contains("lm", ignoreCase = true) == true ||
@@ -350,6 +362,10 @@ object RouteApi {
             priority.put(rule("road_class == RESIDENTIAL || urban_density == RESIDENTIAL", "0.45"))
             priority.put(rule("road_class == LIVING_STREET || urban_density == CITY", "0.3"))
         }
+        // "Najszybsza": prowadzimy głównymi drogami, a skróty przez osiedla i ulice podrzędne są mniej opłacalne
+        if (profile == "auto" && extras) {
+            priority.put(rule("road_class == RESIDENTIAL || road_class == LIVING_STREET", "0.7"))
+        }
         // Wszystkie profile: bez ścieżek rowerowych i pieszych, bez parkingów, dojazdów do stacji
         // i dróg prywatnych (tylko gdy cel leży właśnie tam)
         if (extras) {
@@ -521,7 +537,9 @@ object RouteApi {
                 error(json.optString("message", "Błąd serwera ${response.code}"))
             }
 
-            val path = json.getJSONArray("paths").getJSONObject(0)
+            val paths = json.optJSONArray("paths")
+            if (paths == null || paths.length() == 0) error("Serwer nie znalazł trasy między tymi punktami")
+            val path = paths.getJSONObject(0)
 
             // Punkty trasy. GraphHopper zwraca [długość, szerokość].
             val coords = path.getJSONObject("points").getJSONArray("coordinates")
@@ -662,7 +680,7 @@ object RouteApi {
     // ------------------------------------------------------------------
 
     private val exitRefCache = java.util.concurrent.ConcurrentHashMap<String, String>()   // „52.1234,5.1234” -> numer zjazdu („” = brak numeru w OSM)
-    private val exitLookupLock = Any()
+    private val exitLookupLock = kotlinx.coroutines.sync.Mutex()
     @Volatile private var exitLookupBlockedUntil = 0L
 
     /** Czy to zjazd z autostrady lub drogi ekspresowej (te same trzy kryteria co w exitText). */
@@ -713,19 +731,29 @@ object RouteApi {
             if (v == null) toFind.add(si to p) else if (v.isNotEmpty()) setExit(si, v)
         }
         if (toFind.isEmpty()) return
-        kotlin.concurrent.thread(isDaemon = true, name = "exit-numbers") {
-            try { for ((si, no) in lookupExitNumbers(toFind)) setExit(si, no) } catch (e: Exception) { }
+        // Własny scope: doczytywanie numerów ma przeżyć liczenie trasy (nie jest częścią jej korutyny)
+        exitScope.launch {
+            try {
+                for ((si, no) in lookupExitNumbers(toFind)) setExit(si, no)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) { }
         }
     }
+
+    private val exitScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
 
     /**
      * Numery zjazdów z OSM (węzły highway=motorway_junction z tagiem ref), jednym zapytaniem na całą trasę.
      * Wyniki są zapamiętywane. Gdy Overpass nie odpowiada, na minutę rezygnujemy (trasa nie czeka),
      * a karta pokaże zjazd bez numeru. Zapytania z kilku rodzajów tras idą jedno po drugim, więc powtórzenia trafiają w pamięć.
      */
-    private fun lookupExitNumbers(exits: List<Pair<Int, GeoPoint>>): Map<Int, String> {
+    private suspend fun lookupExitNumbers(exits: List<Pair<Int, GeoPoint>>): Map<Int, String> {
         if (exits.isEmpty()) return emptyMap()
-        return synchronized(exitLookupLock) {
+        // Mutex zamiast synchronized: wewnątrz jest zapytanie sieciowe, które musi móc się zawiesić i dać anulować
+        return exitLookupLock.withLock {
             val out = HashMap<Int, String>()
             val missing = ArrayList<Pair<Int, GeoPoint>>()
             fun key(p: GeoPoint) = exitKey(p)
@@ -733,7 +761,7 @@ object RouteApi {
                 val v = exitRefCache[key(p)]
                 if (v == null) missing.add(idx to p) else if (v.isNotEmpty()) out[idx] = v
             }
-            if (missing.isEmpty() || System.currentTimeMillis() < exitLookupBlockedUntil) return@synchronized out
+            if (missing.isEmpty() || System.currentTimeMillis() < exitLookupBlockedUntil) return@withLock out
             try {
                 val q = StringBuilder("[out:json][timeout:6];(")
                 for ((_, p) in missing) {

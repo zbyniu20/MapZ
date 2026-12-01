@@ -9,13 +9,20 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
 
+/** Wyjście głosowe nawigacji: szew pozwalający podstawić inną implementację (testy, urządzenie bez TTS). */
+interface SpeechOut {
+    fun speak(text: String)
+    fun setPreferredVoice(name: String)
+    fun voiceOptions(): List<Pair<String, String>>
+}
+
 /**
  * Komunikaty głosowe.
  * - wybiera najlepszy dostępny polski głos (najwyższa jakość, głosy online brzmią najnaturalniej),
  * - mówi kanałem "nawigacja": w Android Auto i przez Bluetooth słychać go jak w Mapach Google,
  * - na czas komunikatu ścisza muzykę zamiast jej przerywać.
  */
-class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
+class VoiceGuide(context: Context) : TextToSpeech.OnInitListener, SpeechOut {
 
     private val appContext = context.applicationContext
     private val tts = TextToSpeech(appContext, this)
@@ -58,13 +65,13 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Nazwy do wyświetlenia w ustawieniach: (nazwa techniczna, opis). */
-    fun voiceOptions(): List<Pair<String, String>> =
+    override fun voiceOptions(): List<Pair<String, String>> =
         polishVoices().mapIndexed { i, v ->
             val kind = if (v.isNetworkConnectionRequired) "online, najlepsza jakość" else "offline"
             v.name to "Głos ${i + 1} ($kind)"
         }
 
-    fun setPreferredVoice(name: String) {
+    override fun setPreferredVoice(name: String) {
         preferred = name
         if (ready) applyVoice()
     }
@@ -85,12 +92,15 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    fun speak(text: String) {
+    override fun speak(text: String) {
         if (!ready || text.isBlank()) return
         try {
             audio.requestAudioFocus(focusRequest)
         } catch (e: Exception) { }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "moto-${System.nanoTime()}")
+        // Gdy silnik mowy odmówi, żaden callback nie zwolni fokusu: muzyka zostałaby wyciszona
+        if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "moto-${System.nanoTime()}") != TextToSpeech.SUCCESS) {
+            releaseFocus()
+        }
     }
 
     private fun releaseFocus() {
@@ -100,6 +110,7 @@ class VoiceGuide(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun shutdown() {
+        releaseFocus()
         tts.stop()
         tts.shutdown()
     }

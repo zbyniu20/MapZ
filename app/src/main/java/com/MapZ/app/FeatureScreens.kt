@@ -9,7 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.text.style.TextAlign
@@ -365,8 +364,7 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     val dark = background.luminance() < 0.5f
     val on = if (dark) Color.White else Color(0xFF1B1F24)
     val off = on.copy(alpha = 0.26f)
-    val marking = on.copy(alpha = 0.34f)
-    val hint = laneHint(lanes)
+    val hint = laneHintOrAny(lanes)
     Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = 8.dp) {
       Column(
           modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),
@@ -378,42 +376,27 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
                 modifier = Modifier.padding(bottom = 6.dp)
             )
         }
+        // Każdy pas to osobny kafel: właściwy ma pełne, akcentowe tło i ciemną strzałkę (widać go z daleko),
+        // pozostałe są ledwo zaznaczone i przygaszone
+        val ink = Cockpit.OnAccent
         Row(verticalAlignment = Alignment.CenterVertically) {
             lanes.forEachIndexed { i, lane ->
-                if (i > 0) {
-                    Box(
-                        Modifier.width(2.dp).height(62.dp).drawBehind {
-                            drawLine(
-                                marking,
-                                Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height),
-                                strokeWidth = size.width,
-                                cap = StrokeCap.Round,
-                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 9f))
-                            )
-                        }
-                    )
-                }
-                Canvas(Modifier.size(width = 56.dp, height = 76.dp)) {
+                if (i > 0) Box(Modifier.width(5.dp))
+                Canvas(Modifier.size(width = 54.dp, height = 72.dp)) {
                     if (lane.valid && CockpitMode.amber) {
-                        // Bursztyn: fazowany kafel z paskiem światła przy dolnej krawędzi (jak kontrolka na zegarach)
+                        // Bursztyn: fazowany kafel
                         val cut = 11.dp.toPx()
                         val p = androidx.compose.ui.graphics.Path().apply {
                             moveTo(0f, 0f); lineTo(size.width - cut, 0f); lineTo(size.width, cut)
                             lineTo(size.width, size.height); lineTo(cut, size.height); lineTo(0f, size.height - cut); close()
                         }
-                        drawPath(p, Brush.verticalGradient(listOf(Cockpit.AccentFill.copy(alpha = 0.06f), Cockpit.AccentFill.copy(alpha = 0.38f))))
-                        drawPath(p, Cockpit.AccentFill.copy(alpha = 0.95f), style = Stroke(1.6.dp.toPx()))
-                        drawLine(Cockpit.AccentFill, Offset(cut, size.height - 3.dp.toPx()), Offset(size.width - 4.dp.toPx(), size.height - 3.dp.toPx()),
-                            strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                        drawPath(p, Cockpit.AccentFill)
                     } else if (lane.valid) {
-                        val r = CornerRadius(13.dp.toPx())
-                        drawRoundRect(
-                            Brush.verticalGradient(listOf(Cockpit.Accent.copy(alpha = 0.04f), Cockpit.Accent.copy(alpha = 0.32f))),
-                            cornerRadius = r
-                        )
-                        drawRoundRect(Cockpit.Accent.copy(alpha = 0.95f), cornerRadius = r, style = Stroke(1.6.dp.toPx()))
+                        drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(14.dp.toPx()))
+                    } else {
+                        drawRoundRect(on.copy(alpha = 0.07f), cornerRadius = CornerRadius(14.dp.toPx()))
                     }
-                    val color = if (lane.valid) on else off
+                    val color = if (lane.valid) ink else off
                     lane.glyph.forEach { drawLaneArrow(it, color, size.width, size.height) }
                 }
             }

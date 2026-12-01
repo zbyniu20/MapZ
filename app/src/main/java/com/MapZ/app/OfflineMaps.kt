@@ -41,7 +41,9 @@ data class OfflineArea(
  * Automatyczna aktualizacja: gdy OpenFreeMap opublikuje nowszą wersję danych, mapy pobierane są od nowa
  * w tle, tylko przez sieć bez limitu (Wi-Fi) i gdy aplikacja jest otwarta.
  */
-class OfflineMapsController(private val context: Context) {
+class OfflineMapsController(activityContext: Context) {
+    // Kontekst aplikacji: obserwator pobierania żyje w singletonie OfflineManager i nie może trzymać Activity
+    private val context: Context = activityContext.applicationContext
 
     private val manager = OfflineManager.getInstance(context)
     private val regions = mutableMapOf<Long, OfflineRegion>()
@@ -77,6 +79,12 @@ class OfflineMapsController(private val context: Context) {
     // =================================================================
     // Lista pobranych map
     // =================================================================
+
+    /**
+     * Czy prostokąt [b] leży w całości w jednym w pełni pobranym obszarze offline. Zanim lista się wczyta,
+     * zwraca true (nie ostrzegamy na podstawie niepełnych danych).
+     */
+    fun covers(b: LatLngBounds): Boolean = !loaded || groups.any { it.complete && it.contains(b) }
 
     fun refresh() {
         manager.listOfflineRegions(object : OfflineManager.ListOfflineRegionsCallback {

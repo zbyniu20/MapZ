@@ -99,6 +99,8 @@ object Gpx {
             val attrs = m.groupValues[2]
             val lat = latRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
             val lon = lonRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+            // Współrzędne spoza zakresu wywracałyby mapę (LatLng rzuca wyjątek)
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return@mapNotNull null
             val name = nameRegex.find(m.groupValues[4])?.groupValues?.get(1)?.let { unesc(it).trim() }
                 ?.takeIf { it.isNotBlank() }
             GeoPoint(lat, lon) to name

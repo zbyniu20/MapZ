@@ -23,12 +23,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -89,6 +92,29 @@ import java.util.Locale
 // Wspólne elementy wyglądu
 // =====================================================================
 
+/**
+ * Lista ze stabilnymi kluczami wierszy: po usunięciu elementu pozostałe zachowują swój stan (np. animację dotyku).
+ * Modele nie mają unikalnego id, więc do powtarzającego się klucza bazowego dopisujemy licznik wystąpień:
+ * klucze są unikalne z konstrukcji i LazyColumn nigdy nie dostaje duplikatu (to by go wywróciło).
+ */
+internal fun <T> LazyListScope.itemsUnique(
+    list: List<T>,
+    baseKey: (T) -> String,
+    itemContent: @Composable LazyItemScope.(T) -> Unit
+) {
+    val seen = HashMap<String, Int>()
+    val keys = list.map {
+        val base = baseKey(it)
+        val n = (seen[base] ?: 0) + 1
+        seen[base] = n
+        if (n == 1) base else "$base#$n"
+    }
+    items(count = list.size, key = { keys[it] }) { i -> itemContent(list[i]) }
+}
+
+private fun placeKey(p: Place) = "${p.name}|${p.point.lat}|${p.point.lon}"
+private fun routeKey(r: SavedRoute) = "${r.savedAt}|${r.name}"
+
 /** Pełnoekranowa karta z paskiem tytułu i strzałką "wstecz". */
 @Composable
 fun ScreenScaffold(
@@ -98,7 +124,8 @@ fun ScreenScaffold(
     content: @Composable () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize().enterMotion(), color = Cockpit.Ground) {
-        Column(modifier = Modifier.statusBarsPadding().navigationBarsPadding()) {
+        // imePadding: przy edge-to-edge klawiatura sama nie podnosi treści i zasłaniałaby wyniki wyszukiwania
+        Column(modifier = Modifier.statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(
                 modifier = Modifier.fillMaxWidth()
                     .drawBehind {
@@ -333,6 +360,9 @@ internal fun EmptyInfo(
 // Ekran wyszukiwania
 // =====================================================================
 
+/** Od ilu znaków szukamy: 2 wystarcza dla „A2”, „N9” i krótkich nazw miejscowości. */
+internal const val SEARCH_MIN_CHARS = 2
+
 enum class SearchPurpose { DESTINATION, ADD_STOP, HOME, WORK, SET_POINT }
 
 @Composable
@@ -354,6 +384,7 @@ fun SearchScreen(
     var searching by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableStateOf(0) }   // zmiana wartości ponawia wyszukiwanie po błędzie
+    var tomtomNote by remember { mutableStateOf<String?>(null) }   // zły klucz / limit TomTom: wyniki tylko z OSM
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
 
@@ -363,7 +394,7 @@ fun SearchScreen(
     LaunchedEffect(query, retry) {
         error = null
         val q = query.trim()
-        if (q.length < 3) {
+        if (q.length < SEARCH_MIN_CHARS) {
             results = emptyList()
             searching = false
             return@LaunchedEffect
@@ -372,10 +403,11 @@ fun SearchScreen(
         searching = true
         try {
             results = CombinedSearch.search(q, near, tomtomKey)
+            tomtomNote = CombinedSearch.tomtomProblem
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Błąd wyszukiwania"
+            error = userErrorText(e, "Błąd wyszukiwania")
         } finally {
             searching = false
         }
@@ -438,7 +470,7 @@ fun SearchScreen(
             if (purpose == SearchPurpose.DESTINATION) { p -> keyboard?.hide(); onAddStop(p) } else null
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            if (query.trim().length < 3) {
+            if (query.trim().length < SEARCH_MIN_CHARS) {
                 val choosingSaved = purpose == SearchPurpose.HOME || purpose == SearchPurpose.WORK
                 if (!choosingSaved && (home != null || work != null)) {
                     item { SectionTitle("Zapisane") }
@@ -455,7 +487,7 @@ fun SearchScreen(
                 if (recentPlaces.isEmpty()) {
                     item { EmptyInfo("Tu pojawią się miejsca, których szukałeś.", AppIcon.History, "Brak historii", compact = true) }
                 } else {
-                    items(recentPlaces) { p ->
+                    itemsUnique(recentPlaces, ::placeKey) { p ->
                         PlaceRow(p, AppIcon.History,
                             onClick = { pick(p) }, onAdd = add?.let { a -> { a(p) } })
                     }
@@ -472,6 +504,16 @@ fun SearchScreen(
                 if (!searching && error == null && results.isEmpty()) {
                     item { EmptyInfo("Spróbuj wpisać inaczej.", AppIcon.Search, "Nic nie znaleziono") }
                 }
+                tomtomNote?.let { note ->
+                    item {
+                        Text(
+                            note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Cockpit.Danger,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
                 if (results.isNotEmpty()) {
                     item {
                         Text(
@@ -483,7 +525,7 @@ fun SearchScreen(
                         )
                     }
                 }
-                items(results) { p ->
+                itemsUnique(results, ::placeKey) { p ->
                     SuggestionRow(
                         place = p,
                         onFill = { fill(p) },
@@ -517,7 +559,7 @@ fun RecentRoutesScreen(
             EmptyInfo("Trasa zapisuje się tutaj, gdy uruchomisz nawigację.", AppIcon.Route, "Brak tras")
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(routes) { r ->
+                itemsUnique(routes, ::routeKey) { r ->
                     CardRow(onClick = { onPick(r) }) {
                         RoundIcon(AppIcon.Pin, highlighted = r.profile == "kreta")
                         Spacer(Modifier.width(14.dp))
@@ -558,7 +600,7 @@ fun RecentPlacesScreen(
             EmptyInfo("Miejsca, których szukasz, pojawią się tutaj.", AppIcon.History, "Brak miejsc")
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
-                items(places) { p ->
+                itemsUnique(places, ::placeKey) { p ->
                     PlaceRow(p, AppIcon.History, onClick = { onPick(p) })
                 }
             }
@@ -599,7 +641,7 @@ fun SavedPlacesScreen(
             if (loops.isEmpty()) {
                 item { EmptyInfo("Zaplanuj pętlę i stuknij „Zapisz pętlę”.", AppIcon.Loop, "Brak zapisanych pętli", compact = true) }
             } else {
-                items(loops) { r ->
+                itemsUnique(loops, ::routeKey) { r ->
                     CardRow(onClick = { onOpenLoop(r) }) {
                         RoundIcon(AppIcon.Loop, highlighted = true)
                         Spacer(Modifier.width(14.dp))
@@ -621,7 +663,7 @@ fun SavedPlacesScreen(
             if (favorites.isEmpty()) {
                 item { EmptyInfo("Wyszukaj miejsce i stuknij „Zapisz”, żeby dodać je do ulubionych.", AppIcon.Star, "Brak ulubionych", compact = true) }
             } else {
-                items(favorites) { p ->
+                itemsUnique(favorites, ::placeKey) { p ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.weight(1f)) {
                             PlaceRow(p, AppIcon.Star, highlighted = true, onClick = { onOpen(p) })

@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
@@ -368,20 +370,64 @@ fun CockpitSpeedGauge(
  * Reakcja przycisku na dotyk: po wciśnięciu lekko się „zapada”, po puszczeniu odskakuje na sprężynie.
  * Skala jest czytana tylko w fazie rysowania (graphicsLayer), więc dotyk nie wywołuje ponownego składania.
  */
-fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.9f): Modifier = composed {
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(source) {
-        source.interactions.collect { interaction ->
-            when (interaction) {
-                is PressInteraction.Press -> launch { scale.animateTo(pressed, spring(dampingRatio = 0.6f, stiffness = 900f)) }
-                is PressInteraction.Release, is PressInteraction.Cancel ->
-                    launch { scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) }
+fun Modifier.pressScale(source: MutableInteractionSource, pressed: Float = 0.9f): Modifier =
+    this.then(PressScaleElement(source, pressed))
+
+// Modifier.Node zamiast composed{}: composed wyłącza pomijanie rekompozycji i alokuje stan w każdym wierszu listy
+private data class PressScaleElement(
+    val source: MutableInteractionSource,
+    val pressed: Float
+) : androidx.compose.ui.node.ModifierNodeElement<PressScaleNode>() {
+    override fun create() = PressScaleNode(source, pressed)
+    override fun update(node: PressScaleNode) = node.update(source, pressed)
+}
+
+private class PressScaleNode(
+    private var source: MutableInteractionSource,
+    private var pressed: Float
+) : Modifier.Node(), androidx.compose.ui.node.DrawModifierNode {
+    private val scale = Animatable(1f)
+    private var job: kotlinx.coroutines.Job? = null
+
+    override fun onAttach() = listen()
+
+    override fun onDetach() {
+        job?.cancel()
+        job = null
+    }
+
+    fun update(newSource: MutableInteractionSource, newPressed: Float) {
+        pressed = newPressed
+        if (newSource !== source) {
+            source = newSource
+            listen()
+        }
+    }
+
+    private fun listen() {
+        job?.cancel()
+        job = coroutineScope.launch {
+            source.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> launch {
+                        scale.animateTo(pressed, spring(dampingRatio = 0.6f, stiffness = 900f)) { invalidateDrawNow() }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> launch {
+                        scale.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 500f)) { invalidateDrawNow() }
+                    }
+                }
             }
         }
     }
-    graphicsLayer {
-        scaleX = scale.value
-        scaleY = scale.value
+
+    private fun invalidateDrawNow() = invalidateDraw()
+
+    // Skala czytana tylko w fazie rysowania: dotyk nie wywołuje ponownego składania
+    override fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.draw() {
+        val s = scale.value
+        withTransform({ scale(s, s, pivot = center) }) {
+            this@draw.drawContent()
+        }
     }
 }
 

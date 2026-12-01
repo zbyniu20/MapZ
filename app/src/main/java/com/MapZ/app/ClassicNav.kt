@@ -102,6 +102,7 @@ fun ClassicNavigationOverlay(
     trafficHindrance: Boolean = false
 ) {
     val c = if (night) ClassicColors.Dark else ClassicColors.Light
+    val (stopArmed, requestStop) = rememberStopConfirm(arrived, onStop)
     val next = progress?.nextInstruction
     val then = progress?.thenInstruction
     val limit = progress?.speedLimitKmh
@@ -304,9 +305,9 @@ fun ClassicNavigationOverlay(
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        GmOutlinedCircle(c, if (land) 52 else 60, onStop) {
-                            Icon(AppIcon.Close, contentDescription = "Zakończ nawigację",
-                                tint = c.sheetText, modifier = Modifier.size(30.dp))
+                        GmOutlinedCircle(c, if (land) 52 else 60, requestStop) {
+                            Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
+                                tint = if (stopArmed) Cockpit.AlertRed else c.sheetText, modifier = Modifier.size(30.dp))
                         }
                         Column(
                             modifier = Modifier.weight(1f),
@@ -329,6 +330,10 @@ fun ClassicNavigationOverlay(
                             if (delayNote != null) {
                                 Text(delayNote, color = Color(0xFFE8710A), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                     textAlign = TextAlign.Center)
+                            }
+                            if (stopArmed) {
+                                Text("Stuknij jeszcze raz, aby zakończyć", color = Cockpit.AlertRed, fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
                             }
                             if (simulate) {
                                 Text("Tryb testowy", color = c.sheetSub, fontSize = 14.sp)

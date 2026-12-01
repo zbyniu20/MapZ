@@ -227,7 +227,7 @@ object ManeuverIcons {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (classic) { if (night) android.graphics.Color.rgb(16, 32, 48) else android.graphics.Color.WHITE } else { if (night) android.graphics.Color.rgb(20, 26, 6) else android.graphics.Color.WHITE }
             textSize = 24f * density   // czytelne z ok. 1 m (wcześniej 17)
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            typeface = MapFonts.text(700) ?: android.graphics.Typeface.DEFAULT_BOLD
         }
         val padH = 15f * density
         val padV = 9f * density
@@ -286,8 +286,9 @@ object ManeuverIcons {
         } else c.drawRoundRect(rect, rad, rad, paint)
     }
 
-    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0): Bitmap {
-        val d = density * 1.22f   // latarnia ma być wyraźnie większa od zwykłego dymka
+    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0, boost: Float = 0.9f): Bitmap {
+        // Telefon: latarnia mniejsza (0,9), żeby nie zasłaniała drogi; Android Auto przekazuje 1,22 (ekran auta jest daleko od oczu)
+        val d = density * boost
         val lime = android.graphics.Color.rgb(150, 204, 30)
         val ink = if (night) android.graphics.Color.WHITE else android.graphics.Color.rgb(20, 24, 28)
         val sub = if (night) android.graphics.Color.rgb(190, 198, 206) else android.graphics.Color.rgb(84, 92, 100)
@@ -296,11 +297,11 @@ object ManeuverIcons {
 
         val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink; textSize = 23f * d
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            typeface = MapFonts.numbers(800) ?: android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = sub; textSize = 15f * d
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            typeface = MapFonts.text(500) ?: android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
         val dm = android.content.res.Resources.getSystem().displayMetrics
         val padH = 10f * d

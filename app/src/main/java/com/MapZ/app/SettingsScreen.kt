@@ -65,6 +65,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -136,26 +140,23 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(unpaved = it))) }
             )
 
-            SectionTitle("Styl mapy")
+            SectionTitle("Motyw")
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ProfilePill("Auto", settings.mapStyle == "auto") {
-                    onSettingsChange(settings.copy(mapStyle = "auto"))
+                ProfilePill("Auto", settings.theme != "light" && settings.theme != "dark") {
+                    onSettingsChange(settings.copy(theme = "auto"))
                 }
-                ProfilePill("Kolor", settings.mapStyle == "liberty") {
-                    onSettingsChange(settings.copy(mapStyle = "liberty"))
+                ProfilePill("Jasny", settings.theme == "light") {
+                    onSettingsChange(settings.copy(theme = "light"))
                 }
-                ProfilePill("Jasna", settings.mapStyle == "positron") {
-                    onSettingsChange(settings.copy(mapStyle = "positron"))
-                }
-                ProfilePill("Ciemna", settings.mapStyle == "dark") {
-                    onSettingsChange(settings.copy(mapStyle = "dark"))
+                ProfilePill("Ciemny", settings.theme == "dark") {
+                    onSettingsChange(settings.copy(theme = "dark"))
                 }
             }
             Text(
-                "Auto: kolorowa w dzień, ciemna wieczorem i w nocy.",
+                "Mapa, panele i ekran Android Auto w jednym motywie. Auto: jasny w dzień, ciemny od zmierzchu do świtu, według słońca w miejscu, w którym jesteś (jak w Mapach Google).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -175,48 +176,7 @@ fun SettingsScreen(
             }
             Text(
                 "Bursztyn to nowy wygląd: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
-                        "Działa razem z wyborem ciemny/jasny poniżej.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            SectionTitle("Wygląd paneli")
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ProfilePill("Ciemny", settings.panelTheme != "light") {
-                    onSettingsChange(settings.copy(panelTheme = "dark"))
-                }
-                ProfilePill("Jasny", settings.panelTheme == "light") {
-                    onSettingsChange(settings.copy(panelTheme = "light"))
-                }
-            }
-            Text(
-                "Menu, ustawienia i panele nawigacji Cockpit. Jasny jest czytelniejszy w pełnym słońcu.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
-
-            SectionTitle("Android Auto")
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                ProfilePill("Auto", settings.carTheme != "dark" && settings.carTheme != "light") {
-                    onSettingsChange(settings.copy(carTheme = "auto"))
-                }
-                ProfilePill("Ciemny", settings.carTheme == "dark") {
-                    onSettingsChange(settings.copy(carTheme = "dark"))
-                }
-                ProfilePill("Jasny", settings.carTheme == "light") {
-                    onSettingsChange(settings.copy(carTheme = "light"))
-                }
-            }
-            Text(
-                "Mapa i panele na ekranie samochodu. Auto: ciemne w nocy i jasne w dzień, zgodnie z samochodem. Ciemny: zawsze ciemne, także w dzień.",
+                        "Działa razem z motywem (jasny/ciemny) powyżej.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -271,7 +231,7 @@ fun SettingsScreen(
             SectionTitle("Korki i utrudnienia (TomTom)")
             Text(
                 "Wpisz darmowy klucz z developer.tomtom.com (konto → Keys). " +
-                        "Bez klucza aplikacja działa normalnie, tylko bez korków.",
+                        "Bez klucza aplikacja działa normalnie, ale bez korków i bez wyników z bazy sklepów i firm TomTom w wyszukiwarce.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -470,13 +430,20 @@ private fun VoiceRow(label: String, selected: Boolean, onSelect: () -> Unit, onT
 
 @Composable
 internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    CardRow(onClick = { onChange(!checked) }) {
+    // Cały wiersz jest jednym przełącznikiem dla TalkBack: sam Switch nie ma własnego celu dotyku
+    CardRow(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            role = Role.Switch
+            stateDescription = if (checked) "Włączone" else "Wyłączone"
+        },
+        onClick = { onChange(!checked) }
+    ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.Text)
             Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
         }
         Switch(
-            checked = checked, onCheckedChange = onChange,
+            checked = checked, onCheckedChange = null,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Cockpit.OnAccent, checkedTrackColor = Cockpit.AccentFill, checkedBorderColor = Cockpit.Accent,
                 uncheckedThumbColor = Cockpit.TextDim, uncheckedTrackColor = Cockpit.Inset,

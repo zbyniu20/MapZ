@@ -9,9 +9,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Point
@@ -67,13 +71,13 @@ private val fastClient = Net.base.newBuilder()
     .callTimeout(10, TimeUnit.SECONDS)
     .build()
 
-private fun overpassOne(url: String, query: String, client: OkHttpClient = fastClient): JSONObject {
+private suspend fun overpassOne(url: String, query: String, client: OkHttpClient = fastClient): JSONObject {
     val request = Request.Builder()
         .url(url)
         .header("User-Agent", "MapZ/1.0 (prywatna aplikacja)")
         .post(FormBody.Builder().add("data", query).build())
         .build()
-    client.newCall(request).execute().use { r ->
+    client.newCall(request).await().use { r ->
         if (!r.isSuccessful) error("kod ${r.code}")
         val json = JSONObject(r.body?.string() ?: "{}")
         // Przeciążony serwer Overpass odpowiada „200 OK” z pustą listą i uwagą (remark) o błędzie lub przekroczeniu czasu.
@@ -112,38 +116,45 @@ private fun overpassShortError(e: Throwable): String = when {
  * Pytamy wszystkie serwery naraz i bierzemy pierwszą poprawną odpowiedź (najwyżej ok. [timeoutS] + 2 s).
  * Gdy żaden nie odpowie poprawnie, błąd zawiera status każdego serwera osobno, np. „de: timeout, kumi: 429”.
  */
-internal fun overpassFast(query: String, timeoutS: Long = 10): JSONObject {
+internal suspend fun overpassFast(query: String, timeoutS: Long = 10): JSONObject = coroutineScope {
     val client = if (timeoutS <= 10) fastClient else Net.base.newBuilder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(timeoutS, TimeUnit.SECONDS)
         .callTimeout(timeoutS + 1, TimeUnit.SECONDS)
         .build()
-    val pool = Executors.newFixedThreadPool(OVERPASS_SERVERS.size)
-    val completion = java.util.concurrent.ExecutorCompletionService<JSONObject>(pool)
-    val labels = HashMap<java.util.concurrent.Future<JSONObject>, String>()
-    try {
-        for (url in OVERPASS_SERVERS) {
-            labels[completion.submit(Callable { overpassOne(url, query, client) })] = overpassHostLabel(url)
-        }
-        val errors = ArrayList<String>()
-        val deadline = System.nanoTime() + (timeoutS + 2) * 1_000_000_000L
-        var finished = 0
-        while (finished < labels.size) {
-            val left = deadline - System.nanoTime()
-            if (left <= 0L) break
-            val f = completion.poll(left, TimeUnit.NANOSECONDS) ?: break
-            finished++
-            try {
-                return f.get()
-            } catch (e: java.util.concurrent.ExecutionException) {
-                errors.add("${labels[f]}: ${overpassShortError(e.cause ?: e)}")
+    // Odpowiedź każdego serwera: (nazwa, wynik albo błąd). Anulowanie korutyny przerywa też zapytania do serwerów,
+    // a gdy któryś odpowie poprawnie, pozostałe są od razu anulowane (nie marnują danych ani wątków).
+    class Reply(val label: String, val json: JSONObject?, val error: Throwable?)
+    val replies = Channel<Reply>(Channel.UNLIMITED)
+    val jobs = OVERPASS_SERVERS.map { url ->
+        launch(Dispatchers.IO) {
+            val label = overpassHostLabel(url)
+            val reply = try {
+                Reply(label, overpassOne(url, query, client), null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Reply(label, null, e)
             }
+            replies.trySend(reply)
         }
-        val silent = labels.filter { !it.key.isDone }.values
+    }
+    val errors = ArrayList<String>()
+    val answered = HashSet<String>()
+    var answer: JSONObject? = null
+    withTimeoutOrNull((timeoutS + 2) * 1000L) {
+        while (answered.size < jobs.size) {
+            val r = replies.receive()
+            answered.add(r.label)
+            if (r.json != null) { answer = r.json; break }
+            errors.add("${r.label}: ${overpassShortError(r.error ?: IllegalStateException())}")
+        }
+    }
+    jobs.forEach { it.cancel() }
+    answer ?: run {
+        val silent = OVERPASS_SERVERS.map { overpassHostLabel(it) }.filter { it !in answered }
         if (silent.isNotEmpty()) errors.add("${silent.joinToString("/")}: brak odpowiedzi")
         throw IllegalStateException("Overpass: " + errors.joinToString(", "))
-    } finally {
-        pool.shutdownNow()
     }
 }
 
@@ -309,7 +320,7 @@ object PoiSearch {
             .addQueryParameter("limit", "40")
         for (tag in category.photonTags) b.addQueryParameter("osm_tag", tag)
         val request = Request.Builder().url(b.build()).header("User-Agent", "MapZ/1.0 (prywatna aplikacja)").build()
-        photonPoiClient.newCall(request).execute().use { r ->
+        photonPoiClient.newCall(request).await().use { r ->
             if (!r.isSuccessful) error("kod ${r.code}")
             val features = JSONObject(r.body?.string() ?: "{}").optJSONArray("features") ?: error("pusta odpowiedź")
             val out = ArrayList<Place>()
@@ -376,8 +387,8 @@ object PoiSearch {
 
 object ElevationService {
 
-    /** Funkcja blokująca: wysokość co pewien odcinek trasy, jako (odległość od startu, wysokość). */
-    fun profile(route: RouteResult): List<Pair<Double, Double>> {
+    /** Wysokość co pewien odcinek trasy, jako (odległość od startu, wysokość). Wołać z wątku IO. */
+    suspend fun profile(route: RouteResult): List<Pair<Double, Double>> {
         val eng = NavigationEngine(route, computeCurves = false)
         if (eng.totalM < 50) return emptyList()
         val n = min(100, max(10, (eng.totalM / 150.0).toInt()))
@@ -390,7 +401,7 @@ object ElevationService {
             .addQueryParameter("longitude", pts.joinToString(",") { String.format(Locale.US, "%.5f", it.second.lon) })
             .build()
         val request = Request.Builder().url(url).header("User-Agent", "MapZ/1.0").build()
-        featureClient.newCall(request).execute().use { r ->
+        featureClient.newCall(request).await().use { r ->
             if (!r.isSuccessful) return emptyList()
             val arr = JSONObject(r.body?.string() ?: "{}").optJSONArray("elevation") ?: return emptyList()
             return pts.indices.filter { it < arr.length() }.map { i -> pts[i].first to arr.optDouble(i, 0.0) }
@@ -461,13 +472,17 @@ fun laneHint(lanes: List<Lane>): String? {
     }
 }
 
+/** Podpowiedź do karty pasów: jak [laneHint], a gdy wszystkie pasy prowadzą w tę stronę, „Dowolny pas” (karta nie jest pusta). */
+fun laneHintOrAny(lanes: List<Lane>): String? =
+    laneHint(lanes) ?: if (lanes.isNotEmpty() && lanes.all { it.valid }) "Dowolny pas" else null
+
 object LaneAssist {
 
     /**
-     * Funkcja blokująca. Pasy na drodze dojazdowej do manewru: [at] to punkt ok. 45 m przed manewrem,
+     * Wołać z wątku IO. Pasy na drodze dojazdowej do manewru: [at] to punkt ok. 45 m przed manewrem,
      * [bearing] kierunek jazdy w tym miejscu. Zwraca null, gdy OSM nie ma danych o pasach.
      */
-    fun lanesFor(at: GeoPoint, bearing: Double, sign: Int): List<Lane>? {
+    suspend fun lanesFor(at: GeoPoint, bearing: Double, sign: Int): List<Lane>? {
         val wanted = when (sign) {
             Sign.LEFT, Sign.SHARP_LEFT -> setOf("left", "sharp_left")
             Sign.SLIGHT_LEFT, Sign.KEEP_LEFT -> setOf("slight_left", "left")
@@ -518,8 +533,9 @@ object LaneAssist {
         val parsed = str.split("|").map { lane -> lane.split(";").map { it.trim() } }
         if (parsed.size < 2) return null
         val result = parsed.map { tokens -> Lane(glyph(tokens), tokens.any { it in wanted }) }
-        // Pokazujemy tylko wtedy, gdy wybór pasa ma znaczenie
-        return if (result.any { it.valid } && result.any { !it.valid }) result else null
+        // Pokazujemy każde skrzyżowanie z oznaczonymi pasami (także gdy wszystkie pasy prowadzą w tę stronę);
+        // bez żadnego pasującego pasa dane nie pasują do manewru, więc nic nie rysujemy
+        return if (result.any { it.valid }) result else null
     }
 
     private fun glyph(tokens: List<String>): String = tokens.map {
