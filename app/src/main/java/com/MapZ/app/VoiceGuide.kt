@@ -12,6 +12,9 @@ import java.util.Locale
 /** Wyjście głosowe nawigacji: szew pozwalający podstawić inną implementację (testy, urządzenie bez TTS). */
 interface SpeechOut {
     fun speak(text: String)
+
+    /** Jak [speak], ale z priorytetem: [urgent] (np. skręt za chwilę) przerywa to, co mówione; zwykłe komunikaty czekają w kolejce. */
+    fun speak(text: String, urgent: Boolean) = speak(text)
     fun setPreferredVoice(name: String)
     fun voiceOptions(): List<Pair<String, String>>
 }

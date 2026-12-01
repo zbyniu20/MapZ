@@ -44,6 +44,11 @@ object NavSession {
         val location: GeoPoint? = null,
         val bearing: Double = 0.0,
         val speedKmh: Int? = null,
+        // Jakość pozycji i sieci (wspólne dla telefonu i auta): wypełnia NavSession
+        val accuracyM: Float? = null,          // dokładność ostatniego odczytu GPS w metrach (null = nieznana)
+        val bearingKnown: Boolean = false,     // czy kierunek jazdy jest wiarygodny (false = strzałki nie pokazujemy)
+        val gpsStale: Boolean = false,         // brak świeżego odczytu GPS (tunel, zasłonięte niebo)
+        val online: Boolean = true,            // czy jest połączenie z siecią
         val rerouting: Boolean = false,
         val planning: Boolean = false,
         val message: String? = null,
