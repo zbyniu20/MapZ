@@ -37,6 +37,10 @@ object MapLayers {
     const val PIN_SOURCE = "pin-src"
     const val SAVED_SOURCE = "saved-src"
     const val ME_SOURCE = "me-src"
+    const val PASSED_HEAD_SOURCE = "passed-head-src"
+    const val TAIL_SOURCE = "tail-src"                      // przerywana linia od końca trasy do celu leżącego poza drogą
+    const val ALT_OFFER_SOURCE = "alt-offer-src"            // szybsza trasa zaproponowana w czasie jazdy (szara linia)
+    const val ALT_OFFER_LABEL_SOURCE = "alt-offer-label-src"
     const val CURVE_SOURCE = "curve-src"
     const val TURN_SOURCE = "turn-src"
     const val MAN_LINE_SOURCE = "man-line-src"
@@ -91,6 +95,37 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
+        // Szybsza trasa z propozycji w czasie jazdy: szara linia pod główną, z dymkiem „-N min”
+        style.addSource(GeoJsonSource(ALT_OFFER_SOURCE))
+        style.addLayer(
+            LineLayer("alt-offer-casing", ALT_OFFER_SOURCE).withProperties(
+                PropertyFactory.lineColor("#2B2E33"),
+                PropertyFactory.lineWidth(routeWidth(11f)),
+                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("alt-offer-line", ALT_OFFER_SOURCE).withProperties(
+                PropertyFactory.lineColor("#9AA0A6"),
+                PropertyFactory.lineWidth(routeWidth(8f)),
+                PropertyFactory.lineOpacity(0.9f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Cel leży poza drogą: od końca trasy do pinezki biegnie cienka przerywana linia (dojście lub dojazd bez drogi)
+        style.addSource(GeoJsonSource(TAIL_SOURCE))
+        style.addLayer(
+            LineLayer("route-tail", TAIL_SOURCE).withProperties(
+                PropertyFactory.lineColor("#6B7280"),
+                PropertyFactory.lineWidth(routeWidth(5f)),
+                PropertyFactory.lineDasharray(arrayOf(1.2f, 1.8f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
         // Wybrana trasa: jedna linia z gradientem krętości (lineMetrics = postęp wzdłuż linii, potrzebny do gradientu)
         style.addSource(GeoJsonSource(ROUTE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
         // Szeroka, bardzo miękka poświata (głębia): gradient i widoczność ustawia RouteGradient.apply
@@ -137,6 +172,18 @@ object MapLayers {
                 PropertyFactory.lineWidth(routeWidth(3f)),
                 PropertyFactory.lineOpacity(1f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Przejechany ślad tuż za znacznikiem: cienka szara nakładka od miejsca, do którego gradient już wyszarzył trasę,
+        // do pozycji znacznika (aktualizowana w każdej klatce, więc ślad nie ma opóźnienia jak gradient co kilkanaście metrów)
+        style.addSource(GeoJsonSource(PASSED_HEAD_SOURCE))
+        style.addLayer(
+            LineLayer("route-passed-head", PASSED_HEAD_SOURCE).withProperties(
+                PropertyFactory.lineColor("#7C828A"),
+                PropertyFactory.lineWidth(routeWidth(14f)),
+                PropertyFactory.lineOpacity(0.62f),
+                PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
@@ -376,8 +423,37 @@ object MapLayers {
                 PropertyFactory.symbolSortKey(Expression.get("sort"))
             )
         )
+        // Dymek „-N min” przy szybszej trasie z propozycji
+        style.addSource(GeoJsonSource(ALT_OFFER_LABEL_SOURCE))
+        style.addLayer(
+            SymbolLayer("alt-offer-label", ALT_OFFER_LABEL_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.get("img")),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true)
+            )
+        )
         // Moja pozycja
         style.addSource(GeoJsonSource(ME_SOURCE))
+        // Koło dokładności GPS: promień w metrach (właściwość „r” = metry / (78271,52 · cos szer.), px = r · 2^zoom), więc
+        // skaluje się z zoomem jak prawdziwy zasięg błędu. Bez właściwości „r” (np. na ekranie auta) ma promień 0.
+        style.addLayer(
+            CircleLayer("me-accuracy", ME_SOURCE).withProperties(
+                PropertyFactory.circleRadius(
+                    Expression.interpolate(
+                        Expression.exponential(2f), Expression.zoom(),
+                        Expression.stop(0, Expression.toNumber(Expression.get("r"))),
+                        Expression.stop(22, Expression.product(Expression.toNumber(Expression.get("r")), Expression.literal(4194304.0)))
+                    )
+                ),
+                PropertyFactory.circleColor("#1E6FE8"),
+                PropertyFactory.circleOpacity(0.12f),
+                PropertyFactory.circleStrokeColor("#1E6FE8"),
+                PropertyFactory.circleStrokeOpacity(0.35f),
+                PropertyFactory.circleStrokeWidth(1f),
+                PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP)
+            )
+        )
         // Dwa halo skalowane z zoomem (jak fizyczny zasięg), zewnętrzne bardzo miękkie, wewnętrzne z jasną obwódką
         style.addLayer(
             CircleLayer("me-halo-outer", ME_SOURCE).withProperties(
@@ -434,7 +510,17 @@ object MapLayers {
                 PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
-            )
+            ).also { it.setFilter(Expression.neq(Expression.get("k"), Expression.literal(0))) }   // kierunek niewiarygodny (k = 0): bez strzałki
+        )
+        // Neutralny znacznik zamiast strzałki, gdy kierunek jazdy jest nieznany (strzałka „na północ” wprowadzałaby w błąd)
+        style.addLayer(
+            CircleLayer("me-dot", ME_SOURCE).withProperties(
+                PropertyFactory.circleRadius(8f),
+                PropertyFactory.circleColor("#FFFFFF"),
+                PropertyFactory.circleStrokeColor("#1E6FE8"),
+                PropertyFactory.circleStrokeWidth(4f),
+                PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT)
+            ).also { it.setFilter(Expression.eq(Expression.get("k"), Expression.literal(0))) }
         )
     }
 }

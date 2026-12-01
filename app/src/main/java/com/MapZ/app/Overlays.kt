@@ -238,12 +238,14 @@ fun BottomPanel(content: @Composable () -> Unit) {
 
 /** Strzałka manewru rysowana wektorowo (ostra w każdym rozmiarze). */
 @Composable
-fun ManeuverIcon(sign: Int, sizeDp: Int, color: Color = Color.White) {
+fun ManeuverIcon(sign: Int, sizeDp: Int, color: Color = Color.White, kind: Int = 0) {
     val px = with(LocalDensity.current) { sizeDp.dp.roundToPx() }
     val argb = android.graphics.Color.argb(
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
     )
-    val bmp = remember(sign, px, argb) { ManeuverIcons.bitmap(sign, px, argb).asImageBitmap() }
+    // Rondo: numer zjazdu (kind = ROUND_KIND + numer, jak w rampKind) wybiera kąt wyjazdu na ikonie
+    val roundExit = if (sign == Sign.ROUNDABOUT && kind >= CockpitManeuverIcons.ROUND_KIND) kind - CockpitManeuverIcons.ROUND_KIND else 0
+    val bmp = remember(sign, px, argb, roundExit) { ManeuverIcons.bitmap(sign, px, argb, roundExit).asImageBitmap() }
     Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(sizeDp.dp))
 }
 
@@ -504,8 +506,8 @@ fun NavigationOverlay(
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
     stopLabel: String? = null,
-    trafficDelayMs: Long = 0L,
-    trafficHindrance: Boolean = false
+    trafficHindrance: Boolean = false,
+    extras: NavExtras = NavExtras()
 ) {
     // Cyfry tabelaryczne ("tnum"): wszystkie cyfry mają tę samą szerokość, więc prędkość, dystans i czas dojazdu
     // nie "pływają" przy zmianie wartości (obie czcionki, Barlow Condensed i Inter, mają tę funkcję)
@@ -524,7 +526,7 @@ fun NavigationOverlay(
                 curveSeries = curveSeries, altitudeM = altitudeM,
                 lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
                 onPanelHeight = onPanelHeight, onTopStack = onTopStack,
-                trafficDelayMs = trafficDelayMs, trafficHindrance = trafficHindrance
+                trafficHindrance = trafficHindrance, extras = extras
             )
         } else {
             GmNavigationOverlay(
@@ -540,7 +542,7 @@ fun NavigationOverlay(
                 onPanelHeight = onPanelHeight, onTopStack = onTopStack,
                 simSpeedKmh = simSpeedKmh, onSimSpeed = onSimSpeed,
                 stopLabel = stopLabel,
-                trafficDelayMs = trafficDelayMs, trafficHindrance = trafficHindrance
+                trafficHindrance = trafficHindrance, extras = extras
             )
         }
     }

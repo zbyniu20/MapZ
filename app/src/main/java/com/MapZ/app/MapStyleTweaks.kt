@@ -28,6 +28,8 @@ object MapStyleTweaks {
         val mid: String,        // primary, secondary
         val minor: String,      // tertiary i niżej
         val casing: String,
+        val casingMajor: String, // obwódka autostrad i dróg krajowych: mocniejsza niż reszty
+        val faint: String,       // service, track, path: ciemniejsze i wyciszone
         val label: String,
         val halo: String,
         val waterLabel: String
@@ -39,8 +41,9 @@ object MapStyleTweaks {
         background = "#EDEFF1",
         water = "#CFE0EA", waterway = "#BFD6E3",
         landcover = "#DCE6D6", building = "#E3E4E6",
-        major = "#FFFFFF", mid = "#FCFCFB", minor = "#F5F6F6",
-        casing = "#D3D6DA",
+        // Wyraźna hierarchia: główne drogi w tonie żółci akcentu z mocną obwódką, średnie białe, lokalne szare
+        major = "#FFD66B", mid = "#FFFFFF", minor = "#EBEDEF",
+        casing = "#B7BCC4", casingMajor = "#B98B24", faint = "#D9DCE0",
         label = "#2F353C", halo = "#FFFFFF", waterLabel = "#4F7390"
     )
 
@@ -52,7 +55,7 @@ object MapStyleTweaks {
         water = "#0E1722", waterway = "#132131",
         landcover = "#1E2D2B", building = "#272E38",
         major = "#A68A55", mid = "#617088", minor = "#454F5F",
-        casing = "#12161C",
+        casing = "#12161C", casingMajor = "#0B0E12", faint = "#38414E",
         label = "#C9D1DD", halo = "#1C2129", waterLabel = "#6F8BA8"
     )
 
@@ -62,7 +65,7 @@ object MapStyleTweaks {
         water = "#9CD5F5", waterway = "#8ACAF0",
         landcover = "#CDEBC8", building = "#E4E6EA",
         major = "#9AA5BA", mid = "#AEB8C9", minor = "#C2C9D6",
-        casing = "#8C97AB",
+        casing = "#8C97AB", casingMajor = "#7A869C", faint = "#D3D8E1",
         label = "#3C4043", halo = "#FFFFFF", waterLabel = "#1967D2"
     )
 
@@ -71,7 +74,7 @@ object MapStyleTweaks {
         water = "#123067", waterway = "#173874",
         landcover = "#16566A", building = "#33497A",
         major = "#9DA9E0", mid = "#8793CC", minor = "#717EB8",
-        casing = "#344573",
+        casing = "#344573", casingMajor = "#26335A", faint = "#5C679C",
         label = "#F1F3F6", halo = "#243A5C", waterLabel = "#9EC3FA"
     )
 
@@ -139,10 +142,11 @@ object MapStyleTweaks {
                             !id.contains("rail") && !id.contains("ferry") && !id.contains("transit")
                         ) {
                             if (id.contains("casing")) {
-                                layer.setProperties(PropertyFactory.lineColor(p.casing))
+                                layer.setProperties(PropertyFactory.lineColor(casingColors(p)))
                             } else {
                                 layer.setProperties(PropertyFactory.lineColor(roadColors(p)))
                             }
+                            roadWidth(id)?.let { layer.setProperties(PropertyFactory.lineWidth(it)) }
                         }
                         if (layer.sourceLayer == "waterway") {
                             layer.setProperties(PropertyFactory.lineColor(p.waterway))
@@ -154,7 +158,11 @@ object MapStyleTweaks {
                         "transportation_name" -> layer.setProperties(
                             PropertyFactory.textColor(p.label),
                             PropertyFactory.textHaloColor(p.halo),
-                            PropertyFactory.textHaloWidth(1.6f),
+                            // Rozmiar rośnie z zoomem (czytelne z daleka od kierownicy), obwódka szersza w stylu ciemnym
+                            PropertyFactory.textSize(Expression.interpolate(
+                                Expression.linear(), Expression.zoom(),
+                                Expression.stop(11, 9f), Expression.stop(14, 11.5f), Expression.stop(17, 14f), Expression.stop(19, 16f))),
+                            PropertyFactory.textHaloWidth(if (styleName == "dark") 2.0f else 1.6f),
                             PropertyFactory.textAllowOverlap(false),
                             PropertyFactory.textPadding(6f)
                         )
@@ -182,15 +190,51 @@ object MapStyleTweaks {
         }
     }
 
-    /** Główne drogi wyraźne, lokalne subtelne. */
+    /** Główne drogi wyraźne, lokalne subtelne, dojazdy i ścieżki najciszej. */
     private fun roadColors(p: Palette): Expression = Expression.match(
         Expression.get("class"),
         c(p.minor),
         Expression.stop("motorway", c(p.major)),
         Expression.stop("trunk", c(p.major)),
         Expression.stop("primary", c(p.mid)),
-        Expression.stop("secondary", c(p.mid))
+        Expression.stop("secondary", c(p.mid)),
+        Expression.stop("tertiary", c(p.minor)),
+        Expression.stop("minor", c(p.minor)),
+        Expression.stop("service", c(p.faint)),
+        Expression.stop("track", c(p.faint)),
+        Expression.stop("path", c(p.faint)),
+        Expression.stop("pedestrian", c(p.faint)),
+        Expression.stop("cycleway", c(p.faint)),
+        Expression.stop("footway", c(p.faint))
     )
+
+    /** Obwódka: mocniejsza dla autostrad, dróg krajowych i średnich, delikatniejsza dla lokalnych. */
+    private fun casingColors(p: Palette): Expression = Expression.match(
+        Expression.get("class"),
+        c(p.casing),
+        Expression.stop("motorway", c(p.casingMajor)),
+        Expression.stop("trunk", c(p.casingMajor)),
+        Expression.stop("primary", c(p.casingMajor))
+    )
+
+    /**
+     * Grubość linii po zoomie dla autostrad, dróg krajowych i głównych (ok. 25% więcej niż bazowy styl), także obwódek (+2 px).
+     * Pozostałe klasy zostają ze stylem bazowym. Łączniki (link) są cieńsze.
+     */
+    private fun roadWidth(id: String): Expression? {
+        val major = id.contains("motorway") || id.contains("trunk") || id.contains("primary")
+        if (!major) return null
+        val k = (if (id.contains("link")) 0.6f else 1f) * (if (id.contains("primary") && !id.contains("trunk")) 0.8f else 1f)
+        val extra = if (id.contains("casing")) 2f else 0f
+        return Expression.interpolate(
+            Expression.exponential(1.4f), Expression.zoom(),
+            Expression.stop(6, 0.6f * k + extra * 0.3f),
+            Expression.stop(10, 1.8f * k + extra * 0.5f),
+            Expression.stop(13, 4.5f * k + extra),
+            Expression.stop(16, 11f * k + extra),
+            Expression.stop(19, 26f * k + extra * 2f)
+        )
+    }
 
     private fun c(hex: String) = Expression.color(Color.parseColor(hex))
 }

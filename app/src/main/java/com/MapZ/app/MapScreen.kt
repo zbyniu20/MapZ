@@ -254,7 +254,16 @@ fun MapScreen(mapView: MapView) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapStyle by remember { mutableStateOf<Style?>(null) }
     val minuteNow = rememberMinuteNow()   // zegar do automatycznego motywu (dzień / noc według słońca)
-    var following by remember { mutableStateOf(true) }
+    // Śledzenie kamery: wyłączone / północ u góry / kierunek jazdy. W nawigacji domyślnie wg zapamiętanego wyboru (kompas).
+    var followMode by remember { mutableStateOf(FollowMode.OFF) }
+    val following = followMode.tracking
+    val uiPrefs = remember { context.getSharedPreferences("motonav", android.content.Context.MODE_PRIVATE) }
+    var navNorthUp by remember { mutableStateOf(uiPrefs.getBoolean(NAV_NORTH_UP_KEY, false)) }
+    val lastInteractionMs = remember { longArrayOf(android.os.SystemClock.uptimeMillis()) }   // ostatni dotyk mapy (gest, koniec animacji)
+    val returnLimitMs = remember { longArrayOf(CameraReturn.IDLE_MS) }                         // po ilu ms bezczynności kamera wraca
+    val returning = remember { booleanArrayOf(false) }        // trwa animowany powrót do śledzenia: klatki followera nie nadpisują kamery
+    val lastFrame = remember { arrayOfNulls<FollowFrame>(1) } // ostatnia klatka followera (cel animowanego powrotu)
+    val passedApplied = remember { doubleArrayOf(0.0) }       // do którego metra trasy gradient jest już wyszarzony
 
     // --- Mapy offline ---
     val offline = remember { OfflineMapsController(context) }
@@ -299,7 +308,7 @@ fun MapScreen(mapView: MapView) {
 
     // Po starcie/końcu nawigacji (także z samochodu) odświeżamy historię tras (wczytywaną w tle)
     LaunchedEffect(nav.navigating) {
-        if (nav.navigating) following = true
+        if (nav.navigating) followMode = FollowMode.forNavigation(navNorthUp)
         val list = withContext(Dispatchers.IO) { storage.loadRecentRoutes() }
         recentRoutes.clear()
         recentRoutes.addAll(list)
@@ -327,6 +336,7 @@ fun MapScreen(mapView: MapView) {
     }
 
     fun moveCameraTo(p: GeoPoint, zoom: Double) {
+        followMode = FollowMode.OFF   // ręczny ruch kamery: follower nie może go nadpisać
         map?.animateCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).build()
@@ -431,6 +441,8 @@ fun MapScreen(mapView: MapView) {
      */
     fun fitToRoutes(list: Collection<RouteResult>) {
         val m = map ?: return
+        followMode = FollowMode.OFF
+        lastInteractionMs[0] = android.os.SystemClock.uptimeMillis()
         val pts = list.flatMap { it.points }
         if (pts.size < 2) return
         val bounds = LatLngBounds.Builder().includes(pts.map { LatLng(it.lat, it.lon) }).build()
@@ -500,7 +512,7 @@ fun MapScreen(mapView: MapView) {
         val manual = waypoints.size >= 2 && waypoints.size == drawnPts.size &&
                 waypoints.indices.all { waypoints[it].point.lat == drawnPts[it].lat && waypoints[it].point.lon == drawnPts[it].lon }
         NavSession.start(r, waypoints.toList(), profile, manual)
-        following = true
+        followMode = FollowMode.forNavigation(navNorthUp)
         selectedPlace = null
         // Dłuższa trasa poza pobranymi mapami: w miejscach bez zasięgu mapa się nie wyświetli, więc ostrzegamy raz przy starcie
         if (r.distanceM >= 30_000.0 && r.points.size >= 2) {
@@ -517,7 +529,7 @@ fun MapScreen(mapView: MapView) {
 
     fun stopNavigation() {
         NavSession.stop()
-        following = true
+        followMode = FollowMode.NORTH_UP
         map?.let { m ->
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
@@ -539,15 +551,6 @@ fun MapScreen(mapView: MapView) {
                 exitDirections()
             }
         }
-    }
-
-    fun centerOnMe() {
-        val loc = nav.location
-        if (loc == null) {
-            errorText = "Brak sygnału GPS"
-            return
-        }
-        moveCameraTo(loc, 13.5)   // szerszy widok niż dawne 15: w trybie swobodnym widać więcej mapy
     }
 
     /** Przytrzymanie palca na mapie: pinezka i karta miejsca z adresem. */
@@ -1037,16 +1040,19 @@ fun MapScreen(mapView: MapView) {
                 }
             }
 
-            // Przesunięcie mapy palcem w czasie nawigacji wyłącza śledzenie (pojawia się "Wyśrodkuj")
+            // Przesunięcie mapy palcem wyłącza śledzenie także poza nawigacją (w nawigacji pojawia się "Wyśrodkuj")
             m.addOnCameraMoveStartedListener { reason ->
-                if (NavSession.state.value.navigating &&
-                    reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
-                ) {
-                    following = false
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                    lastInteractionMs[0] = android.os.SystemClock.uptimeMillis()
+                    returnLimitMs[0] = CameraReturn.IDLE_MS
+                    if (followMode != FollowMode.OFF) followMode = FollowMode.OFF
                 }
             }
             // Po zatrzymaniu mapy odświeżamy stacje widoczne w kadrze (efekt niżej, z krótkim opóźnieniem)
-            m.addOnCameraIdleListener { cameraIdleTick++ }
+            m.addOnCameraIdleListener {
+                lastInteractionMs[0] = android.os.SystemClock.uptimeMillis()
+                cameraIdleTick++
+            }
             map = m
         }
     }
@@ -1249,7 +1255,20 @@ fun MapScreen(mapView: MapView) {
         // Uruchamiamy brakujące rodzaje (wybrany jako pierwszy); wyniki pozostałych trafiają do pamięci, gdy tylko będą gotowe
         for (p in listOf(profile) + planProfiles.filter { it != profile }) {
             if (planCache.containsKey(p) || planPending.containsKey(p)) continue
-            val d = scope.async(Dispatchers.IO) { RouteApi.route(pts, p, avoid, headings = headings) }
+            val secondary = p != profile
+            val d = scope.async(Dispatchers.IO) {
+                // Pozostałe rodzaje startują z opóźnieniem 1,5 s (wybrany ma pierwszeństwo na łączu) i mają jedno ponowienie po błędzie
+                if (secondary) delay(1500)
+                try {
+                    RouteApi.route(pts, p, avoid, headings = headings)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!secondary) throw e
+                    delay(1500)
+                    RouteApi.route(pts, p, avoid, headings = headings)
+                }
+            }
             planPending[p] = d
             if (p != profile) {
                 scope.launch {
@@ -1388,6 +1407,15 @@ fun MapScreen(mapView: MapView) {
         val haloHex = if (classicNav) "#1E6FE8" else MapLayers.brandHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
+        // Styl dzienny: halo i koło dokładności mocniej widoczne (na jasnej mapie ledwo je było widać)
+        st.getLayer("me-halo")?.setProperties(PropertyFactory.circleOpacity(if (dark) 0.22f else 0.38f))
+        st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleOpacity(if (dark) 0.08f else 0.16f))
+        st.getLayer("me-accuracy")?.setProperties(
+            PropertyFactory.circleColor(haloHex), PropertyFactory.circleStrokeColor(haloHex),
+            PropertyFactory.circleOpacity(if (dark) 0.12f else 0.20f),
+            PropertyFactory.circleStrokeOpacity(if (dark) 0.35f else 0.60f)
+        )
+        st.getLayer("me-dot")?.setProperties(PropertyFactory.circleStrokeColor(haloHex))
         if (classicNav) {
             st.getLayer("route-line")?.setProperties(
                 PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6"),
@@ -1418,6 +1446,7 @@ fun MapScreen(mapView: MapView) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return@LaunchedEffect
         val r = shownRouteForLine
+        passedApplied[0] = 0.0
         if (r == null || r.points.size < 2) {
             src.setGeoJson(RouteGradient.line(null))
             lastDrawnRoute[0] = null
@@ -1445,8 +1474,9 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Przejechana część trasy blednie (jak w Mapach Google): odświeżane co ok. 40 m jazdy, nie przy każdym odczycie GPS
-    val passedBucket = if (nav.navigating) nav.progress?.let { (it.alongM / 40.0).toInt() } else null
+    // Przejechana część trasy blednie (jak w Mapach Google): gradient odświeżany co ok. 25 m jazdy, a odcinek między tym miejscem
+    // a znacznikiem domyka nakładka „route-passed-head” (updatePassedHead) w każdej klatce
+    val passedBucket = if (nav.navigating) nav.progress?.let { (it.alongM / 25.0).toInt() } else null
     LaunchedEffect(mapStyle, passedBucket, shownRouteForLine, classicNav, effectiveStyle) {
         if (passedBucket == null) return@LaunchedEffect
         val st = mapStyle ?: return@LaunchedEffect
@@ -1457,6 +1487,7 @@ fun MapScreen(mapView: MapView) {
         val total = p.alongM + p.remainingM
         val passed = if (total > 0.0) (p.alongM / total) else 0.0
         RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed)
+        passedApplied[0] = p.alongM
     }
 
     // Mapa przy skrzyżowaniu: w stylu GM latarnia pokazuje NASTĘPNY manewr po bieżącym (bieżący pokazuje górna karta
@@ -1702,11 +1733,22 @@ fun MapScreen(mapView: MapView) {
 
     // Dymki z czasem przy wariantach trasy (jak w Mapach Google): stuknięcie w dymek wybiera wariant
     var routeLabelPoints by remember { mutableStateOf<Map<String, GeoPoint>>(emptyMap()) }
+    var routeDups by remember { mutableStateOf<Set<String>>(emptySet()) }   // warianty praktycznie identyczne z najszybszym (pokrycie > 95%)
     LaunchedEffect(routes) {
-        routeLabelPoints = if (!showVariantPreview || routes.size < 2) emptyMap()
-        else withContext(Dispatchers.Default) { RouteBubbles.labelPoints(routes) }
+        if (!showVariantPreview || routes.size < 2) {
+            routeLabelPoints = emptyMap()
+            routeDups = emptySet()
+        } else {
+            val (dups, labels) = withContext(Dispatchers.Default) {
+                val fastest = routes.minByOrNull { it.value.timeMs }?.key
+                val d = if (fastest == null) emptySet() else RouteCompare.duplicatesOf(routes, fastest)
+                d to RouteBubbles.labelPoints(routes.filterKeys { it !in d })
+            }
+            routeDups = dups
+            routeLabelPoints = labels
+        }
     }
-    LaunchedEffect(mapStyle, routes, profile, routeLabelPoints, nav.navigating, effectiveStyle, classicNav) {
+    LaunchedEffect(mapStyle, routes, profile, routeLabelPoints, routeDups, nav.navigating, effectiveStyle, classicNav) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(ROUTE_LABEL_SOURCE) ?: return@LaunchedEffect
         if (nav.navigating || !showVariantPreview || routes.size < 2) {
@@ -1715,11 +1757,26 @@ fun MapScreen(mapView: MapView) {
         }
         val dens = context.resources.displayMetrics.density
         val dark = effectiveStyle == "dark"
+        // Różnica względem najszybszej („+12 min · +8 km”). Identyczne trasy dzielą jeden dymek: wybrana (albo najszybsza)
+        // go pokazuje, a pozostałe są „taka sama jak …”
+        val fastestKey = routes.minByOrNull { it.value.timeMs }?.key
+        val fastest = fastestKey?.let { routes[it] }
+        val group = if (routeDups.isEmpty() || fastestKey == null) emptySet() else routeDups + fastestKey
+        val kept = if (profile in group) profile else fastestKey
         val features = routes.mapNotNull { (prof, r) ->
-            val p = routeLabelPoints[prof] ?: return@mapNotNull null
+            if (prof in group && prof != kept) return@mapNotNull null
+            val p = routeLabelPoints[prof] ?: (if (prof in group) routeLabelPoints[fastestKey] else null) ?: return@mapNotNull null
             val selected = prof == profile
             val img = "route-label-$prof"
-            st.addImage(img, RouteBubbles.bitmap(context, formatDuration(r.timeMs), profileLabel(prof),
+            val label = when {
+                prof in group && prof != fastestKey -> "taka sama jak ${profileLabel(fastestKey ?: "auto")}"
+                prof in group -> profileLabel(prof) + " · taka sama jak " + (group - prof).joinToString(" i ") { profileLabel(it) }
+                fastest != null && prof != fastestKey ->
+                    RouteCompare.deltaText(r.timeMs - fastest.timeMs, r.distanceM - fastest.distanceM)
+                        ?.let { profileLabel(prof) + " · " + it } ?: profileLabel(prof)
+                else -> profileLabel(prof)
+            }
+            st.addImage(img, RouteBubbles.bitmap(context, formatDuration(r.timeMs), label,
                 selected, classicNav, dark, dens, prof))
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also { f ->
                 f.addStringProperty("img", img)
@@ -1730,28 +1787,112 @@ fun MapScreen(mapView: MapView) {
         src.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
+    // Cel poza drogą: od końca trasy do pinezki biegnie przerywana linia
+    LaunchedEffect(mapStyle, shownRoute, shownWaypoints) {
+        val st = mapStyle ?: return@LaunchedEffect
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.TAIL_SOURCE) ?: return@LaunchedEffect
+        val end = shownRoute?.points?.lastOrNull()
+        val dest = shownWaypoints.lastOrNull()?.point
+        if (end != null && dest != null && shownWaypoints.size >= 2 && RouteSlices.offRoadTail(end, dest)) {
+            src.setGeoJson(LineString.fromLngLats(listOf(Point.fromLngLat(end.lon, end.lat), Point.fromLngLat(dest.lon, dest.lat))))
+        } else {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+        }
+    }
+
+    // Szybsza trasa zaproponowana w czasie jazdy: szara linia z dymkiem „-N min” (przyjęcie: karta na dole ekranu)
+    val altOffer = nav.altOffer
+    LaunchedEffect(mapStyle, altOffer, nav.navigating, effectiveStyle, classicNav) {
+        val st = mapStyle ?: return@LaunchedEffect
+        val lineSrc = st.getSourceAs<GeoJsonSource>(MapLayers.ALT_OFFER_SOURCE) ?: return@LaunchedEffect
+        val labelSrc = st.getSourceAs<GeoJsonSource>(MapLayers.ALT_OFFER_LABEL_SOURCE) ?: return@LaunchedEffect
+        val cur = nav.route
+        if (!nav.navigating || altOffer == null || altOffer.route.points.size < 2) {
+            lineSrc.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            labelSrc.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return@LaunchedEffect
+        }
+        lineSrc.setGeoJson(
+            LineString.fromLngLats(altOffer.route.points.map { Point.fromLngLat(it.lon, it.lat) })
+        )
+        val at = if (cur == null) null else withContext(Dispatchers.Default) {
+            RouteBubbles.labelPoints(mapOf("alt" to altOffer.route, "cur" to cur))["alt"]
+        }
+        if (at == null) {
+            labelSrc.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            return@LaunchedEffect
+        }
+        st.addImage("alt-offer-img", RouteBubbles.bitmap(context, "−${altOffer.savingMin} min", "szybsza trasa",
+            false, classicNav, effectiveStyle == "dark", context.resources.displayMetrics.density))
+        labelSrc.setGeoJson(Feature.fromGeometry(Point.fromLngLat(at.lon, at.lat)).also { it.addStringProperty("img", "alt-offer-img") })
+    }
+
     // Płynny ruch: znacznik i kamera dochodzą do pozycji GPS w każdej klatce
     val frameGate = remember { FrameGate() }
+    val lastPuckNs = remember { longArrayOf(0L) }
+    val buildingsOn = remember { booleanArrayOf(false) }
+    // Przejechany ślad przycinany do znacznika w każdej klatce: gradient wyszarza trasę do passedApplied (co ok. 25 m),
+    // a cienka nakładka „route-passed-head” domyka odcinek od tego miejsca do znacznika (bez opóźnienia)
+    val routeCum = remember { arrayOfNulls<Pair<RouteResult, DoubleArray>>(1) }
+    val headShown = remember { booleanArrayOf(false) }
+    fun updatePassedHead(st: Style, along: Double?) {
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.PASSED_HEAD_SOURCE) ?: return
+        val s0 = NavSession.state.value
+        val r = s0.route
+        var seg: List<GeoPoint> = emptyList()
+        if (along != null && r != null && s0.navigating && r.points.size >= 2) {
+            var cached = routeCum[0]
+            if (cached == null || cached.first !== r) {
+                cached = r to RouteSlices.cumulative(r.points)
+                routeCum[0] = cached
+            }
+            seg = RouteSlices.slice(r.points, cached.second, passedApplied[0], along)
+        }
+        if (seg.size >= 2) {
+            src.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(seg.map { Point.fromLngLat(it.lon, it.lat) })))
+            headShown[0] = true
+        } else if (headShown[0]) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            headShown[0] = false
+        }
+    }
     val follower = remember {
         val gate = frameGate
         SmoothFollower frame@{ f ->
+            lastFrame[0] = f
+            // Bez kamery (swobodny ruch bez śledzenia) mapa się nie rusza, więc znacznik odświeżamy co ok. 33 ms (30 Hz) zamiast 60 Hz
+            if (!f.moveCamera) {
+                val nowNs = System.nanoTime()
+                if (nowNs - lastPuckNs[0] < 30_000_000L) return@frame
+                lastPuckNs[0] = nowNs
+            }
             // Bez stylu mapy nic nie rysujemy i nie zapamiętujemy klatki (inaczej znacznik czekałby na kolejny odczyt GPS)
             if (mapStyle != null && !gate.changed(f)) return@frame
+            val m = map
             mapStyle?.let { st ->
                 // Pozycja i kierunek w jednej aktualizacji (kierunek jako właściwość „b” punktu,
-                // warstwa obraca strzałkę sama) — o połowę mniej pracy mapy w każdej klatce
+                // warstwa obraca strzałkę sama) — o połowę mniej pracy mapy w każdej klatce.
+                // „k” = czy kierunek jest wiarygodny (0: zamiast strzałki neutralny znacznik), „r” = promień koła dokładności
                 st.getSourceAs<GeoJsonSource>(ME_SOURCE)?.setGeoJson(
-                    Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also { it.addNumberProperty("b", f.bearing) }
+                    Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also {
+                        it.addNumberProperty("b", f.bearing)
+                        it.addNumberProperty("k", if (f.bearingKnown) 1 else 0)
+                        it.addNumberProperty("r", FollowerMath.accuracyRadiusFactor(f.accuracyM, f.lat))
+                    }
                 )
-                MapStyleTweaks.setBuildings(st, f.tilt > 1.0)
+                // Budynki 3D wg faktycznego pochylenia kamery (przy ręcznie przesuniętej mapie nie ma co liczyć na tilt followera)
+                val tiltNow = if (f.moveCamera || returning[0]) f.tilt else m?.cameraPosition?.tilt ?: 0.0
+                buildingsOn[0] = FollowerMath.buildingsOn(buildingsOn[0], tiltNow)
+                MapStyleTweaks.setBuildings(st, buildingsOn[0])
+                // Przejechany ślad: odcinek między miejscem, do którego trasa jest już wyszarzona (gradient), a znacznikiem
+                updatePassedHead(st, f.along)
             }
-            val m = map
-            if (f.moveCamera && m != null) {
+            if (f.moveCamera && m != null && !returning[0]) {
                 m.moveCamera(
                     CameraUpdateFactory.newCameraPosition(
                         CameraPosition.Builder()
                             .target(LatLng(f.lat, f.lon))
-                            .zoom(f.zoom).tilt(f.tilt).bearing(f.bearing)
+                            .zoom(f.zoom).tilt(f.tilt).bearing(if (f.northUp) 0.0 else f.bearing)
                             .padding(f.padLeft, f.padTop, f.padRight, f.padBottom)
                             .build()
                     )
@@ -1831,16 +1972,113 @@ fun MapScreen(mapView: MapView) {
         onDispose { follower.stop() }
     }
 
+    /** Czy w ruchu swobodnym (bez trasy) kamera może śledzić pozycję: nic innego nie steruje teraz widokiem mapy. */
+    fun freeCameraAllowed() = waypoints.isEmpty() && selectedPlace == null && screen == Screen.MAP && !drawMode &&
+            movingIndex == null && poiCategory == null && openRide == null && shownRide == null
+
+    /**
+     * Animowany (ok. 600 ms) powrót kamery do pojazdu w trybie [mode]. W czasie animacji klatki followera nie ruszają
+     * kamery (inaczej każda kolejna klatka anulowałaby animację), po jej końcu lub przerwaniu wracają do normalnej pracy.
+     */
+    fun animateToFollow(mode: FollowMode) {
+        val m = map
+        val fr = lastFrame[0]
+        if (m == null || fr == null) return
+        val release = {
+            returning[0] = false
+            frameGate.reset()
+            follower.refresh()
+        }
+        returning[0] = true
+        try {
+            m.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder()
+                        .target(LatLng(fr.lat, fr.lon))
+                        .zoom(fr.zoom).tilt(if (mode == FollowMode.NORTH_UP) 0.0 else fr.tilt)
+                        .bearing(if (mode == FollowMode.NORTH_UP) 0.0 else fr.bearing)
+                        .padding(fr.padLeft, fr.padTop, fr.padRight, fr.padBottom)
+                        .build()
+                ),
+                CameraReturn.RETURN_ANIM_MS,
+                object : MapLibreMap.CancelableCallback {
+                    override fun onFinish() = release()
+                    override fun onCancel() = release()
+                }
+            )
+        } catch (e: Exception) {
+            release()
+        }
+    }
+
+    /** Przycisk „Moja pozycja”: wyłączone → śledzenie z północą u góry → śledzenie z kierunkiem jazdy. */
+    fun centerOnMe() {
+        val loc = nav.location
+        if (loc == null) {
+            errorText = "Brak sygnału GPS"
+            return
+        }
+        if (!freeCameraAllowed()) {
+            moveCameraTo(loc, 15.0)   // planowanie trasy / karta miejsca: jednorazowe wyśrodkowanie, bez śledzenia
+            return
+        }
+        val next = followMode.next()
+        followMode = next
+        lastInteractionMs[0] = android.os.SystemClock.uptimeMillis()
+        animateToFollow(next)
+    }
+
+    /** Kompas w nawigacji: przełącza północ u góry / kierunek jazdy i zapamiętuje wybór. */
+    fun toggleNavNorth() {
+        val next = followMode.toggleCompass()
+        followMode = next
+        navNorthUp = next == FollowMode.NORTH_UP
+        uiPrefs.edit().putBoolean(NAV_NORTH_UP_KEY, navNorthUp).apply()
+        animateToFollow(next)
+    }
+
+    /** Powrót do śledzenia po ręcznym ruchu mapy: nawigacja po 8 s bezczynności albo gdy manewr jest bliżej niż 150 m. */
+    LaunchedEffect(followMode, nav.navigating) {
+        if (followMode.tracking) return@LaunchedEffect
+        while (isActive) {
+            delay(500)
+            val st = NavSession.state.value
+            val idle = android.os.SystemClock.uptimeMillis() - lastInteractionMs[0]
+            if (idle < 300L) continue   // palec jeszcze na mapie
+            val due = CameraReturn.due(st.navigating, idle, returnLimitMs[0], st.progress?.distanceToNextM ?: Double.MAX_VALUE, st.speedKmh)
+            if (due && (st.navigating || freeCameraAllowed())) {
+                val mode = if (st.navigating) FollowMode.forNavigation(navNorthUp) else FollowMode.NORTH_UP
+                followMode = mode
+                animateToFollow(mode)
+                break
+            }
+        }
+    }
+
+    // Własny przycisk północy (w nawigacji) zastępuje systemowy kompas, który i tak znikałby przy kierunku na północ
+    LaunchedEffect(map, nav.navigating, followMode) {
+        map?.uiSettings?.isCompassEnabled = !(nav.navigating || followMode == FollowMode.HEADING)
+    }
+
+
+
     // Cel dla płynnego ruchu: pozycja, obrót i inteligentny zoom (jak w Mapach Google)
-    LaunchedEffect(nav.location, nav.bearing, nav.navigating, following, nav.speedKmh, nav.progress, topStackPx) {
+    // freeCam: w ruchu swobodnym kamera śledzi tylko wtedy, gdy nic innego nie steruje widokiem (patrz freeCameraAllowed)
+    val freeCam = followMode.tracking && waypoints.isEmpty() && selectedPlace == null && screen == Screen.MAP &&
+            !drawMode && movingIndex == null && poiCategory == null && openRide == null && shownRide == null
+    LaunchedEffect(nav.location, nav.bearing, nav.bearingKnown, nav.accuracyM, nav.navigating, followMode, freeCam,
+        nav.speedKmh, nav.progress, topStackPx) {
         val loc = nav.location ?: return@LaunchedEffect
         if (!nav.navigating) {
+            // Ruch swobodny: znacznik jedzie płynnie między odczytami od ok. 7,6 km/h (histereza w SmoothFollower), a na postoju
+            // stoi w martwej strefie (dryf GPS go nie rusza). Czubek strzałki pokazuje kierunek jazdy, a gdy kierunek jest
+            // niewiarygodny, rysujemy neutralny znacznik. Kamera (gdy śledzi) ma zoom z tabeli dróg bez manewrów.
             follower.setTarget(
-                // Znacznik jedzie płynnie między odczytami (bez „klatkowania” co sekundę), ale tylko gdy naprawdę jedziemy
-                // (od ok. 18 km/h kierunek z GPS jest wiarygodny). Wolniej i na postoju stoi dokładnie na odczycie GPS.
-                // Czubek strzałki pokazuje kierunek jazdy.
-                FollowFrame(loc.lat, loc.lon, nav.bearing, 15.0, 0.0, 0.0, 0.0, 0.0, 0.0, moveCamera = false,
-                    speedMps = if ((nav.speedKmh ?: 0) >= 18) (nav.speedKmh ?: 0) / 3.6 else 0.0)
+                FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh), 0.0, 0.0, 0.0, 0.0, 0.0,
+                    moveCamera = freeCam,
+                    speedMps = (nav.speedKmh ?: 0) / 3.6,
+                    northUp = followMode != FollowMode.HEADING,
+                    accuracyM = nav.accuracyM, bearingKnown = nav.bearingKnown)
             )
             return@LaunchedEffect
         }
@@ -1865,26 +2103,13 @@ fun MapScreen(mapView: MapView) {
         }
         val toNext = nav.progress?.distanceToNextM ?: Double.MAX_VALUE
         val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
-        val speed = nav.speedKmh ?: 0
-        val cruiseZoom = when {
-            speed >= 100 -> 15.6
-            speed >= 75 -> 16.0
-            speed >= 45 -> 16.5
-            else -> 17.0
-        }
-        val nearest = minOf(toNext, toCurve)
-        val baseZoom = when {
-            nearest < 120 -> 18.0
-            nearest < 300 -> 17.6
-            nearest < 600 -> maxOf(cruiseZoom, 17.0)
-            else -> cruiseZoom
-        }
-        // Zoom jak w Mapach Google: zależny od prędkości i zbliżania się do manewru
-        val zoomForRoad = laneJunctionZoom(roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, minOf(toNext, toCurve)), nav.lanes, toNext)
-        // Dopasowanie skali do Map Google na tej samej trasie (porównanie zrzutów na A7 przy 100 km/h:
-        // MapZ pokazywał ok. 1,5-2x mniejszy obszar). Ujemna wartość = mapa dalej. Do strojenia: -0.5 ... -1.0
-        // Teraz zoom zależy od rodzaju drogi (roadClassZoom), więc dodatkowa korekta jest zerowa.
-        // Pokrętło: -0.3 = mapa trochę dalej, +0.3 = trochę bliżej (wszystkie drogi naraz).
+        val verySharp = nav.progress?.nextCurve?.verySharp == true
+        // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
+        // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
+        val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
+        val zoomForRoad = laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext)
+        // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
+        // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
         val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
         // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
         // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
@@ -1899,14 +2124,49 @@ fun MapScreen(mapView: MapView) {
         }
         val zoom = (zoomForRoad + navZoomOffset + coverComp).coerceIn(13.0, 20.5)
         // Widok 3D w nawigacji: pochylenie rośnie z prędkością (patrzysz dalej), przed manewrem wraca do 40°
-        val tilt = if (nav.navigating) navTilt(nav.speedKmh, minOf(toNext, toCurve)) else 0.0
+        // Północ u góry (kompas) to płaska mapa; kierunek jazdy ma pochylenie zależne od prędkości
+        val tilt = if (followMode == FollowMode.NORTH_UP) 0.0
+            else navTilt(nav.speedKmh, if (verySharp) minOf(toNext, toCurve) else toNext)
         follower.setTarget(
             NavSession.snapToRoute(loc).let { snap ->
-                FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
+                val routeBearing = NavSession.snappedBearing()
+                FollowFrame(snap.lat, snap.lon, routeBearing ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
                     moveCamera = following, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
-                    speedMps = (nav.speedKmh ?: 0) / 3.6)
+                    speedMps = (nav.speedKmh ?: 0) / 3.6, northUp = followMode == FollowMode.NORTH_UP,
+                    accuracyM = nav.accuracyM, bearingKnown = routeBearing != null || nav.bearingKnown)
             }
         )
+    }
+
+    // Nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”): skan punktów liczony tylko przy zmianie przystanku,
+    // a nie przy każdym odczycie GPS (remember z kluczem stopIdx)
+    val stopIdx = nav.progress?.stopPointIndex ?: -1
+    val stopLabel = remember(stopIdx, nav.route, nav.waypoints) {
+        stopIdx.takeIf { it >= 0 }
+            ?.let { idx -> nav.route?.points?.getOrNull(idx) }
+            ?.let { pt ->
+                nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
+                    ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
+            }
+    }
+    // Dodatki ekranu nawigacji (kompas, brak GPS / sieci, pominięcie przystanku, czas dojazdu z korkami)
+    val hasStop = nav.progress?.stopDistanceM != null
+    val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop) {
+        NavExtras(
+            northUp = followMode == FollowMode.NORTH_UP,
+            onToggleNorth = { toggleNavNorth() },
+            gpsStale = nav.gpsStale,
+            online = nav.online,
+            etaMs = nav.etaMs,
+            onSkipStop = if (hasStop) ({ NavSession.skipNextStop() }) else null
+        )
+    }
+    // Komunikat błędu / informacji z nawigacji znika po 8 s (z wyjątkiem informacji o dojeździe do startu trasy)
+    LaunchedEffect(nav.message) {
+        val msg = nav.message ?: return@LaunchedEffect
+        if (msg.startsWith("Dojedź do startu trasy")) return@LaunchedEffect
+        delay(8000)
+        if (NavSession.state.value.message == msg) NavSession.clearMessage()
     }
 
     // =================================================================
@@ -2064,10 +2324,18 @@ fun MapScreen(mapView: MapView) {
                                             settings = storage.loadSettings()
                                         },
                                         onOverview = {
-                                            following = false
-                                            nav.route?.let { fitToRoute(it) }
+                                            // „Cała trasa” dopasowuje tylko pozostałą część od pozycji i po 10 s sama wraca do śledzenia
+                                            returnLimitMs[0] = CameraReturn.OVERVIEW_IDLE_MS
+                                            nav.route?.let { r ->
+                                                val rest = RouteSlices.remaining(r.points, nav.progress?.alongM ?: 0.0, nav.location)
+                                                fitToRoute(r.copy(points = rest))
+                                            }
                                         },
-                                        onRecenter = { following = true },
+                                        onRecenter = {
+                                            val mode = FollowMode.forNavigation(navNorthUp)
+                                            followMode = mode
+                                            animateToFollow(mode)
+                                        },
                                         onFuel = { findFuel() },
                                         onStop = { stopNavigation() },
                                         curveProfile = nav.curveProfile,
@@ -2087,15 +2355,10 @@ fun MapScreen(mapView: MapView) {
                                             if (h > 0 && (topStackBasePx == 0 || h < topStackBasePx)) topStackBasePx = h
                                         },
                                         // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
-                                        stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
-                                            ?.let { idx -> nav.route?.points?.getOrNull(idx) }
-                                            ?.let { pt ->
-                                                nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
-                                                    ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
-                                            },
+                                        stopLabel = stopLabel,
                                         classic = classicNav,
-                                        trafficDelayMs = nav.trafficAheadDelayMs,
                                         trafficHindrance = nav.trafficHindrance,
+                                        extras = navExtras,
                                         simSpeedKmh = nav.simSpeedKmh,
                                         onSimSpeed = { NavSession.setSimSpeed(it) }
                                     )
