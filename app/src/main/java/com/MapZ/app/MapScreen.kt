@@ -1483,9 +1483,15 @@ fun MapScreen(mapView: MapView) {
         }
     }
 
-    // Przejechana część trasy blednie (jak w Mapach Google): gradient odświeżany co ok. 25 m jazdy, a odcinek między tym miejscem
-    // a znacznikiem domyka nakładka „route-passed-head” (updatePassedHead) w każdej klatce
-    val passedBucket = if (nav.navigating) nav.progress?.let { (it.alongM / 25.0).toInt() } else null
+    // Przejechana część trasy znika (droga wraca do zwykłego wyglądu mapy): gradient odświeżany co ok. 10 m jazdy,
+    // więc za znacznikiem zostaje najwyżej kilka metrów trasy (nakładka „route-passed-head” jest przezroczysta)
+    val passedBucket = if (nav.navigating) nav.progress?.let { (it.alongM / 3.0).toInt() } else null
+
+    // Nagrywany przejazd: czerwona linia na mapie, odświeżana przy każdym nowym punkcie nagrania
+    LaunchedEffect(mapStyle, nav.recordedCount) {
+        val st = mapStyle ?: return@LaunchedEffect
+        MapLayers.setRecordedTrack(st, if (nav.recording) NavSession.recordedTrack() else emptyList())
+    }
     LaunchedEffect(mapStyle, passedBucket, shownRouteForLine, classicNav, effectiveStyle) {
         if (passedBucket == null) return@LaunchedEffect
         val st = mapStyle ?: return@LaunchedEffect
@@ -1494,8 +1500,8 @@ fun MapScreen(mapView: MapView) {
         val stops = withContext(Dispatchers.Default) { RouteCalcCache.get("gradient", r) { RouteGradient.stops(r) } }
         val p = nav.progress ?: return@LaunchedEffect
         val total = p.alongM + p.remainingM
-        val passed = if (total > 0.0) (p.alongM / total) else 0.0
-        RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed)
+        val passed = if (total > 0.0) (p.alongM - 20.0).coerceAtLeast(0.0) / total else 0.0
+        RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed, fadeT = if (total > 0.0) 20.0 / total else 0.0004)
         passedApplied[0] = p.alongM
     }
 

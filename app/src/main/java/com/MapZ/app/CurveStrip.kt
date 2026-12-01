@@ -139,13 +139,13 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
                 drawRect(tone.copy(alpha = 0.14f), Offset(0f, size.height - h), Size(size.width, h))
                 drawRect(tone.copy(alpha = 0.9f), Offset(0f, size.height - h), Size(size.width * approach.value, h))
             }
-            .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 14.dp),
+            .padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Plan zakrętów z prawdziwego kształtu drogi: podkład, poświata, linia i jasny środek
         Box(
             modifier = Modifier
-                .size(width = 96.dp, height = 56.dp)
+                .size(width = 84.dp, height = 44.dp)
                 .drawWithCache {
                     val shape = norm
                     val path = Path()
@@ -180,10 +180,10 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.6.sp, color = tone, maxLines = 1)
+            // Dwie linie zamiast trzech: odległość dołączona do podpisu
+            Text("$label · $where", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tone, maxLines = 1)
             Text(main, fontFamily = NumberFont, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                 color = Cockpit.Text, maxLines = 1)
-            Text(where, fontSize = 14.sp, color = Cockpit.TextDim)
         }
         Spacer(Modifier.width(8.dp))
         RecSpeedBadge(series.recKmh, over, tone)
@@ -201,7 +201,7 @@ private fun RecSpeedBadge(recKmh: Int, over: Boolean, tone: Color) {
     } else null
     Column(
         modifier = Modifier
-            .size(width = 72.dp, height = 72.dp)
+            .size(width = 64.dp, height = 66.dp)
             .clip(CockpitShape.Card)
             .drawBehind {
                 val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f)) else Cockpit.PanelHigh
@@ -211,10 +211,10 @@ private fun RecSpeedBadge(recKmh: Int, over: Boolean, tone: Color) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
     ) {
-        Text("ZALEC.", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+        Text("ZALEC.", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp,
             color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
-        Text("$recKmh", style = TabularNums, fontFamily = NumberFont, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+        Text("$recKmh", style = TabularNums, fontFamily = NumberFont, fontSize = 24.sp, fontWeight = FontWeight.Bold,
             color = if (over) Color.White else Cockpit.Text, maxLines = 1)
-        Text("km/h", fontSize = 12.sp, color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
+        Text("km/h", fontSize = 10.sp, color = if (over) Color.White else Cockpit.TextDim, maxLines = 1)
     }
 }

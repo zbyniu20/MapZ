@@ -87,7 +87,7 @@ object RouteGradient {
      */
     fun apply(
         style: Style, stops: List<Pair<Double, Double>>, drawT: Double, classic: Boolean, dark: Boolean,
-        passedT: Double = 0.0, vivid: Boolean = false
+        passedT: Double = 0.0, vivid: Boolean = false, fadeT: Double = 0.0004
     ) {
         try {
             val t = drawT.coerceIn(0.0, 1.0)
@@ -96,14 +96,14 @@ object RouteGradient {
             val casingHex: String
             if (classic) {
                 val c = android.graphics.Color.parseColor(if (dark) "#14D4F0" else "#3B2DE6")
-                lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed)
+                lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed, fadeT)
                 casingHex = if (dark) "#0B5C70" else "#1B0F9E"
             } else {
-                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed)
+                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed, fadeT)
                 casingHex = if (dark) "#05070A" else "#1C1F24"
             }
             val casing = android.graphics.Color.parseColor(casingHex)
-            val casingExpr = build(listOf(0.0 to casing, 1.0 to casing), t, passed)
+            val casingExpr = build(listOf(0.0 to casing, 1.0 to casing), t, passed, fadeT)
             style.getLayer("route-line")?.setProperties(PropertyFactory.lineGradient(lineExpr))
             style.getLayer("route-glow")?.setProperties(PropertyFactory.lineGradient(lineExpr))
             style.getLayer("route-casing")?.setProperties(PropertyFactory.lineGradient(casingExpr))
@@ -117,7 +117,7 @@ object RouteGradient {
                 )
             }
             style.getLayer("route-shine")?.setProperties(
-                PropertyFactory.lineGradient(if (classic) buildShine(0.0, 0.0) else buildShine(t, passed)),
+                PropertyFactory.lineGradient(if (classic) buildShine(0.0, 0.0) else buildShine(t, passed, fadeT)),
                 PropertyFactory.lineOpacity(if (classic) 0f else 1f)
             )
         } catch (e: Exception) {
@@ -140,28 +140,24 @@ object RouteGradient {
         return android.graphics.Color.rgb(ch(16), ch(8), ch(0))
     }
 
-    /** Kolor przejechanej części trasy: wyszarzony i półprzezroczysty. */
-    private fun dimmed(c: Int): Int {
-        val g = mixArgb(c or (0xFF shl 24), 0xFF7C828A.toInt(), 0.7)
-        return (0x99 shl 24) or (g and 0x00FFFFFF)
-    }
-
-    /** Przejechana część [0, passedT] wyszarzona, reszta bez zmian (krótkie, płynne przejście na granicy). */
-    private fun withPassed(colorStops: List<Pair<Double, Int>>, passedT: Double): List<Pair<Double, Int>> {
+    /** Przejechana część [0, passedT] przezroczysta, reszta bez zmian (krótkie, płynne przejście na granicy). */
+    private fun withPassed(colorStops: List<Pair<Double, Int>>, passedT: Double, fadeT: Double): List<Pair<Double, Int>> {
         if (passedT <= 0.0005) return colorStops
-        val pp = passedT.coerceAtMost(0.999)
-        val atP = colorAt(colorStops, pp)
+        val pp = passedT.coerceAtMost(0.998)
+        val end = (pp + fadeT.coerceAtLeast(0.0004)).coerceAtMost(0.999)
+        val atEnd = colorAt(colorStops, end)
         val out = ArrayList<Pair<Double, Int>>()
-        for (st in colorStops) if (st.first < pp - 0.0004) out.add(st.first to dimmed(st.second))
-        out.add((pp - 0.0004).coerceAtLeast(0.0) to dimmed(atP))
-        out.add(pp to atP)
-        for (st in colorStops) if (st.first > pp) out.add(st)
+        // Za znacznikiem trasa gaśnie płynnie na odcinku [pp, end] (miękka krawędź zamiast skoku co kilka metrów)
+        out.add(0.0 to android.graphics.Color.TRANSPARENT)
+        out.add(pp to android.graphics.Color.TRANSPARENT)
+        out.add(end to atEnd)
+        for (st in colorStops) if (st.first > end) out.add(st)
         return out
     }
 
     /** Wyrażenie gradientu z przycięciem do narysowanej części [t] (dalej przezroczyście) i wyszarzeniem przejechanej. */
-    private fun build(base: List<Pair<Double, Int>>, t: Double, passedT: Double = 0.0): Expression {
-        val colorStops = if (t >= 1.0) withPassed(base, passedT) else base
+    private fun build(base: List<Pair<Double, Int>>, t: Double, passedT: Double = 0.0, fadeT: Double = 0.0004): Expression {
+        val colorStops = if (t >= 1.0) withPassed(base, passedT, fadeT) else base
         val clear = android.graphics.Color.TRANSPARENT
         val out = ArrayList<Pair<Double, Int>>()
         if (t >= 1.0) {
@@ -183,7 +179,7 @@ object RouteGradient {
      * Jasny odblask pośrodku linii: lekki biały pas wzdłuż całej trasy, a podczas rysowania
      * świetlna „głowica” tuż za końcem rysowanej linii. Na przejechanej części odblask znika.
      */
-    private fun buildShine(t: Double, passedT: Double): Expression {
+    private fun buildShine(t: Double, passedT: Double, fadeT: Double = 0.0004): Expression {
         val clear = android.graphics.Color.TRANSPARENT
         val base = 0x4DFFFFFF
         val head = 0xF2FFFFFF.toInt()
@@ -192,7 +188,7 @@ object RouteGradient {
             t >= 1.0 && passedT > 0.0005 -> {
                 out.add(0.0 to clear)
                 out.add(passedT.coerceAtMost(0.999) to clear)
-                out.add((passedT + 0.0004).coerceAtMost(0.9995) to base)
+                out.add((passedT + fadeT.coerceAtLeast(0.0004)).coerceAtMost(0.9995) to base)
                 out.add(1.0 to base)
             }
             t >= 1.0 -> {

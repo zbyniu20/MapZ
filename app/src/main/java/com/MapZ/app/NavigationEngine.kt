@@ -171,6 +171,7 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
 
     private companion object {
         const val THEN_MAX_GAP_M = 1500.0   // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym
+        const val LIMIT_LOOKAHEAD_M = 20.0   // o tyle metrów przed granicą odcinka zmienia się pokazywane ograniczenie
         const val WRONG_WAY_DEG = 100.0     // odcinek skręcony o więcej niż tyle stopni względem kierunku jazdy uznajemy za „w złą stronę”
         const val MAX_AVG_MS = 110.0 / 3.6  // górna granica średniej prędkości do szacowania czasu (m/s)
         const val WRONG_WAY_PENALTY_M = 50.0 // o tyle „oddalamy” taki odcinek przy wyborze najlepszego dopasowania
@@ -399,9 +400,9 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
         val then = if (next != null && after != null && gap < THEN_MAX_GAP_M) after else null
 
         // Ograniczenie prędkości na bieżącym odcinku
-        val limit = route.speedLimits.firstOrNull {
-            best.segment >= it.fromIndex && best.segment < it.toIndex
-        }?.kmh
+        // Znak zmienia się ok. 20 m przed granicą odcinka (znaki widać z daleka, a GPS spóźnia się o sekundę lub dwie)
+        val limit = limitAt(along + LIMIT_LOOKAHEAD_M)?.toInt()
+            ?: route.speedLimits.firstOrNull { best.segment >= it.fromIndex && best.segment < it.toIndex }?.kmh
 
         // Czas z instrukcji (interpolacja po przejechanym dystansie); bez nich proporcjonalnie do dystansu.
         // Nie krócej niż przy stałych 110 km/h (inaczej 2 km do celu pokazywało "0 min")

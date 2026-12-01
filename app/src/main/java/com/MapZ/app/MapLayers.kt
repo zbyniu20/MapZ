@@ -21,6 +21,16 @@ import org.maplibre.geojson.Point
  * Wszystko siedzi w obiekcie MapLayers, żeby nazwy nie zderzały się z innymi plikami.
  */
 object MapLayers {
+    /** Czerwona linia nagrywanego przejazdu: pusta, gdy punktów jest mniej niż 2. Wspólne dla mapy telefonu i auta. */
+    fun setRecordedTrack(style: Style, points: List<GeoPoint>) {
+        val src = style.getSourceAs<GeoJsonSource>(REC_SOURCE) ?: return
+        if (points.size < 2) {
+            src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+        } else {
+            src.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) })))
+        }
+    }
+
     /** Kolor akcentu na mapie: limonka (Klasyczny) albo bursztyn */
     fun brandHex(): String = if (CockpitMode.amber) "#F6B53C" else "#A8DD24"
 
@@ -53,6 +63,7 @@ object MapLayers {
     const val POI_CLUSTER_LAYER = "poi-cluster"
     const val POI_CLUSTER_MAX_ZOOM = 14
     const val RIDE_SOURCE = "ride-src"
+    const val REC_SOURCE = "rec-src"                        // nagrywany właśnie przejazd (czerwona linia)
     const val CAMERA_SOURCE = "camera-src"
     const val ROUTE_LABEL_SOURCE = "route-label-src"
     const val ROUTE_LABEL_LAYER = "route-label"
@@ -182,8 +193,26 @@ object MapLayers {
             LineLayer("route-passed-head", PASSED_HEAD_SOURCE).withProperties(
                 PropertyFactory.lineColor("#7C828A"),
                 PropertyFactory.lineWidth(routeWidth(14f)),
-                PropertyFactory.lineOpacity(0.62f),
+                PropertyFactory.lineOpacity(0f),   // przejechana droga wraca do zwykłego wyglądu mapy: bez szarej nakładki
                 PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        // Nagrywany przejazd: czerwona linia z ciemnoczerwonym obrysem, nad trasą i pod znacznikiem pojazdu
+        style.addSource(GeoJsonSource(REC_SOURCE))
+        style.addLayer(
+            LineLayer("rec-casing", REC_SOURCE).withProperties(
+                PropertyFactory.lineColor("#5C0A0A"),
+                PropertyFactory.lineWidth(routeWidth(11f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("rec-line", REC_SOURCE).withProperties(
+                PropertyFactory.lineColor("#FF3B30"),
+                PropertyFactory.lineWidth(routeWidth(7f)),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
@@ -454,7 +483,7 @@ object MapLayers {
                 PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP)
             )
         )
-        // Dwa halo skalowane z zoomem (jak fizyczny zasięg), zewnętrzne bardzo miękkie, wewnętrzne z jasną obwódką
+        // Dwa halo skalowane z zoomem (jak fizyczny zasięg), zewnętrzne bardzo miękkie, wewnętrzne bez obwódki
         style.addLayer(
             CircleLayer("me-halo-outer", ME_SOURCE).withProperties(
                 PropertyFactory.circleRadius(
@@ -478,10 +507,7 @@ object MapLayers {
                 ),
                 PropertyFactory.circleColor("#1E6FE8"),
                 PropertyFactory.circleOpacity(0.22f),
-                PropertyFactory.circleBlur(0.35f),
-                PropertyFactory.circleStrokeColor("#FFFFFF"),
-                PropertyFactory.circleStrokeOpacity(0.5f),
-                PropertyFactory.circleStrokeWidth(1.5f)
+                PropertyFactory.circleBlur(0.35f)   // bez białej obwódki: sama miękka poświata
             )
         )
         // Stożek światła przed pojazdem (tylko Cockpit, tylko w nawigacji): kierunek jazdy widać z daleka
