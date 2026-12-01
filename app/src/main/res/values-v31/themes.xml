@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 i nowsze: systemowy ekran startowy z ikoną MapZ na grafitowym tle -->
+<resources>
+
+    <style name="Theme.MotoNav" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/mapz_splash_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/mapz_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mapz_icon_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/mapz_splash_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

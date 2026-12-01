@@ -1,0 +1,27 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Klucz podpisu aplikacji: nigdy do repozytorium
+keystore.properties
+*.jks
+*.keystore
+
+# Artefakty wydania (budowane lokalnie, 30 MB): nie w repozytorium
+/app/release/
+
+# Pamięć podręczna graphify: odtwarzana przy aktualizacji grafu
+/graphify-out/cache/
+/graphify-out/2026-*/

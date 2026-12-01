@@ -1,0 +1,320 @@
+package com.MapZ.app
+
+import android.app.Activity
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+
+// =====================================================================
+// MapZ Cockpit: wygląd w stylu deski rozdzielczej motocykla
+// grafit + jeden akcent (bursztyn), cyfry w wąskiej czcionce jak na zegarach
+// =====================================================================
+
+/** Kolor akcentu (limonka #A8DD24). Nazwa zostaje dla zgodności ze starszym kodem. */
+val MotoOrange = Color(0xFFA8DD24)
+const val MOTO_ORANGE_HEX = "#A8DD24"
+
+/** Wygląd paneli Cockpit: ciemny (domyślny) albo jasny. Wybierany w Ustawieniach. */
+object CockpitMode {
+    var light by mutableStateOf(false)
+    /** Styl graficzny: false = Klasyczny (grafit i limonka), true = Bursztyn (nocny bursztyn / dzienne aluminium). */
+    var amber by mutableStateOf(false)
+}
+
+/** Zestaw kolorów jednego wyglądu (ciemnego albo jasnego). [fill] to kolor wypełnień (przyciski, tory przełączników). */
+private class CockpitPalette(
+    val accent: Color, val accentSoft: Color, val onAccent: Color, val fill: Color = accent,
+    val sunken: Color, val ground: Color, val panel: Color, val panelHigh: Color,
+    val inset: Color, val line: Color, val text: Color, val textDim: Color,
+    val danger: Color, val cool: Color, val softRed: Color
+)
+
+private val DarkPalette = CockpitPalette(
+    accent = Color(0xFFA8DD24), accentSoft = Color(0xFFC3EC6B), onAccent = Color(0xFF141A06),
+    sunken = Color(0xFF0B0D10), ground = Color(0xFF0E1115), panel = Color(0xFF15181D),
+    panelHigh = Color(0xFF1E2228), inset = Color(0xFF2A2F37), line = Color(0xFF2C3138),
+    text = Color(0xFFF2F3F5), textDim = Color(0xFFA9AFB8),
+    danger = Color(0xFFFF4D3D), cool = Color(0xFF4DA3FF), softRed = Color(0xFFFF8A7F)
+)
+
+// Jasny: ciemniejsza limonka (żeby tekst i ikony w kolorze akcentu miały kontrast na bieli), biały tekst na akcencie.
+// Ta sama rodzina barw co limonka #A8DD24 z ciemnego wyglądu (odcień ok. 85°), więc obie wersje to jedna marka.
+// Kontrast białego tekstu na akcencie: ok. 4,8:1 (WCAG AA).
+private val LightPalette = CockpitPalette(
+    accent = Color(0xFF4A8000), accentSoft = Color(0xFF5C8E00), onAccent = Color(0xFFFFFFFF),
+    sunken = Color(0xFFE3E6EA), ground = Color(0xFFF4F5F7), panel = Color(0xFFFFFFFF),
+    panelHigh = Color(0xFFEEF0F3), inset = Color(0xFFDDE1E6), line = Color(0xFFD0D5DB),
+    text = Color(0xFF14181D), textDim = Color(0xFF5A626D),
+    danger = Color(0xFFD93025), cool = Color(0xFF1A6FD6), softRed = Color(0xFFC5221F)
+)
+
+// Styl Bursztyn, nocny: matowy węgiel, ciepła biel i jedno bursztynowe światło (jak podświetlenie zegarów).
+private val AmberDarkPalette = CockpitPalette(
+    accent = Color(0xFFF6B53C), accentSoft = Color(0xFFFFD27A), onAccent = Color(0xFF1A1203),
+    sunken = Color(0xFF07080B), ground = Color(0xFF0C0F14), panel = Color(0xFF12161D),
+    panelHigh = Color(0xFF1B2029), inset = Color(0xFF232933), line = Color(0xFF2B313C),
+    text = Color(0xFFF4EFE7), textDim = Color(0xFF8E95A2),
+    danger = Color(0xFFFF4A3D), cool = Color(0xFF7D93B2), softRed = Color(0xFFFF8A7F)
+)
+
+// Styl Bursztyn, dzienny (aluminium): atrament na chłodnym tle. Bursztyn jako wypełnienie (żółta farba drogowa)
+// z czarnym napisem, ok. 10:1; jako tekst i ikona ciemniejszy odcień (ok. 5:1 na białym), bo jasny żółty znikałby w słońcu.
+private val AmberLightPalette = CockpitPalette(
+    accent = Color(0xFF9A5B00), accentSoft = Color(0xFFB5710A), onAccent = Color(0xFF0A0F16),
+    fill = Color(0xFFF6B53C),
+    sunken = Color(0xFFDDE1E6), ground = Color(0xFFE9ECEF), panel = Color(0xFFFFFFFF),
+    panelHigh = Color(0xFFF1F3F5), inset = Color(0xFFD5DAE0), line = Color(0xFFD5DAE0),
+    text = Color(0xFF0A0F16), textDim = Color(0xFF5A6370),
+    danger = Color(0xFFD92B1E), cool = Color(0xFF3F5F8A), softRed = Color(0xFFC5221F)
+)
+
+private val pal: CockpitPalette get() = when {
+    CockpitMode.amber && CockpitMode.light -> AmberLightPalette
+    CockpitMode.amber -> AmberDarkPalette
+    CockpitMode.light -> LightPalette
+    else -> DarkPalette
+}
+
+/**
+ * Paleta Cockpit używana w całej aplikacji. Kolory powierzchni i tekstu zależą od [CockpitMode]
+ * (odczyt w kompozycji lub rysowaniu odświeża ekran przy zmianie).
+ */
+object Cockpit {
+    val Accent: Color get() = pal.accent
+    val AccentSoft: Color get() = pal.accentSoft
+    val OnAccent: Color get() = pal.onAccent
+    /** Kolor wypełnień (przyciski, tory przełączników) z napisem [OnAccent]; w stylu Bursztyn jasnym jaśniejszy niż [Accent]. */
+    val AccentFill: Color get() = pal.fill
+    // Skala powierzchni, od najgłębszej do najwyższej (każda rola ma jeden kolor w całej aplikacji):
+    // Sunken < Ground < Panel < PanelHigh < Inset
+    val Sunken: Color get() = pal.sunken         // najgłębsze: zakładka pod kartą, obrys krzywizny
+    val Ground: Color get() = pal.ground         // tło
+    val Panel: Color get() = pal.panel           // karty i panele
+    val PanelHigh: Color get() = pal.panelHigh   // pola, wyróżnione i wypukłe elementy (odznaki, chipy)
+    val Inset: Color get() = pal.inset           // wgłębione: tory suwaków, wyłączone elementy, łuki wskaźników
+    val Line: Color get() = pal.line             // obwódki
+    val Text: Color get() = pal.text
+    val TextDim: Color get() = pal.textDim
+    val Danger: Color get() = pal.danger
+    val Cool: Color get() = pal.cool             // proste odcinki trasy
+    val AlertRed = Color(0xFFD93025)     // alarmy: fotoradar, przekroczenie prędkości, zakończenie
+    val SoftRed: Color get() = pal.softRed       // czerwień tekstów błędów (jasna na ciemnym, ciemna na jasnym tle)
+    val GoodGreen = Color(0xFF188038)    // zysk czasu, „dobrze” na jasnym tle
+}
+
+/** Najczęstsze kształty w aplikacji w jednym miejscu (zmiana tu zmienia wygląd wszędzie). */
+object CockpitShape {
+    /** Pigułka: przyciski, chipy, paski. W stylu Bursztyn ostrzejsza (squircle), jak przyciski na desce rozdzielczej. */
+    val Pill: Shape get() = if (CockpitMode.amber) ChamferShape(14.dp) else RoundedCornerShape(50)
+    /** Duże zaokrąglenie: okna, arkusze, główne panele. */
+    val Sheet: Shape get() = if (CockpitMode.amber) ChamferShape(16.dp) else RoundedCornerShape(28.dp)
+    /** Karty, kafelki, pola. W stylu Bursztyn z fazowanymi narożnikami (ścięte dwa przeciwległe rogi). */
+    val Card: Shape get() = if (CockpitMode.amber) ChamferShape(13.dp) else RoundedCornerShape(16.dp)
+}
+
+/**
+ * Kształt głównych paneli nawigacji: zaokrąglony o promieniu [radius] (Klasyczny) albo z fazowanymi narożnikami
+ * o ok. 60% tej długości (Bursztyn), żeby panel o tym samym rozmiarze wyglądał na tej samej wielkości.
+ */
+/** Kształt okrągłych przycisków o boku [sizeDp]: koło (Klasyczny) albo ścięty kwadrat (Bursztyn). */
+fun cockpitRoundShape(sizeDp: Float): Shape =
+    if (CockpitMode.amber) ChamferShape((sizeDp * 0.28f).dp) else androidx.compose.foundation.shape.CircleShape
+
+fun cockpitPanelShape(radius: Dp): Shape =
+    if (CockpitMode.amber) ChamferShape(radius * 0.6f) else RoundedCornerShape(radius)
+
+/** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem (fazowanie o długości [cut]). */
+class ChamferShape(private val cut: Dp) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val c = with(density) { cut.toPx() }.coerceAtMost(minOf(size.width, size.height) / 2f)
+        val w = size.width
+        val h = size.height
+        return Outline.Generic(Path().apply {
+            moveTo(0f, 0f)
+            lineTo(w - c, 0f)
+            lineTo(w, c)
+            lineTo(w, h)
+            lineTo(c, h)
+            lineTo(0f, h - c)
+            close()
+        })
+    }
+}
+
+private val BarlowFamily = FontFamily(
+    Font(R.font.barlow_condensed_medium, FontWeight.Medium),
+    Font(R.font.barlow_condensed_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_condensed_bold, FontWeight.Bold)
+)
+
+private val InterFamily = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold)
+)
+
+/** Czcionka zmienna (jeden plik, wiele grubości): dla każdej grubości osobny wpis z osią wght. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+private fun variableFamily(res: Int, vararg weights: Int) = FontFamily(
+    weights.map { w ->
+        Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+    }
+)
+
+private val BigShouldersFamily = variableFamily(R.font.big_shoulders_display, 500, 600, 700, 800)
+private val SchibstedFamily = variableFamily(R.font.schibsted_grotesk, 400, 500, 600, 700)
+
+/** Cyfry jak na zegarach motocykla: Barlow Condensed (Klasyczny) albo Big Shoulders Display (Bursztyn). */
+val NumberFont: FontFamily get() = if (CockpitMode.amber) BigShouldersFamily else BarlowFamily
+
+/** Tekst: Inter (Klasyczny) albo Schibsted Grotesk (Bursztyn). */
+val TextFont: FontFamily get() = if (CockpitMode.amber) SchibstedFamily else InterFamily
+
+/** Tryb mapy (dzień / noc). Panele aplikacji są zawsze grafitowe; tryb zmienia mapę i ikony paska stanu. */
+object ThemeState {
+    var dark by mutableStateOf(false)
+}
+
+private val CockpitColors = darkColorScheme(
+    primary = DarkPalette.accent,
+    onPrimary = DarkPalette.onAccent,
+    primaryContainer = Color(0xFF2A3410),
+    onPrimaryContainer = Color(0xFFE8FFB3),
+    secondary = DarkPalette.accentSoft,
+    onSecondary = DarkPalette.onAccent,
+    secondaryContainer = Color(0xFF252D12),
+    onSecondaryContainer = Color(0xFFEFFFCC),
+    background = DarkPalette.ground,
+    onBackground = DarkPalette.text,
+    surface = DarkPalette.panel,
+    onSurface = DarkPalette.text,
+    surfaceVariant = DarkPalette.panelHigh,
+    onSurfaceVariant = DarkPalette.textDim,
+    outline = DarkPalette.line,
+    error = DarkPalette.danger,
+    onError = Color.White
+)
+
+private val CockpitLightColors = lightColorScheme(
+    primary = LightPalette.accent,
+    onPrimary = LightPalette.onAccent,
+    primaryContainer = Color(0xFFD3EBDA),
+    onPrimaryContainer = Color(0xFF0B2A14),
+    secondary = LightPalette.accentSoft,
+    onSecondary = LightPalette.onAccent,
+    secondaryContainer = Color(0xFFE1F0E6),
+    onSecondaryContainer = Color(0xFF0B2A14),
+    background = LightPalette.ground,
+    onBackground = LightPalette.text,
+    surface = LightPalette.panel,
+    onSurface = LightPalette.text,
+    surfaceVariant = LightPalette.panelHigh,
+    onSurfaceVariant = LightPalette.textDim,
+    outline = LightPalette.line,
+    error = LightPalette.danger,
+    onError = Color.White
+)
+
+private val CockpitShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp)
+)
+
+private val AmberShapes = Shapes(
+    small = RoundedCornerShape(11.dp),
+    medium = RoundedCornerShape(14.dp),   // Material przyjmuje tylko kształty zaokrąglone; faza jest w CockpitShape.Card
+    large = RoundedCornerShape(26.dp)
+)
+
+private fun cockpitTypography(number: FontFamily, text: FontFamily) = Typography().run {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = number, fontWeight = FontWeight.Bold),
+        displayMedium = displayMedium.copy(fontFamily = number, fontWeight = FontWeight.Bold),
+        displaySmall = displaySmall.copy(fontFamily = number, fontWeight = FontWeight.Bold),
+        headlineLarge = headlineLarge.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
+        headlineMedium = headlineMedium.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
+        headlineSmall = headlineSmall.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(fontFamily = text),
+        bodyLarge = bodyLarge.copy(fontFamily = text),
+        bodyMedium = bodyMedium.copy(fontFamily = text),
+        bodySmall = bodySmall.copy(fontFamily = text),
+        labelLarge = labelLarge.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(fontFamily = text),
+        labelSmall = labelSmall.copy(fontFamily = text)
+    )
+}
+
+private val ClassicTypography = cockpitTypography(BarlowFamily, InterFamily)
+private val AmberTypography = cockpitTypography(BigShouldersFamily, SchibstedFamily)
+
+/** Schemat Material dla stylu Bursztyn (z palety, bez zielonych kontenerów stylu Klasycznego). */
+private fun amberScheme(p: CockpitPalette, dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = p.fill, onPrimary = p.onAccent,
+        primaryContainer = if (dark) Color(0xFF3A2C0D) else Color(0xFFFFE6B3),
+        onPrimaryContainer = if (dark) Color(0xFFFFE2A6) else Color(0xFF2A1A00),
+        secondary = p.accentSoft, onSecondary = p.onAccent,
+        secondaryContainer = if (dark) Color(0xFF2D2410) else Color(0xFFFFEFCC),
+        onSecondaryContainer = if (dark) Color(0xFFFFEBC2) else Color(0xFF2A1A00),
+        background = p.ground, onBackground = p.text,
+        surface = p.panel, onSurface = p.text,
+        surfaceVariant = p.panelHigh, onSurfaceVariant = p.textDim,
+        outline = p.line, error = p.danger, onError = Color.White
+    )
+}
+
+/** Motyw aplikacji MapZ Cockpit. */
+@Composable
+fun MotoTheme(content: @Composable () -> Unit) {
+    val mapDark = ThemeState.dark
+    val view = LocalView.current
+    SideEffect {
+        // Ikony paska stanu: ciemne na jasnej mapie (dzień), jasne na ciemnej (noc)
+        val window = (view.context as? Activity)?.window
+        if (window != null) {
+            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !mapDark
+            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = false
+        }
+    }
+    val amber = CockpitMode.amber
+    val light = CockpitMode.light
+    MaterialTheme(
+        colorScheme = when {
+            amber -> amberScheme(if (light) AmberLightPalette else AmberDarkPalette, dark = !light)
+            light -> CockpitLightColors
+            else -> CockpitColors
+        },
+        shapes = if (amber) AmberShapes else CockpitShapes,
+        typography = if (amber) AmberTypography else ClassicTypography,
+        content = content
+    )
+}

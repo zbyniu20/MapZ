@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?><!--
+   Reguły kopii zapasowej dla Androida 12 i nowszych.
+   Plik "motonav_secrets" zawiera klucz TomTom i hasło serwera tras,
+   więc nie trafia do kopii w chmurze Google. Przeniesienie z telefonu na telefon
+   (kablem) działa bez zmian.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="motonav_secrets.xml" />
+        <!-- Historia przejazdów zawiera ślady GPS: nie trafia do kopii w chmurze -->
+        <exclude domain="file" path="rides" />
+        <!-- Dane techniczne do pobrania na nowo (radary, mapy offline) -->
+        <exclude domain="file" path="cameras_server.json" />
+        <exclude domain="file" path="cameras_cache.json" />
+        <exclude domain="database" path="mbgl-offline.db" />
+        <exclude domain="file" path="mbgl-offline.db" />
+    </cloud-backup>
+</data-extraction-rules>

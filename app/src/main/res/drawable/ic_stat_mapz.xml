@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mała ikona powiadomienia (pasek stanu): znak MapZ, jednokolorowy, kadrowany ciasno do drogi i strzałki -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="76"
+    android:viewportHeight="76">
+    <group android:translateX="-19" android:translateY="-14">
+        <path
+            android:pathData="M42,84 C33,71 45,65 55,61 C67,56 66,50 66,42"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="11"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M66,17 L77,39 L66,33 L55,39 Z"
+            android:fillColor="#FFFFFF"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="2"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

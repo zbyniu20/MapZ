@@ -1,0 +1,246 @@
+package com.MapZ.app
+
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+/**
+ * Trasa jako jedna linia z płynnym gradientem krętości (niebieski → limonka → czerwony)
+ * oraz animacja „rysowania” trasy od startu do mety.
+ *
+ * Działa na warstwach „route-line”, „route-casing” i „route-glow” (źródło musi mieć lineMetrics = true).
+ */
+object RouteGradient {
+
+    private val COOL = android.graphics.Color.parseColor(CURVY_COOL)
+    private val COOL_VIVID = android.graphics.Color.parseColor("#22B5FF")   // nasycony błękit trasy w aucie: odcina się od szarych dróg
+    private val COOL_ON_DARK = android.graphics.Color.parseColor("#8FD8FF")   // jaśniejszy błękit na ciemnej mapie
+    private val MID: Int get() = android.graphics.Color.parseColor(CURVY_MID)
+    private val HOT = android.graphics.Color.parseColor(CURVY_HOT)
+    private const val FADE_M = 60.0   // na jakiej długości kolor płynnie przechodzi przed i za zakrętem
+
+    /** Cała trasa jako jedna linia (gradient potrzebuje jednej linii, a nie wielu kawałków). */
+    fun line(route: RouteResult?): FeatureCollection {
+        val pts = route?.points
+        if (pts == null || pts.size < 2) return FeatureCollection.fromFeatures(emptyList<Feature>())
+        return FeatureCollection.fromFeature(
+            Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) }))
+        )
+    }
+
+    /**
+     * Punkty gradientu: (postęp wzdłuż trasy 0..1, krętość 0..2).
+     * 0 = prosto, 1 = kręto, 2 = bardzo kręto. Liczone raz na trasę (w tle).
+     */
+    fun stops(route: RouteResult): List<Pair<Double, Double>> {
+        val eng = NavigationEngine(route)
+        val total = eng.totalM
+        if (total <= 1.0) return listOf(0.0 to 0.0, 1.0 to 0.0)
+        val curves = eng.curves
+        val step = (total / 250.0).coerceIn(15.0, 400.0)
+        val raw = ArrayList<Pair<Double, Double>>()
+        var a = 0.0
+        var j = 0
+        while (true) {
+            val along = a.coerceAtMost(total)
+            while (j < curves.size && curves[j].endAlongM + FADE_M < along) j++
+            var v = 0.0
+            var k = j
+            while (k < curves.size && curves[k].startAlongM - FADE_M <= along) {
+                val cv = curves[k]
+                val cat = if (cv.verySharp) 2.0 else 1.0
+                val d = when {
+                    along < cv.startAlongM -> cv.startAlongM - along
+                    along > cv.endAlongM -> along - cv.endAlongM
+                    else -> 0.0
+                }
+                val w = (1.0 - d / FADE_M).coerceIn(0.0, 1.0)
+                v = maxOf(v, cat * w)
+                k++
+            }
+            raw.add(along / total to v)
+            if (along >= total) break
+            a += step
+        }
+        // Zostawiamy tylko punkty, w których kolor się zmienia (granice odcinków), żeby gradient był lekki
+        val out = ArrayList<Pair<Double, Double>>()
+        for (i in raw.indices) {
+            val prev = raw.getOrNull(i - 1)?.second
+            val next = raw.getOrNull(i + 1)?.second
+            val v = raw[i].second
+            if (i == 0 || i == raw.lastIndex || prev != v || next != v) {
+                if (out.isEmpty() || raw[i].first > out.last().first) out.add(raw[i])
+            }
+        }
+        return out
+    }
+
+    /**
+     * Ustawia kolory trasy. [drawT] = jaka część trasy jest już narysowana (0..1, animacja rysowania),
+     * [passedT] = jaka część trasy jest już przejechana (0..1): ta część blednie do szarości.
+     * Cockpit: gradient krętości, miękka poświata i jasny odblask (z „głowicą” światła podczas rysowania).
+     * Klasyczny: jednolity kolor jak w Mapach Google.
+     */
+    fun apply(
+        style: Style, stops: List<Pair<Double, Double>>, drawT: Double, classic: Boolean, dark: Boolean,
+        passedT: Double = 0.0, vivid: Boolean = false
+    ) {
+        try {
+            val t = drawT.coerceIn(0.0, 1.0)
+            val passed = passedT.coerceIn(0.0, 1.0)
+            val lineExpr: Expression
+            val casingHex: String
+            if (classic) {
+                val c = android.graphics.Color.parseColor(if (dark) "#14D4F0" else "#3B2DE6")
+                lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed)
+                casingHex = if (dark) "#0B5C70" else "#1B0F9E"
+            } else {
+                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed)
+                casingHex = if (dark) "#05070A" else "#1C1F24"
+            }
+            val casing = android.graphics.Color.parseColor(casingHex)
+            val casingExpr = build(listOf(0.0 to casing, 1.0 to casing), t, passed)
+            style.getLayer("route-line")?.setProperties(PropertyFactory.lineGradient(lineExpr))
+            style.getLayer("route-glow")?.setProperties(PropertyFactory.lineGradient(lineExpr))
+            style.getLayer("route-casing")?.setProperties(PropertyFactory.lineGradient(casingExpr))
+            // Szeroka, bardzo miękka poświata i jasny odblask (tylko w wyglądzie Cockpit)
+            // Szeroka poświata nie jest odświeżana w trakcie rysowania (mniej pracy na klatkę):
+            // na starcie jest pusta, a po dojściu animacji do mety „rozkwita” w całości
+            if (t <= 0.0 || t >= 1.0) {
+                style.getLayer("route-glow-wide")?.setProperties(
+                    PropertyFactory.lineGradient(lineExpr),
+                    PropertyFactory.lineOpacity(if (classic) 0f else 0.10f)
+                )
+            }
+            style.getLayer("route-shine")?.setProperties(
+                PropertyFactory.lineGradient(if (classic) buildShine(0.0, 0.0) else buildShine(t, passed)),
+                PropertyFactory.lineOpacity(if (classic) 0f else 1f)
+            )
+        } catch (e: Exception) {
+            // Gradient to ozdoba: błąd nie może zepsuć mapy (trasa zostaje w zwykłym kolorze)
+        }
+    }
+
+    /**
+     * Kolor dla krętości 0..2: niebieski → limonka → czerwony, z płynnym przejściem.
+     * Na ciemnej (granatowej) mapie prosty odcinek jest jaśniejszym błękitem, żeby nie zlewał się z tłem.
+     */
+    private fun colorFor(v: Double, dark: Boolean, vivid: Boolean = false): Int {
+        val x = v.coerceIn(0.0, 2.0)
+        val cool = if (dark) (if (vivid) COOL_VIVID else COOL_ON_DARK) else COOL
+        return if (x <= 1.0) mix(cool, MID, x) else mix(MID, HOT, x - 1.0)
+    }
+
+    private fun mix(a: Int, b: Int, f: Double): Int {
+        fun ch(shift: Int) = (((a shr shift) and 0xFF) * (1 - f) + ((b shr shift) and 0xFF) * f).toInt().coerceIn(0, 255)
+        return android.graphics.Color.rgb(ch(16), ch(8), ch(0))
+    }
+
+    /** Kolor przejechanej części trasy: wyszarzony i półprzezroczysty. */
+    private fun dimmed(c: Int): Int {
+        val g = mixArgb(c or (0xFF shl 24), 0xFF7C828A.toInt(), 0.7)
+        return (0x99 shl 24) or (g and 0x00FFFFFF)
+    }
+
+    /** Przejechana część [0, passedT] wyszarzona, reszta bez zmian (krótkie, płynne przejście na granicy). */
+    private fun withPassed(colorStops: List<Pair<Double, Int>>, passedT: Double): List<Pair<Double, Int>> {
+        if (passedT <= 0.0005) return colorStops
+        val pp = passedT.coerceAtMost(0.999)
+        val atP = colorAt(colorStops, pp)
+        val out = ArrayList<Pair<Double, Int>>()
+        for (st in colorStops) if (st.first < pp - 0.0004) out.add(st.first to dimmed(st.second))
+        out.add((pp - 0.0004).coerceAtLeast(0.0) to dimmed(atP))
+        out.add(pp to atP)
+        for (st in colorStops) if (st.first > pp) out.add(st)
+        return out
+    }
+
+    /** Wyrażenie gradientu z przycięciem do narysowanej części [t] (dalej przezroczyście) i wyszarzeniem przejechanej. */
+    private fun build(base: List<Pair<Double, Int>>, t: Double, passedT: Double = 0.0): Expression {
+        val colorStops = if (t >= 1.0) withPassed(base, passedT) else base
+        val clear = android.graphics.Color.TRANSPARENT
+        val out = ArrayList<Pair<Double, Int>>()
+        if (t >= 1.0) {
+            out.addAll(colorStops)
+        } else if (t <= 0.0) {
+            out.add(0.0 to clear)
+            out.add(1.0 to clear)
+        } else {
+            for (s in colorStops) if (s.first < t) out.add(s)
+            out.add(t to colorAt(colorStops, t))
+            val cut = t + 0.0005
+            if (cut < 1.0) out.add(cut to clear)
+            out.add(1.0 to clear)
+        }
+        return finish(out)
+    }
+
+    /**
+     * Jasny odblask pośrodku linii: lekki biały pas wzdłuż całej trasy, a podczas rysowania
+     * świetlna „głowica” tuż za końcem rysowanej linii. Na przejechanej części odblask znika.
+     */
+    private fun buildShine(t: Double, passedT: Double): Expression {
+        val clear = android.graphics.Color.TRANSPARENT
+        val base = 0x4DFFFFFF
+        val head = 0xF2FFFFFF.toInt()
+        val out = ArrayList<Pair<Double, Int>>()
+        when {
+            t >= 1.0 && passedT > 0.0005 -> {
+                out.add(0.0 to clear)
+                out.add(passedT.coerceAtMost(0.999) to clear)
+                out.add((passedT + 0.0004).coerceAtMost(0.9995) to base)
+                out.add(1.0 to base)
+            }
+            t >= 1.0 -> {
+                out.add(0.0 to base)
+                out.add(1.0 to base)
+            }
+            t <= 0.0 -> {
+                out.add(0.0 to clear)
+                out.add(1.0 to clear)
+            }
+            else -> {
+                val a0 = (t - 0.06).coerceAtLeast(0.0)
+                out.add(0.0 to base)
+                if (a0 > 0.0) out.add(a0 to base)
+                out.add((t - 0.004).coerceAtLeast(0.0) to head)
+                out.add(t to head)
+                if (t + 0.0005 < 1.0) out.add((t + 0.0005) to clear)
+                out.add(1.0 to clear)
+            }
+        }
+        return finish(out)
+    }
+
+    /** Wartości muszą rosnąć ściśle — usuwamy duplikaty — i budujemy wyrażenie gradientu po postępie linii. */
+    private fun finish(out: List<Pair<Double, Int>>): Expression {
+        val clean = ArrayList<Pair<Double, Int>>()
+        for (s in out) if (clean.isEmpty() || s.first > clean.last().first) clean.add(s)
+        if (clean.size == 1) clean.add(1.0 to clean[0].second)
+        val exprStops = clean.map { (p, c) -> Expression.stop(p, Expression.color(c)) }.toTypedArray()
+        return Expression.interpolate(Expression.linear(), Expression.lineProgress(), *exprStops)
+    }
+
+    private fun colorAt(stops: List<Pair<Double, Int>>, t: Double): Int {
+        if (stops.isEmpty()) return android.graphics.Color.TRANSPARENT
+        var prev = stops.first()
+        for (s in stops) {
+            if (s.first >= t) {
+                val span = s.first - prev.first
+                val f = if (span <= 0.0) 0.0 else (t - prev.first) / span
+                return mixArgb(prev.second, s.second, f)
+            }
+            prev = s
+        }
+        return stops.last().second
+    }
+
+    private fun mixArgb(a: Int, b: Int, f: Double): Int {
+        fun ch(shift: Int) = (((a ushr shift) and 0xFF) * (1 - f) + ((b ushr shift) and 0xFF) * f).toInt().coerceIn(0, 255)
+        return (ch(24) shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+}
