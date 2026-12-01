@@ -53,12 +53,13 @@ object CockpitManeuverIcons {
     }
 
     /**
-     * Rondo z zaznaczonym zjazdem [exit] (1 = pierwszy w prawo, 2 = prosto, 3 = w lewo, 4+ = zawracanie): wjazd od dołu,
-     * objazd w prawo (ruch prawostronny) i wyjazd w stronę tego zjazdu. Zakładamy skrzyżowanie czteroramienne.
+     * Rondo z zaznaczonym zjazdem [exit]: wjazd od dołu, objazd w prawo (ruch prawostronny) i wyjazd pod kątem
+     * wyliczonym z numeru zjazdu ([Roundabout.sweepDeg]: 1-3 to 90°/180°/270° na rondzie czteroramiennym,
+     * większe numery to rondo z więcej ramionami, np. 4. zjazd = 288°).
      */
     private fun roundaboutShape(exit: Int): Shape {
         val cx = 0.5f; val cy = 0.58f; val r = 0.16f
-        val target = 90.0 - 90.0 * exit.coerceIn(1, 4).let { if (it == 4) 3.78 else it.toDouble() }
+        val target = Roundabout.iconAngleDeg(exit)
         val sb = StringBuilder("M 0.5 0.95 L 0.5 0.74")
         var a = 90.0
         while (a > target) {

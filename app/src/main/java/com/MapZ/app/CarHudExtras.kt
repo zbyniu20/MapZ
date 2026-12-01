@@ -276,6 +276,9 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
         badge.pulse = 0.5f
     }
 
+    /** Zwolnienie zasobów przy zniszczeniu mapy auta: nieskończona animacja pulsu musi się zatrzymać. */
+    fun release() = stopPulse()
+
     private enum class BadgeKind { CAMERA, WARNING, DOT }
 
     private class BadgeView(ctx: Context) : View(ctx) {
@@ -335,6 +338,13 @@ internal class EdgeGlowView(ctx: Context) : View(ctx) {
     private var shaderH = -1
 
     init { alpha = 0f; visibility = GONE }
+
+    /** Zatrzymuje trwającą animację i chowa poświatę (zniszczenie mapy auta). */
+    fun release() {
+        animate().cancel()
+        alpha = 0f
+        visibility = GONE
+    }
 
     /** Pokazuje albo chowa poświatę z krótką animacją. */
     fun setActive(on: Boolean) {

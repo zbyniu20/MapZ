@@ -45,7 +45,6 @@ data class AppSettings(
     val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
     val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
-    val carTheme: String = "auto",      // Android Auto: "auto" (jak dzień/noc samochodu), "dark" (zawsze ciemny) albo "light"
     val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
     val wetRoad: Boolean = false,
     val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
@@ -189,7 +188,6 @@ class AppStorage(context: Context) {
         navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
         theme = prefs.getString("set_theme", "auto") ?: "auto",
         panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
-        carTheme = prefs.getString("set_car_theme", "auto") ?: "auto",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
         wetRoad = prefs.getBoolean("set_wet", false),
         serverKey = secrets.getString(KEY_SERVER, "") ?: ""
@@ -214,7 +212,6 @@ class AppStorage(context: Context) {
             .putString("set_nav_style", s.navStyle)
             .putString("set_theme", s.theme)
             .putString("set_panel_theme", s.panelTheme)
-            .putString("set_car_theme", s.carTheme)
             .putString("set_ui_style", s.uiStyle)
             .putBoolean("set_wet", s.wetRoad)
             .apply()

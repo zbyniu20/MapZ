@@ -20,7 +20,8 @@ data class Instruction(
     val text: String,
     val sign: Int,          // rodzaj manewru (lewo, prawo, rondo, cel...)
     val distanceM: Double,  // długość odcinka po tym manewrze
-    val startIndex: Int     // numer punktu trasy, w którym jest manewr
+    val startIndex: Int,    // numer punktu trasy, w którym jest manewr
+    val timeMs: Long = 0L   // czas przejazdu odcinka po tym manewrze (pole `time` z GraphHoppera); 0 = nieznany
 ) {
     /** Numer zjazdu z autostrady. Doczytywany z OSM w tle, więc może się pojawić już po wyznaczeniu trasy. */
     @Volatile var exitNo: String? = null
@@ -180,6 +181,14 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
     val totalM: Double
     private var lastSegment = 0
 
+    // Czas z instrukcji GraphHoppera (pole `time`): skumulowany czas na początku każdej instrukcji i jej położenie na trasie.
+    // Dzięki temu czas do celu liczymy interpolacją po przejechanym dystansie, a nie proporcją długości
+    // (na autostradzie i w mieście średnie prędkości są bardzo różne).
+    private var instrAlong = DoubleArray(0)
+    private var instrCumTimeMs = LongArray(0)
+    private var instrTimeMs = LongArray(0)
+    private var instrTotalTimeMs = 0L
+
     /** Niebezpieczne zakręty na całej trasie (liczone raz, przy tworzeniu). */
     val curves: List<Curve>
 
@@ -188,7 +197,50 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             cum[i] = cum[i - 1] + Geo.distance(pts[i - 1], pts[i])
         }
         totalM = if (pts.isEmpty()) 0.0 else cum[pts.size - 1]
+        buildTimeTable()
         curves = if (!computeCurves) emptyList() else try { detectCurves() } catch (e: Exception) { emptyList() }
+    }
+
+    /** Tabela czasów z instrukcji; zostaje pusta (czas z proporcji dystansu), gdy instrukcje nie mają czasów albo są niespójne. */
+    private fun buildTimeTable() {
+        val ins = route.instructions
+        if (pts.size < 2 || ins.isEmpty() || ins.all { it.timeMs <= 0L }) return
+        var prevIdx = -1
+        for (i in ins) {
+            if (i.startIndex < 0 || i.startIndex >= pts.size || i.startIndex < prevIdx) return
+            prevIdx = i.startIndex
+        }
+        instrAlong = DoubleArray(ins.size) { cum[ins[it].startIndex] }
+        instrTimeMs = LongArray(ins.size) { ins[it].timeMs.coerceAtLeast(0L) }
+        instrCumTimeMs = LongArray(ins.size)
+        var acc = 0L
+        for (k in ins.indices) {
+            instrCumTimeMs[k] = acc
+            acc += instrTimeMs[k]
+        }
+        instrTotalTimeMs = acc
+    }
+
+    /** Czas jazdy od startu trasy do miejsca [along] (ms). */
+    private fun elapsedTimeAt(along: Double): Long {
+        if (instrTotalTimeMs <= 0L) return if (totalM > 0) (route.timeMs * (along / totalM)).toLong() else 0L
+        var lo = -1
+        var hi = instrAlong.size - 1
+        while (lo < hi) {   // ostatnia instrukcja, która zaczyna się nie dalej niż [along]
+            val mid = (lo + hi + 1) ushr 1
+            if (instrAlong[mid] <= along) lo = mid else hi = mid - 1
+        }
+        if (lo < 0) return 0L
+        val segEnd = if (lo + 1 < instrAlong.size) instrAlong[lo + 1] else totalM
+        val len = segEnd - instrAlong[lo]
+        val frac = if (len > 0.0) ((along - instrAlong[lo]) / len).coerceIn(0.0, 1.0) else 0.0
+        return instrCumTimeMs[lo] + (instrTimeMs[lo] * frac).toLong()
+    }
+
+    /** Czas jazdy z miejsca [along] do końca trasy (ms). */
+    fun remainingTimeAt(along: Double): Long {
+        val total = if (instrTotalTimeMs > 0L) instrTotalTimeMs else route.timeMs
+        return (total - elapsedTimeAt(along)).coerceAtLeast(0L)
     }
 
     /** Odległość od startu trasy do punktu o danym numerze. */
@@ -313,17 +365,19 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
     /**
      * Wywoływane przy każdej nowej pozycji GPS.
      * [heading] to kierunek jazdy w stopniach (0 = północ) albo null, gdy nie jest znany lub wiarygodny.
+     * [skipFullSearch] = true (np. w trakcie przeliczania trasy) pomija kosztowne przeszukanie całej trasy: zostaje szukanie blisko ostatniego miejsca.
+     * Trasa krótsza niż 2 punkty nie daje „dojechałeś” (to brak trasy, a nie cel).
      */
-    fun update(p: GeoPoint, heading: Double? = null): NavProgress {
+    fun update(p: GeoPoint, heading: Double? = null, skipFullSearch: Boolean = false): NavProgress {
         if (pts.size < 2) {
-            return NavProgress(0.0, 0.0, 0, null, 0.0, arrived = true)
+            return NavProgress(0.0, 0.0, 0, null, 0.0, arrived = false)
         }
         val lastIndex = pts.size - 2
 
         // Najpierw szukamy blisko miejsca, w którym byliśmy ostatnio (szybko i bez skoków)
         var best = search(p, max(0, lastSegment - 3), min(lastIndex, lastSegment + 300), heading)
         // Jeśli to daleko, przeszukujemy całą trasę
-        if (best.distance > 100) {
+        if (best.distance > 100 && !skipFullSearch) {
             val all = search(p, 0, lastIndex, heading)
             if (all.score < best.score) best = all
         }
@@ -349,9 +403,10 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             best.segment >= it.fromIndex && best.segment < it.toIndex
         }?.kmh
 
-        // Czas proporcjonalnie do dystansu, ale nie krócej niż przy stałych 110 km/h (inaczej 2 km do celu pokazywało "0 min")
+        // Czas z instrukcji (interpolacja po przejechanym dystansie); bez nich proporcjonalnie do dystansu.
+        // Nie krócej niż przy stałych 110 km/h (inaczej 2 km do celu pokazywało "0 min")
         val remainingTime = if (totalM > 0) {
-            maxOf((route.timeMs * (remaining / totalM)).toLong(), (remaining / MAX_AVG_MS).toLong() * 1000L)
+            maxOf(remainingTimeAt(along), (remaining / MAX_AVG_MS * 1000.0).toLong())
         } else 0L
 
         // Najbliższy przystanek pośredni przed nami (np. dodana stacja): licznik pokazuje najpierw drogę do niego,
@@ -360,7 +415,7 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             it.sign == Sign.VIA_REACHED && it.startIndex < cum.size && cum[it.startIndex] > along + 2
         }
         val viaDist = if (via != null) cum[via.startIndex] - along else null
-        val viaTime = if (viaDist != null && totalM > 0) (route.timeMs * (viaDist / totalM)).toLong() else 0L
+        val viaTime = if (via != null && totalM > 0) (elapsedTimeAt(cum[via.startIndex]) - elapsedTimeAt(along)).coerceAtLeast(0L) else 0L
 
         // Najbliższy niebezpieczny zakręt przed nami (do 800 m)
         val curve = curves.firstOrNull { it.startAlongM > along - 5 && it.startAlongM - along < 800 }
@@ -428,9 +483,42 @@ class AnnouncementPlanner {
     // dla każdego manewru: najwyższy etap, który już został powiedziany
     private val announced = mutableMapOf<Int, Int>()
 
+    companion object {
+        /** Zapowiedź pośrednia (tylko przy wolniejszej jeździe, np. w mieście): tyle metrów przed manewrem. */
+        const val MID_STAGE_M = 300.0
+        /** Powyżej tej prędkości (m/s, ok. 72 km/h) pomijamy zapowiedź pośrednią: na szybkiej drodze wystarczą dwie. */
+        const val MID_STAGE_MAX_SPEED_MS = 20.0
+        /** Gdy kolejny manewr jest bliżej niż tyle metrów za następnym, dopowiadamy „a następnie…”. */
+        const val THEN_SAY_M = 200.0
+
+        private val ORDINALS = mapOf(
+            1 to "pierwszy", 2 to "drugi", 3 to "trzeci", 4 to "czwarty",
+            5 to "piąty", 6 to "szósty", 7 to "siódmy", 8 to "ósmy", 9 to "dziewiąty", 10 to "dziesiąty"
+        )
+
+        /** „Na rondzie wybierz 2. zjazd” → „Na rondzie wybierz drugi zjazd” (tylko do mówienia; karta zostaje z numerem). */
+        internal fun spokenOrdinals(text: String): String =
+            Regex("""(\d+)\. zjazd""").replace(text) { m ->
+                val word = ORDINALS[m.groupValues[1].toInt()]
+                if (word != null) "$word zjazd" else m.value
+            }
+    }
+
+    /** Polecenie manewru do mówienia (bez nazw ulic): małą literą, bez odległości. */
+    private fun actionText(ins: Instruction): String = when (ins.sign) {
+        Sign.FINISH -> "cel"
+        Sign.VIA_REACHED -> "punkt pośredni"
+        else -> {
+            val base = spokenOrdinals((parseInstruction(ins.text).lead ?: ins.text)).replaceFirstChar { it.lowercase() }
+            val no = ins.exitNo
+            if (no != null && base.startsWith("zjedź zjazdem")) "$base, numer $no" else base
+        }
+    }
+
     /**
-     * Dwie krótkie zapowiedzi na manewr: z wyprzedzeniem (do 600 m) i tuż przed nim (60 m).
-     * Bez nazw ulic, żeby komunikaty były krótkie, np. „Za 300 metrów skręć w lewo”.
+     * Zapowiedzi na manewr: z wyprzedzeniem (do 1500 m), pośrednia (ok. 300 m, tylko przy wolniejszej jeździe)
+     * i tuż przed manewrem. Bez nazw ulic, żeby komunikaty były krótkie, np. „Za 300 metrów skręć w lewo”.
+     * Gdy zaraz po manewrze (mniej niż [THEN_SAY_M]) jest następny, dodajemy „a następnie…”.
      */
     fun check(progress: NavProgress, speedMs: Double = 0.0): String? {
         val ins = progress.nextInstruction ?: return null
@@ -439,8 +527,10 @@ class AnnouncementPlanner {
         // Im szybciej jedziesz, tym wcześniej mówimy: ok. 4,5 s przed manewrem i ok. 30 s wcześniej
         val nearAt = maxOf(80.0, speedMs * 4.5)
         val earlyAt = minOf(1500.0, maxOf(800.0, speedMs * 30.0))
+        val midEnabled = speedMs < MID_STAGE_MAX_SPEED_MS && MID_STAGE_M > nearAt + 40.0
         val stage = when {
-            d <= nearAt -> 2      // teraz
+            d <= nearAt -> 3      // teraz
+            midEnabled && d <= MID_STAGE_M -> 2   // pośrednia
             d <= earlyAt -> 1     // z wyprzedzeniem
             else -> 0
         }
@@ -450,20 +540,16 @@ class AnnouncementPlanner {
         if (stage <= previous) return null
         announced[ins.startIndex] = stage
 
-        val action = when (ins.sign) {
-            Sign.FINISH -> "cel"
-            Sign.VIA_REACHED -> "punkt pośredni"
-            else -> {
-                val base = (parseInstruction(ins.text).lead ?: ins.text).replaceFirstChar { it.lowercase() }
-                val no = ins.exitNo
-                if (no != null && base.startsWith("zjedź zjazdem")) "$base, numer $no" else base
-            }
-        }
+        val action = actionText(ins)
+        val then = progress.thenInstruction
+        val thenText = if (then != null && progress.thenDistanceM < THEN_SAY_M &&
+            then.sign != Sign.FINISH && then.sign != Sign.VIA_REACHED && stage >= 2
+        ) ", a następnie " + actionText(then) else ""
 
-        return if (stage == 2) {
-            if (ins.sign == Sign.FINISH) "Cel przed Tobą" else action.replaceFirstChar { it.uppercase() }
+        return if (stage == 3) {
+            if (ins.sign == Sign.FINISH) "Cel przed Tobą" else action.replaceFirstChar { it.uppercase() } + thenText
         } else {
-            "Za ${spokenDistance(d)} $action"
+            "Za ${spokenDistance(d)} $action$thenText"
         }
     }
 
@@ -483,3 +569,141 @@ fun formatDistanceShort(meters: Double): String =
     } else {
         String.format(java.util.Locale.US, "%.1f km", meters / 1000).replace('.', ',')
     }
+// ---------------------------------------------------------------------------
+// Wykrywanie zjechania z trasy i zawracania (czysta logika, testowana w OffRouteDetectorTest)
+// ---------------------------------------------------------------------------
+
+/**
+ * Decyzja po kolejnym odczycie: [NONE] = jedziemy dalej, [REROUTE] = przelicz trasę,
+ * [REROUTE_CERTAIN] = jak [REROUTE], ale zjazd jest pewny (daleko od trasy, dobry odczyt): można ominąć przejechane drogi i powiedzieć „Przeliczam trasę”.
+ */
+enum class OffRouteDecision { NONE, REROUTE, REROUTE_CERTAIN }
+
+/**
+ * Rozstrzyga, czy zjechałeś z trasy. Szum GPS (tunel, wąskie ulice, postój) nie może wywoływać przeliczania, więc:
+ * - odczyty o dokładności gorszej niż [MAX_ACCURACY_M] pomijamy;
+ * - próg zjazdu to max(40 m, 1,5 × dokładność), a na postoju (prędkość poniżej 1 m/s) max(60 m, 2 × dokładność);
+ * - zjazd uznajemy po [CONFIRM_MS] ciągłego oddalenia albo po przejechaniu [CONFIRM_M] od miejsca pierwszego odczytu poza trasą;
+ * - ścieżka „daleko od trasy, od razu” działa tylko przy znanej dokładności (a nieznanej nie ufamy);
+ * - po przerwie w odczytach dłuższej niż [GAP_MS] pierwszy odczyt dostaje karencję (pozycja po powrocie GPS bywa przesunięta);
+ * - odstęp od poprzedniego przeliczania liczymy od jego ZAKOŃCZENIA ([rerouteFinishedMs]).
+ */
+class OffRouteDetector {
+    private var offSinceMs = 0L
+    private var offStart: GeoPoint? = null
+    private var lastFixMs = 0L
+    private var uTurnSinceMs = 0L
+    private var uTurnStart: GeoPoint? = null
+
+    fun reset() {
+        offSinceMs = 0L
+        offStart = null
+        lastFixMs = 0L
+        uTurnSinceMs = 0L
+        uTurnStart = null
+    }
+
+    /** Zjazd z trasy: wołaj przy każdym odczycie, gdy nawigacja trwa i nie jest przeliczana. */
+    fun onFix(
+        nowMs: Long,
+        distanceToRouteM: Double,
+        accuracyM: Float?,
+        speedMs: Double?,
+        position: GeoPoint,
+        rerouteFinishedMs: Long
+    ): OffRouteDecision {
+        if (accuracyM != null && accuracyM > MAX_ACCURACY_M) return OffRouteDecision.NONE   // słaby odczyt: ani nie liczy się, ani nie zeruje
+        val gap = if (lastFixMs == 0L) 0L else nowMs - lastFixMs
+        lastFixMs = nowMs
+        if (gap > GAP_MS) {   // karencja jednego odczytu po przerwie
+            offSinceMs = 0L
+            offStart = null
+            return OffRouteDecision.NONE
+        }
+        val acc = (accuracyM ?: 0f).toDouble()
+        val threshold = if (speedMs != null && speedMs < 1.0) maxOf(60.0, 2.0 * acc) else maxOf(OFF_ROUTE_M, 1.5 * acc)
+        if (distanceToRouteM <= threshold) {
+            offSinceMs = 0L
+            offStart = null
+            return OffRouteDecision.NONE
+        }
+        if (offSinceMs == 0L) {
+            offSinceMs = nowMs
+            offStart = position
+        }
+        val held = nowMs - offSinceMs
+        val travelled = offStart?.let { Geo.distance(it, position) } ?: 0.0
+        val far = accuracyM != null && distanceToRouteM > maxOf(OFF_ROUTE_FAR_M, 3.0 * acc)
+        val confirmed = far || held >= CONFIRM_MS || travelled >= CONFIRM_M
+        if (!confirmed) return OffRouteDecision.NONE
+        if (rerouteFinishedMs != 0L && nowMs - rerouteFinishedMs < PAUSE_MS) return OffRouteDecision.NONE
+        val certain = distanceToRouteM >= CERTAIN_M && (accuracyM == null || accuracyM <= 30f)
+        return if (certain) OffRouteDecision.REROUTE_CERTAIN else OffRouteDecision.REROUTE
+    }
+
+    /**
+     * Zawrócenie na trasie: kierunek jazdy z GPS jest ok. 180° względem odcinka trasy przez [UTURN_MS] albo [UTURN_M],
+     * przy prędkości powyżej [UTURN_MIN_SPEED_MS]. [headingDiffDeg] to bezwzględna różnica kierunków (0..180) albo null, gdy kierunek niewiarygodny.
+     */
+    fun onHeading(nowMs: Long, headingDiffDeg: Double?, speedMs: Double?, position: GeoPoint, rerouteFinishedMs: Long): Boolean {
+        if (headingDiffDeg == null || speedMs == null || speedMs <= UTURN_MIN_SPEED_MS || headingDiffDeg < UTURN_DIFF_DEG) {
+            uTurnSinceMs = 0L
+            uTurnStart = null
+            return false
+        }
+        if (uTurnSinceMs == 0L) {
+            uTurnSinceMs = nowMs
+            uTurnStart = position
+        }
+        val held = nowMs - uTurnSinceMs
+        val travelled = uTurnStart?.let { Geo.distance(it, position) } ?: 0.0
+        if (held < UTURN_MS && travelled < UTURN_M) return false
+        if (rerouteFinishedMs != 0L && nowMs - rerouteFinishedMs < PAUSE_MS) return false
+        uTurnSinceMs = 0L
+        uTurnStart = null
+        return true
+    }
+
+    companion object {
+        const val OFF_ROUTE_M = 40.0
+        const val OFF_ROUTE_FAR_M = 120.0
+        const val MAX_ACCURACY_M = 50f
+        const val CONFIRM_MS = 3_000L
+        const val CONFIRM_M = 25.0
+        const val GAP_MS = 3_000L
+        const val PAUSE_MS = 5_000L
+        const val CERTAIN_M = 60.0
+        const val UTURN_DIFF_DEG = 150.0
+        const val UTURN_MS = 3_000L
+        const val UTURN_M = 40.0
+        const val UTURN_MIN_SPEED_MS = 3.0
+    }
+}
+
+/**
+ * Jaka część nowej trasy (0.0 do 1.0) leży w promieniu [toleranceM] od starej. Służy do rozpoznania, że przeliczona trasa
+ * to w zasadzie ta sama droga (np. krótki zjazd i powrót): wtedy nie pobieramy od nowa fotoradarów, korków i stacji.
+ * Nową trasę próbkujemy co najmniej co 100 m (najwyżej ok. 400 próbek); liczy się tylko jazda w tę samą stronę (różnica kierunków poniżej 90°).
+ */
+fun routeOverlapShare(old: RouteResult, new: RouteResult, toleranceM: Double = 25.0): Double {
+    if (old.points.size < 2 || new.points.size < 2) return 0.0
+    val oldEng = NavigationEngine(old, computeCurves = false)
+    val newEng = NavigationEngine(new, computeCurves = false)
+    if (newEng.totalM <= 0.0) return 0.0
+    val step = maxOf(100.0, newEng.totalM / 400.0)
+    var near = 0
+    var n = 0
+    var d = 0.0
+    while (d <= newEng.totalM) {
+        val pr = oldEng.update(newEng.pointAlong(d))
+        if (pr.distanceToRouteM <= toleranceM) {
+            // Ta sama droga, ale w przeciwną stronę (zawrócenie) to NIE jest zgodność: fotoradary i stacje z tamtej strony nie są „przed nami”
+            var diff = Math.abs(newEng.bearingAlong(d) - oldEng.bearingAlong(pr.alongM)) % 360.0
+            if (diff > 180.0) diff = 360.0 - diff
+            if (diff < 90.0) near++
+        }
+        n++
+        d += step
+    }
+    return if (n == 0) 0.0 else near.toDouble() / n
+}

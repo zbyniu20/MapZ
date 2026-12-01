@@ -62,6 +62,8 @@ private const val CAR_BEACON_DENSITY = 1.45f
 private val LEFT_SIGNS = setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
 /** Kafelki stacji paliw z nazwą: ta sama wielkość co latarnia, żeby były czytelne z fotela kierowcy. */
 private const val CAR_TILE_DENSITY = 2.4f
+/** Ile obrazów kafelków stacji trzymamy w stylu, zanim zaczniemy usuwać nieużywane. */
+private const val FUEL_IMAGE_KEEP = 24
 
 /**
  * Mapa na ekranie samochodu.
@@ -87,6 +89,18 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var warnView: TextView? = null
     private var edgeGlow: EdgeGlowView? = null
     private var idlePanel: CarIdlePanel? = null
+    private var altCard: CarAltOfferCard? = null
+    private var statusBanner: CarStatusBanner? = null
+    private val messageFader = MessageFader()
+    private val statusRefresh = Runnable { lastState?.let { updateOverlay(it) } }
+    // Płytki fotoradarów i latarnia: przeliczane tylko, gdy kamera naprawdę się ruszyła (>1 px), obróciła albo zmieniła zoom
+    private val motionGate = FrameMotionGate(CAR_PIXEL_RATIO.toDouble())
+    private var overlayDirty = true
+    // Obrazy kafelków stacji dodane do bieżącego stylu (żeby usuwać nieużywane i nie rosnąć w nieskończoność)
+    private val fuelImages = HashSet<String>()
+    // Dzień/noc: wynik trzymany krótko w pamięci (zamiast liczyć przy każdym odświeżeniu), unieważniany zmianą konfiguracji auta
+    private var nightCache: Boolean? = null
+    private var nightCacheAt = 0L
     private var flagKey: String? = null
     private val beaconPlacement = BeaconPlacement()
     private var beaconLatLng: LatLng? = null
@@ -150,10 +164,14 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var camPlacedKey = ""
     private var camMode = IntArray(0)      // 0 ukryty, 1 pełna plakietka, 2 odznaka (z histerezą)
 
-    // Sterowanie kamerą przyciskami na ekranie samochodu
+    // Sterowanie kamerą przyciskami i gestami na ekranie samochodu
     private var zoomOffset = 0.0
+    /** Czy kamera jedzie za pojazdem. Zmiana (gest, przegląd trasy, powrót) odświeża pasek przycisków mapy w ekranie auta. */
     var following = true
-        private set
+        private set(v) { if (field != v) { field = v; onFollowingChanged?.invoke() } }
+
+    /** Ekran auta odświeża szablon (przycisk „środek” albo „cała trasa”) po zmianie [following]. */
+    var onFollowingChanged: (() -> Unit)? = null
 
     // Podgląd tras przed startem
     private var previewRoutes: List<RouteResult> = emptyList()
@@ -174,6 +192,13 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                         0 -> return
                         else -> dismissStationPrompt()
                     }
+                }
+                // Karta „Szybsza trasa”: Zmień / Ignoruj (stuknięcie obok niej nic nie zmienia, propozycja wygaśnie sama)
+                when (altCard?.hit(x, y)) {
+                    1 -> { NavSession.acceptAlternative(); return }
+                    2 -> { NavSession.dismissAlternative(); return }
+                    0 -> return
+                    else -> Unit
                 }
                 val m = map ?: return
                 val stations = lastFuel ?: return
@@ -205,8 +230,23 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             try { destroyMap() } catch (e: Exception) { }
         }
 
+        // Gesty (Android Auto z ekranem dotykowym i tryb przesuwania z przycisku PAN): ręczna kamera wyłącza śledzenie,
+        // a po ok. 12 s bez dotyku kamera wraca do jazdy jak po „całej trasie”
+        override fun onScroll(distanceX: Float, distanceY: Float) {
+            try { panBy(distanceX, distanceY) } catch (e: Exception) { }
+        }
+
+        override fun onFling(velocityX: Float, velocityY: Float) {
+            try { flingBy(velocityX, velocityY) } catch (e: Exception) { }
+        }
+
+        override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
+            try { scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
+        }
+
         override fun onVisibleAreaChanged(visibleArea: Rect) {
             this@CarMapRenderer.visibleArea = visibleArea
+            overlayDirty = true
             placeOverlay()
             lastState?.let { update(it) }
             if (previewRoutes.isNotEmpty()) {
@@ -226,6 +266,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         background.shutdownNow()
     }
 
+    /** Samochód zmienił konfigurację (np. tryb dzień/noc): przeliczamy motyw i odświeżamy mapę. */
+    fun onCarConfigurationChanged() {
+        nightCache = null
+        lastState?.let { update(it) }
+    }
+
     /** Ustawienia z pamięci podręcznej (odczyt z dysku co kilka sekund, a nie przy każdym odświeżeniu). */
     private fun settings(force: Boolean = false): AppSettings {
         val now = android.os.SystemClock.uptimeMillis()
@@ -238,8 +284,24 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     // Sterowanie z przycisków na ekranie samochodu
     // ---------------------------------------------------------------
 
-    fun zoomIn() { zoomOffset = (zoomOffset + 1).coerceAtMost(4.0); lastState?.let { update(it) } }
-    fun zoomOut() { zoomOffset = (zoomOffset - 1).coerceAtLeast(-6.0); lastState?.let { update(it) } }
+    /** Przycisk „+”: w jeździe zmienia przesunięcie zoomu śledzenia, przy ręcznej kamerze przybliża wprost mapę. */
+    fun zoomIn() = zoomStep(1.0)
+
+    /** Przycisk „−”. */
+    fun zoomOut() = zoomStep(-1.0)
+
+    private fun zoomStep(delta: Double) {
+        if (following && previewRoutes.isEmpty()) {
+            zoomOffset = (zoomOffset + delta).coerceIn(-6.0, 4.0)
+            lastState?.let { update(it) }
+        } else {
+            val m = map ?: return
+            if (previewRoutes.isEmpty()) scheduleAutoRecenter()
+            m.animateCamera(CameraUpdateFactory.zoomBy(delta), 250)
+            overlayDirty = true
+        }
+    }
+
     fun recenter() {
         handler.removeCallbacks(autoRecenter)
         following = true
@@ -249,12 +311,67 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     /** Podgląd całej trasy. Po chwili kamera sama wraca do jazdy, jak w Mapach Google. */
     fun overview() {
-        following = false
-        handler.removeCallbacks(autoRecenter)
-        handler.postDelayed(autoRecenter, 12_000L)
         val r = lastState?.route ?: return
+        startManualCamera()
         fitBounds(r.points)
     }
+
+    private fun scheduleAutoRecenter() {
+        handler.removeCallbacks(autoRecenter)
+        handler.postDelayed(autoRecenter, 12_000L)
+    }
+
+    /**
+     * Przejście na ręczną kamerę: wyłącza śledzenie i od razu przekazuje to followerowi (bez tego jego ostatni cel
+     * nadal miałby „ruszaj kamerą” i ciągnął mapę z powrotem pod pojazd), a po 12 s wraca do jazdy.
+     */
+    private fun startManualCamera() {
+        val wasFollowing = following
+        following = false
+        if (previewRoutes.isEmpty()) scheduleAutoRecenter()
+        if (wasFollowing) lastState?.let { update(it) }
+    }
+
+    /** Tryb przesuwania z przycisku PAN (auta bez ekranu dotykowego): włączony zwalnia śledzenie, wyłączony wraca do jazdy. */
+    fun onPanMode(active: Boolean) {
+        if (active) startManualCamera() else recenter()
+    }
+
+    /** Środek mapy po przesunięciu o (dx, dy) pikseli ekranu (MapLibre nie ma scrollBy, więc przez rzutowanie). */
+    private fun scrolledCenter(m: MapLibreMap, dx: Float, dy: Float): LatLng? {
+        val target = m.cameraPosition.target ?: return null
+        val c = m.projection.toScreenLocation(target)
+        return m.projection.fromScreenLocation(android.graphics.PointF(c.x + dx, c.y + dy))
+    }
+
+    private fun panBy(dx: Float, dy: Float) {
+        val m = map ?: return
+        startManualCamera()
+        scrolledCenter(m, dx, dy)?.let { m.moveCamera(CameraUpdateFactory.newLatLng(it)) }
+        overlayDirty = true
+    }
+
+    private fun flingBy(vx: Float, vy: Float) {
+        val m = map ?: return
+        startManualCamera()
+        // Prędkość w px/s: kamera jedzie w stronę przeciwną do ruchu palca, wyhamowując przez pół sekundy
+        scrolledCenter(m, -vx * 0.25f, -vy * 0.25f)?.let { m.animateCamera(CameraUpdateFactory.newLatLng(it), 500) }
+        overlayDirty = true
+    }
+
+    private fun scaleBy(fx: Float, fy: Float, factor: Float) {
+        val m = map ?: return
+        if (factor <= 0f || factor.isNaN()) return
+        startManualCamera()
+        val amount = Math.log(factor.toDouble()) / Math.log(2.0)
+        // Brak punktu skupienia (-1) to zoom względem środka widocznego obszaru
+        if (fx < 0f || fy < 0f) m.moveCamera(CameraUpdateFactory.zoomBy(amount))
+        else m.moveCamera(CameraUpdateFactory.zoomBy(amount, android.graphics.Point(fx.toInt(), fy.toInt())))
+        overlayDirty = true
+    }
+
+    /** Odczyt dla szablonu: czy auto ma pokazać przycisk „wyśrodkuj” (ręczna kamera) zamiast „cała trasa”. */
+    val manualCamera: Boolean get() = !following
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastNavigating = false
@@ -398,7 +515,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
         warnView = warn
         val stack = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val alt = CarAltOfferCard(ctx, density)
+        val status = CarStatusBanner(ctx, density)
         stack.addView(top.view, LinearLayout.LayoutParams(-2, -2))
+        stack.addView(alt.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        stack.addView(status.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         stack.addView(lanes.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         stack.addView(warn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         stack.addView(hazard.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
@@ -406,6 +527,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             Gravity.TOP or Gravity.START))
         topStack = stack
         laneRow = lanes
+        altCard = alt
+        statusBanner = status
+        motionGate.reset()
+        overlayDirty = true
 
         pres.setContentView(root)
         pres.show()
@@ -423,6 +548,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             map = m
             m.uiSettings.isCompassEnabled = false
             m.addOnCameraIdleListener { scheduleViewFuel() }
+            m.addOnCameraMoveListener { try { placementTick(m) } catch (e: Exception) { } }
             m.cameraPosition = CameraPosition.Builder().target(LatLng(52.2297, 21.0122)).zoom(8.0).build()
 
             loadStyle(m)
@@ -430,16 +556,24 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     }
 
     /**
-     * Styl mapy zgodny z trybem dzień/noc samego Android Auto (samochód sygnalizuje go sam: np. po włączeniu świateł),
-     * a nie z zegarem telefonu. Noc to ten sam pełny styl co dzień, tylko w ciemnej palecie (jak na telefonie).
+     * Noc na ekranie samochodu: ten sam motyw co na telefonie (Ustawienia → Motyw, w trybie Auto według słońca w miejscu
+     * pozycji i dniu roku), a nie sygnał dzień/noc z samego Android Auto. Noc to ten sam pełny styl co dzień, tylko w ciemnej
+     * palecie. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana motywu w telefonie dociera do auta
+     * po chwili.
      */
-    /** Noc na ekranie samochodu: z Ustawień (Android Auto: Ciemny / Jasny) albo, w trybie Auto, z samochodu. */
     private fun carNight(): Boolean {
-        // Ten sam motyw co telefon (Ustawienia: Motyw): w trybie Auto według słońca w miejscu, gdzie jesteśmy
-        val loc = NavSession.state.value.location
-        val now = System.currentTimeMillis()
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        return SunTimes.isDark(settings(force = false).theme, now, loc?.lat?.let { Math.round(it * 2) / 2.0 }, loc?.lon?.let { Math.round(it * 2) / 2.0 }, hour)
+        val now = android.os.SystemClock.uptimeMillis()
+        val c = nightCache
+        if (c != null && now - nightCacheAt < 1000L) return c
+        val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
+        val loc = lastState?.location
+        val v = CarNight.resolve(
+            settings().theme, wall, loc?.lat, loc?.lon,
+            java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
+        )
+        nightCache = v
+        nightCacheAt = now
+        return v
     }
 
     private fun loadStyle(m: MapLibreMap) {
@@ -461,6 +595,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             follower.refresh()
             lastState?.let { update(it) }
             scheduleViewFuel()
+            // Podgląd tras przeżywa przeładowanie stylu albo nową powierzchnię: ustawiamy kadr jeszcze raz
+            if (previewRoutes.isNotEmpty()) {
+                handler.removeCallbacks(refitPreview)
+                handler.postDelayed(refitPreview, 300L)
+            }
         }
     }
 
@@ -563,6 +702,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     /** Po zatrzymaniu kamery (bez nawigacji) szukamy stacji w kadrze, jak na telefonie. */
     private fun scheduleViewFuel() {
         handler.removeCallbacks(refreshViewFuel)
+        handler.removeCallbacks(retryViewFuel)
         if (lastNavigating || !settings().showFuel) {
             if (viewFuel.isNotEmpty()) { viewFuel = emptyList(); lastState?.let { update(it) } }
             return
@@ -581,8 +721,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val found = try { PoiSearch.fuelInView(st, m.projection.visibleRegion.latLngBounds) } catch (e: Exception) { emptyList() }
         if (found != viewFuel) { viewFuel = found; lastState?.let { update(it) } }
         // Kafelki mogą jeszcze się doczytywać: druga próba po chwili, gdy pierwsza nic nie znalazła
-        if (found.isEmpty() && attempt == 0) handler.postDelayed({ loadViewFuel(1) }, 900L)
+        if (found.isEmpty() && attempt == 0) handler.postDelayed(retryViewFuel, 900L)
     }
+
+    private val retryViewFuel = Runnable { loadViewFuel(1) }
 
     /** Po nowym stylu wszystko trzeba narysować od zera. */
     private fun resetDrawn() {
@@ -596,6 +738,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         navLook = null
         lastFuel = null
         lastCameras = null
+        fuelImages.clear()      // nowy styl nie ma obrazów poprzedniego
+        overlayDirty = true
     }
 
     // ---------------------------------------------------------------
@@ -663,17 +807,26 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
         if (fuel != lastFuel) {
             lastFuel = fuel
+            val used = HashSet<String>()
             st.getSourceAs<GeoJsonSource>(MapLayers.FUEL_SOURCE)?.setGeoJson(
                 FeatureCollection.fromFeatures(fuel.map { s ->
                     // Kafelek z nazwą stacji: obraz robimy raz na nazwę
                     val img = "fuel-tile-${s.name}"
+                    used.add(img)
                     if (st.getImage(img) == null) st.addImage(img, FuelTile.bitmap(carContext, s.name, CAR_TILE_DENSITY * carScale))
+                    fuelImages.add(img)
                     Feature.fromGeometry(Point.fromLngLat(s.point.lon, s.point.lat)).also { f ->
                         f.addStringProperty("name", s.name)
                         f.addStringProperty("img", img)
                     }
                 })
             )
+            // Przy jeździe po wielu miejscowościach obrazów stacji przybywa: nieużywane (poza bieżącym zestawem) usuwamy
+            if (fuelImages.size > FUEL_IMAGE_KEEP) {
+                val stale = fuelImages.filter { it !in used }
+                stale.forEach { try { st.removeImage(it) } catch (e: Exception) { } }
+                fuelImages.removeAll(stale.toSet())
+            }
         }
         val cameras = if (settings.cameraWarnings) state.cameras else emptyList()
         vehicleAlongM = if (state.navigating) state.progress?.alongM else null
@@ -899,8 +1052,23 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 )
             )
         }
-        updateCameraTiles(m)
-        updateBeaconVisibility(m)
+        placementTick(m)
+    }
+
+    /**
+     * Płytki fotoradarów i latarnię przeliczamy tylko po realnym ruchu kamery (>1 px, obrót, zoom, pochylenie)
+     * albo gdy zmieniły się karty i obszar widoczny (overlayDirty): postój nie kosztuje rzutowania punktów co klatkę.
+     * Wołane z klatki ruchu i z odbiornika ruchu kamery (gesty, przybliżanie przyciskami, animacje).
+     */
+    private fun placementTick(m: MapLibreMap) {
+        val cp = m.cameraPosition
+        val target = cp.target
+        val moved = target != null && motionGate.changed(target.latitude, target.longitude, cp.zoom, cp.bearing, cp.tilt)
+        if (moved || overlayDirty) {
+            overlayDirty = false
+            updateCameraTiles(m)
+            updateBeaconVisibility(m)
+        }
     }
 
     /** Latarnia „Potem …” chowa się, gdy wypada pod kartą (manewr, panel, pasy) albo poza ekranem: nigdy ucięta. */
@@ -915,7 +1083,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val rect = android.graphics.RectF(left, p.y - h, left + w, p.y)
         val origin = IntArray(2).also { mv.getLocationInWindow(it) }
         val pad = if (beaconHiddenNow) 16f * mv.resources.displayMetrics.density else 0f   // histereza: wraca dopiero z zapasem
-        val under = listOfNotNull(topCard?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
+        val under = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
             .filter { it.visibility == View.VISIBLE && it.width > 0 }
             .any { v ->
                 val l = IntArray(2).also { v.getLocationInWindow(it) }
@@ -946,7 +1114,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             return
         }
         val origin = IntArray(2).also { mv.getLocationInWindow(it) }
-        val cards = listOfNotNull(topCard?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
+        val cards = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
             .filter { it.visibility == View.VISIBLE && it.width > 0 }
             .map { v ->
                 val l = IntArray(2).also { v.getLocationInWindow(it) }
@@ -986,10 +1154,20 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Jasny panel albo ciemny: to samo ustawienie co na telefonie
         // Panele: ciemne w nocy, jasne w dzień (zgodnie z mapą), niezależnie od wyglądu paneli na telefonie
         val light = !carNight()
-        // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu)
+        // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu).
+        // Globalnego CockpitMode.light nie ruszamy: auto ma własny dzień/noc, a widoki auta dostają [light] wprost,
+        // więc nie przestawiamy palety telefonu.
         CockpitMode.amber = settings(force = false).uiStyle == "amber"
-        CockpitMode.light = light
+        overlayDirty = true     // karty mogły zmienić rozmiar albo widoczność: ponowne rozmieszczenie płytek
         topCard?.update(state, light)
+        altCard?.update(state, light)
+        // Komunikat sesji (z wygaszaniem po stronie auta), brak GPS, brak sieci, problem z usługą w tle
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        val visibleMsg = messageFader.visible(state.message ?: NavForegroundService.issue.value, nowMs)
+        val banner = CarStatusPicker.pick(if (state.navigating) visibleMsg else null, state.navigating, state.gpsStale, state.online)
+        statusBanner?.update(banner, light, (420 * (topStack?.resources?.displayMetrics?.density ?: carScale)).toInt())
+        handler.removeCallbacks(statusRefresh)
+        if (visibleMsg != null) handler.postDelayed(statusRefresh, messageFader.remainingMs(nowMs) + 50L)
         // W podglądzie tras panel z wariantami zajmuje lewą stronę, więc karta „Dokąd jedziemy?” wystawałaby zza niego
         topCard?.view?.visibility = if (previewRoutes.isEmpty()) View.VISIBLE else View.GONE
         tripPanel?.update(state, light)
@@ -1022,11 +1200,22 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val top = (area?.top ?: 0) + pad
         val right = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + pad
         val bottom = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + pad
-        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
+        // Jawnie bearing=0 i tilt=0: przy pochylonej kamerze jazdy domyślne dopasowanie liczyło środek z perspektywy
+        // i lądowało daleko od trasy (w teście przegląd pokazał jezioro we Francji zamiast trasy w Holandii)
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 0.0, 0.0, left, top, right, bottom), 800)
     }
 
     private fun destroyMap() {
         follower.stop()
+        // Odroczone zadania (powiadomienie o stacji, ponowne dopasowanie kadru, autowyśrodkowanie, odświeżenie paska stanu)
+        // nie mogą odpalić się na widokach, których już nie ma
+        handler.removeCallbacksAndMessages(null)
+        // Animacje widoków zatrzymujemy przed zerowaniem referencji, inaczej żyłyby dalej bez ekranu
+        tripPanel?.release()
+        hazardPill?.release()
+        edgeGlow?.release()
+        stationPrompt?.hide()
+        promptStation = null
         mapView?.let {
             it.onPause()
             it.onStop()
@@ -1048,5 +1237,14 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         topStack = null
         overlayBox = null
         warnView = null
+        edgeGlow = null
+        stationPrompt = null
+        idlePanel = null
+        altCard = null
+        statusBanner = null
+        beaconLatLng = null
+        // Autowyśrodkowanie poszło razem z zadaniami: nowa powierzchnia startuje w trybie jazdy
+        following = true
+        zoomOffset = 0.0
     }
 }

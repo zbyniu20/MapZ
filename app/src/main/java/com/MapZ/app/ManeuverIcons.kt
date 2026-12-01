@@ -18,10 +18,11 @@ object ManeuverIcons {
 
     private val cache = mutableMapOf<String, Bitmap>()
 
-    fun bitmap(sign: Int, sizePx: Int, color: Int = android.graphics.Color.WHITE): Bitmap =
-        cache.getOrPut("$sign-$sizePx-$color") { draw(sign, sizePx, color) }
+    /** [roundExit] > 0: ikona ronda z wyjazdem pod kątem wyliczonym z numeru zjazdu (0 = ogólna ikona ronda). */
+    fun bitmap(sign: Int, sizePx: Int, color: Int = android.graphics.Color.WHITE, roundExit: Int = 0): Bitmap =
+        cache.getOrPut("$sign-$sizePx-$color-$roundExit") { draw(sign, sizePx, color, roundExit) }
 
-    private fun draw(sign: Int, sizePx: Int, color: Int): Bitmap {
+    private fun draw(sign: Int, sizePx: Int, color: Int, roundExit: Int = 0): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = sizePx.toFloat()
@@ -95,8 +96,16 @@ object ManeuverIcons {
             Sign.ROUNDABOUT -> {
                 // Rondo (ruch prawostronny): wjazd od dołu, objazd w prawo, wyjazd do góry
                 c.drawCircle(0.5f * s, 0.5f * s, 0.2f * s, faint)
-                val pts = listOf(pt(0.5f, 0.95f)) + arc(0.5f, 0.5f, 0.2f, 90f, -90f) + listOf(pt(0.5f, 0.12f))
-                line(pts, stroke, true)
+                if (roundExit > 0) {
+                    // Wyjazd pod prawdziwym kątem: łuk od wjazdu (dół) do zjazdu, potem ramię na zewnątrz ronda
+                    val target = Roundabout.iconAngleDeg(roundExit).toFloat()
+                    val rad = Math.toRadians(target.toDouble())
+                    val out = pt(0.5f + 0.42f * cos(rad).toFloat(), 0.5f + 0.42f * sin(rad).toFloat())
+                    line(listOf(pt(0.5f, 0.95f)) + arc(0.5f, 0.5f, 0.2f, 90f, target, 24) + listOf(out), stroke, true)
+                } else {
+                    val pts = listOf(pt(0.5f, 0.95f)) + arc(0.5f, 0.5f, 0.2f, 90f, -90f) + listOf(pt(0.5f, 0.12f))
+                    line(pts, stroke, true)
+                }
             }
             Sign.FINISH -> {
                 line(listOf(pt(0.32f, 0.92f), pt(0.32f, 0.12f)), stroke, false)
