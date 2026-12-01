@@ -398,7 +398,7 @@ private fun ClassicManeuverCard(
                 // Strzałka i pod nią odległość do skrętu (duża, czytelna z daleka)
                 Column(horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.width(if (land) 84.dp else 108.dp)) {
-                    ManeuverIcon(sign, if (land) 46 else 64)
+                    ManeuverIcon(sign, if (land) 46 else 64, kind = if (arrived) 0 else rampKind(next?.text, sign))
                     if (progress != null && !arrived) {
                         NavFitText(
                             formatDistanceShort(progress.distanceToNextM), Color.White,
@@ -449,7 +449,7 @@ private fun ClassicManeuverCard(
                 ) {
                     Text("Potem", color = Color.White, fontSize = if (land) 18.sp else 23.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.width(12.dp))
-                    ManeuverIcon(then.sign, if (land) 28 else 36)
+                    ManeuverIcon(then.sign, if (land) 28 else 36, kind = rampKind(then.text, then.sign))
                 }
             }
         }

@@ -2138,6 +2138,17 @@ fun MapScreen(mapView: MapView) {
         )
     }
 
+    // Nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”): skan punktów liczony tylko przy zmianie przystanku,
+    // a nie przy każdym odczycie GPS (remember z kluczem stopIdx)
+    val stopIdx = nav.progress?.stopPointIndex ?: -1
+    val stopLabel = remember(stopIdx, nav.route, nav.waypoints) {
+        stopIdx.takeIf { it >= 0 }
+            ?.let { idx -> nav.route?.points?.getOrNull(idx) }
+            ?.let { pt ->
+                nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
+                    ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
+            }
+    }
     // Dodatki ekranu nawigacji (kompas, brak GPS / sieci, pominięcie przystanku, czas dojazdu z korkami)
     val hasStop = nav.progress?.stopDistanceM != null
     val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop) {
@@ -2344,12 +2355,7 @@ fun MapScreen(mapView: MapView) {
                                             if (h > 0 && (topStackBasePx == 0 || h < topStackBasePx)) topStackBasePx = h
                                         },
                                         // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
-                                        stopLabel = nav.progress?.stopPointIndex?.takeIf { it >= 0 }
-                                            ?.let { idx -> nav.route?.points?.getOrNull(idx) }
-                                            ?.let { pt ->
-                                                nav.waypoints.dropLast(1).minByOrNull { Geo.distance(it.point, pt) }
-                                                    ?.takeIf { Geo.distance(it.point, pt) < 400.0 }?.label
-                                            },
+                                        stopLabel = stopLabel,
                                         classic = classicNav,
                                         trafficHindrance = nav.trafficHindrance,
                                         extras = navExtras,
