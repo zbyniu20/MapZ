@@ -201,6 +201,12 @@ class NavigationEngineTest {
         assertEquals(0.0, routeOverlapShare(a, far), 0.01)
     }
 
+    @Test fun routeOverlapShare_reversedDirection_isNotOverlap() {
+        val a = straight(2000)
+        val back = RouteResult(a.points.reversed(), 2000.0, 60_000, emptyList())
+        assertEquals(0.0, routeOverlapShare(a, back), 0.05)
+    }
+
     // --- kierunek jazdy przy trasie tam i z powrotem ---
 
     @Test fun update_outAndBackRoute_headingPicksCorrectLeg() {

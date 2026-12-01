@@ -683,7 +683,7 @@ class OffRouteDetector {
 /**
  * Jaka część nowej trasy (0.0 do 1.0) leży w promieniu [toleranceM] od starej. Służy do rozpoznania, że przeliczona trasa
  * to w zasadzie ta sama droga (np. krótki zjazd i powrót): wtedy nie pobieramy od nowa fotoradarów, korków i stacji.
- * Nową trasę próbkujemy co najmniej co 100 m (najwyżej ok. 400 próbek).
+ * Nową trasę próbkujemy co najmniej co 100 m (najwyżej ok. 400 próbek); liczy się tylko jazda w tę samą stronę (różnica kierunków poniżej 90°).
  */
 fun routeOverlapShare(old: RouteResult, new: RouteResult, toleranceM: Double = 25.0): Double {
     if (old.points.size < 2 || new.points.size < 2) return 0.0
@@ -695,7 +695,13 @@ fun routeOverlapShare(old: RouteResult, new: RouteResult, toleranceM: Double = 2
     var n = 0
     var d = 0.0
     while (d <= newEng.totalM) {
-        if (oldEng.update(newEng.pointAlong(d)).distanceToRouteM <= toleranceM) near++
+        val pr = oldEng.update(newEng.pointAlong(d))
+        if (pr.distanceToRouteM <= toleranceM) {
+            // Ta sama droga, ale w przeciwną stronę (zawrócenie) to NIE jest zgodność: fotoradary i stacje z tamtej strony nie są „przed nami”
+            var diff = Math.abs(newEng.bearingAlong(d) - oldEng.bearingAlong(pr.alongM)) % 360.0
+            if (diff > 180.0) diff = 360.0 - diff
+            if (diff < 90.0) near++
+        }
         n++
         d += step
     }

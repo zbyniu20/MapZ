@@ -115,7 +115,9 @@ object NavSession {
     private const val BEARING_VALID_MS = 20_000L  // tyle kierunek jazdy zostaje „znany” bez nowego wiarygodnego odczytu
     private const val STALE_FIX_MS = 3_000L       // tyle bez odczytu GPS = brak fixa (tunel): liczymy pozycję z prędkości
     private const val DEAD_RECKONING_MAX_MS = 45_000L   // najdłużej tyle przesuwamy postęp po trasie bez GPS
+    private const val DEAD_RECKONING_STOP_BEFORE_END_M = 60.0   // pozycji szacowanej nie przesuwamy bliżej celu (nie kończymy jazdy „na oko”)
     private const val LAST_KNOWN_MAX_AGE_MS = 120_000L  // starszej ostatniej pozycji systemu nie używamy
+    private const val MAX_FIX_AGE_S = 1.0        // wiek odczytu liczony do wyprzedzenia znacznika najwyżej tyle (przy 30 m/s to już 30 m)
     private const val ALTITUDE_SAMPLE_MS = 5_000L // wysokość przeliczamy co tyle (konwerter jest kosztowny)
     private const val ACTIVE_ROUTE_FILE = "active_route.json"   // trasa aktywnej nawigacji (wznowienie bez sieci)
     private const val RECORDING_TMP_FILE = "recording_tmp.csv"  // przyrostowy zapis nagrywanego przejazdu
@@ -291,7 +293,7 @@ object NavSession {
         gpsFixMs = nowMs
         val here = GeoPoint(location.latitude, location.longitude)
         // Wiek odczytu: GPS podaje pozycję sprzed kilkudziesięciu do kilkuset ms
-        lastFixAgeS = ((android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1e9).coerceIn(0.0, 3.0)
+        lastFixAgeS = ((android.os.SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1e9).coerceIn(0.0, MAX_FIX_AGE_S)
         val elapsedMs = android.os.SystemClock.elapsedRealtime()
         // Prędkość: z odczytu, a gdy odbiornik jej nie podaje, z przemieszczenia od poprzedniego odczytu
         val speedMs: Double? = if (location.hasSpeed()) location.speed.toDouble() else {
@@ -878,14 +880,14 @@ object NavSession {
     /** Zapisuje całą trasę aktywnej nawigacji do pliku (w tle): po ubiciu procesu bez sieci wznowimy jazdę bez pytania serwera. */
     private fun persistRoute(route: RouteResult) {
         val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
-        scope.launch(Dispatchers.IO) {
+        scope.launch(fileDispatcher) {
             try { file.writeText(RouteApi.serialize(route)) } catch (e: Exception) { }
         }
     }
 
     private fun deleteRouteFile() {
         val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
-        scope.launch(Dispatchers.IO) {
+        scope.launch(fileDispatcher) {
             try { file.delete() } catch (e: Exception) { }
         }
     }
@@ -934,7 +936,7 @@ object NavSession {
         val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
         val job = scope.launch {
             try {
-                val cached = withContext(Dispatchers.IO) {
+                val cached = withContext(fileDispatcher) {
                     try { if (file.exists()) RouteApi.deserialize(file.readText()) else null } catch (e: Exception) { null }
                 }
                 planJob = null
@@ -1207,7 +1209,7 @@ object NavSession {
         // Warunek „blisko” liczy się tylko, gdy jesteśmy też w pobliżu miejsca tego punktu na trasie (±150 m):
         // trasa potrafi przejść obok punktu, który leży na innym jej odcinku (pętle, powroty), i wtedy to nie jest zaliczenie.
         var passedVia = false
-        while (remaining.size > 1) {
+        while (!synthetic && remaining.size > 1) {   // pozycja szacowana bez GPS nie zalicza punktów (tego nie da się cofnąć)
             val viaAlong = viaAlongs.getOrNull(0)
             val passedOnRoute = viaAlong != null && pr.alongM >= viaAlong - 25.0
             val alongNear = viaAlong == null || viaAlong == Double.MAX_VALUE || Math.abs(pr.alongM - viaAlong) <= 150.0
@@ -1224,9 +1226,11 @@ object NavSession {
         if (next.stopsAhead.size != remaining.size - 1) next = next.copy(stopsAhead = remaining.dropLast(1).toList())
 
         // GPS często staje 30-50 m przed celem: po chwili postoju (albo po dłuższym czasie blisko celu) kończymy nawigację sami
-        if (pr.remainingM < NavTuning.ARRIVE_NEAR_M) { if (nearEndSince == 0L) nearEndSince = nowMs } else nearEndSince = 0L
-        val finishedNear = NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, nowMs, speed)
-        if (pr.arrived || finishedNear) {
+        if (!synthetic) {
+            if (pr.remainingM < NavTuning.ARRIVE_NEAR_M) { if (nearEndSince == 0L) nearEndSince = nowMs } else nearEndSince = 0L
+        }
+        val finishedNear = !synthetic && NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, nowMs, speed)
+        if (!synthetic && (pr.arrived || finishedNear)) {
             nearEndSince = 0L
             _state.value = next.copy(arrived = true)
             say("Jesteś u celu", important = true)
@@ -1954,8 +1958,9 @@ object NavSession {
             update { it.copy(online = Net.isOnline(app)) }
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
-                    val ok = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    // Tylko INTERNET (jak Net.isOnline): „zwalidowana” bywa fałszywie niespełniona (prywatny DNS, VPN),
+                    // a nieudane zapytanie i tak kończy się przerwą przed kolejną próbą
+                    val ok = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     scope.launch { setOnline(ok) }
                 }
 
@@ -2014,7 +2019,7 @@ object NavSession {
                 if (!st.gpsStale) update { it.copy(gpsStale = true) }
                 if (ageMs > DEAD_RECKONING_MAX_MS || lastSpeedMs < 1.0) continue
                 if (baseAlong == null) baseAlong = st.progress?.alongM ?: continue
-                val along = (baseAlong + lastSpeedMs * ageMs / 1000.0).coerceAtMost(eng.totalM - 5.0)
+                val along = (baseAlong + lastSpeedMs * ageMs / 1000.0).coerceAtMost((eng.totalM - DEAD_RECKONING_STOP_BEFORE_END_M).coerceAtLeast(0.0))
                 handleLocation(eng.pointAlong(along), eng.bearingAlong(along), (lastSpeedMs * 3.6).toInt(), null, synthetic = true)
             }
         }
@@ -2025,6 +2030,10 @@ object NavSession {
     // =================================================================
 
     private val recordFileLock = Any()
+
+    /** Operacje na plikach (trasa aktywna, nagranie) idą jedna po drugiej: kasowanie po starcie nie może wyprzedzić zapisu. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val fileDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     /** Dopisuje nowe punkty nagrania do pliku tymczasowego (co ok. 30 s albo na żądanie). */
     private fun flushRecording(force: Boolean) {
@@ -2042,20 +2051,22 @@ object NavSession {
         lastRecordFlushMs = now
         val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
         val text = sb.toString()
-        scope.launch(Dispatchers.IO) {
+        scope.launch(fileDispatcher) {
             try { synchronized(recordFileLock) { file.appendText(text) } } catch (e: Exception) { }
         }
     }
 
     private fun deleteRecordingTmp() {
         val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
-        try { synchronized(recordFileLock) { file.delete() } } catch (e: Exception) { }
+        scope.launch(fileDispatcher) {
+            try { synchronized(recordFileLock) { file.delete() } } catch (e: Exception) { }
+        }
     }
 
     /** Po ubiciu procesu w trakcie nagrywania: zapisujemy to, co zdążyło trafić do pliku, jako przejazd. */
     private fun recoverRecording() {
         val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
-        scope.launch(Dispatchers.IO) {
+        scope.launch(fileDispatcher) {
             try {
                 if (!file.exists()) return@launch
                 val pts = synchronized(recordFileLock) { file.readLines() }.mapNotNull { line ->

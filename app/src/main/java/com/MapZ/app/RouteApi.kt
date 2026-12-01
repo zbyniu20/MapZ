@@ -58,7 +58,8 @@ object RouteApi {
             try {
                 return routeOnce(waypoints, profile, avoid, blocked, used, headings)
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
+                // Błędy sieci i serwera (IOException) nie są „odrzuceniem funkcji”: ponawianie całego łańcucha tylko mnożyłoby czekanie
+                if (e is kotlinx.coroutines.CancellationException || e is java.io.IOException) throw e
                 extrasSupported = extrasBefore
             }
         }
@@ -72,7 +73,8 @@ object RouteApi {
         val sequential = try {
             routeBySegments(waypoints, profile, avoid, blocked, used)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
+            // Dopracowanie trasy odcinek po odcinku jest dodatkiem: gdy się nie uda (także przez sieć), zostaje już policzona pierwsza trasa
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
         if (sequential != null) {
@@ -97,7 +99,7 @@ object RouteApi {
         sendWithFallback { ex -> baseBody(waypoints, profile, avoid, blocked, ex, used, headings) }
     } catch (e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
-        if (e is RouteServerException) throw e
+        if (e is java.io.IOException) throw e
         // Gdy nie da się ominąć zamknięcia (np. jedyna droga), liczymy zwykłą trasę
         if (blocked.isNotEmpty()) sendWithFallback { ex -> baseBody(waypoints, profile, avoid, emptyList(), ex, used, headings) } else throw e
     }
@@ -115,7 +117,7 @@ object RouteApi {
         return try {
             routeOnce(waypoints, profile, avoid, blocked, used)
         } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException || e is RouteServerException) throw e
+            if (e is kotlinx.coroutines.CancellationException || e is java.io.IOException) throw e
             extrasSupported = extrasBefore
             routeOnce(waypoints, profile, avoid, blocked, emptyList())
         }
@@ -183,6 +185,8 @@ object RouteApi {
                 result = sendWithFallback(build)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
+                // Błąd sieci albo limit serwera: kolejne losowania nic nie zmienią, a każde to zapytanie więcej
+                if (e is java.io.IOException) throw e
                 lastError = e
                 // Niektóre ustawienia serwera wymagają wyłączenia przyspieszenia LM dla pętli
                 if (e.message?.contains("lm", ignoreCase = true) == true ||
