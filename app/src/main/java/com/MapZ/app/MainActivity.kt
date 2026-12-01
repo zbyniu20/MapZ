@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         // Rdzeń nawigacji (GPS, prowadzenie, głos) — wspólny z Android Auto
         NavSession.init(this)
 
+        // Cel z innej aplikacji (intencja geo:): odkładamy go do PendingGeo i dopisujemy do ostatnich miejsc
+        if (savedInstanceState == null) handleGeoIntent(intent)
+
         // MapLibre musi zostać zainicjowany przed utworzeniem MapView
         MapLibre.getInstance(this)
         // Większa pamięć kafelków mapy (300 MB): znane okolice ładują się od razu, także bez internetu
@@ -80,6 +83,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /** Aktywność działa jako singleTask: kolejna intencja geo: trafia tutaj bez tworzenia drugiego okna. */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleGeoIntent(intent)
+    }
+
+    /**
+     * Intencja ACTION_VIEW z adresem geo: (np. „Otwórz w…” z innej aplikacji). Nie startujemy nawigacji sami:
+     * miejsce trafia do ostatnich (widoczne w wyszukiwarce), a [PendingGeo] czeka na ekran mapy.
+     */
+    private fun handleGeoIntent(intent: android.content.Intent?) {
+        if (intent?.action != android.content.Intent.ACTION_VIEW) return
+        val target = GeoUri.fromIntent(intent) ?: return
+        try { target.toPlace()?.let { AppStorage(this).addRecentPlace(it) } } catch (e: Exception) { }
+        PendingGeo.set(target)
     }
 
     // MapView wymaga przekazywania zdarzeń cyklu życia aktywności

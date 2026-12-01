@@ -254,7 +254,11 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
                     kind = rampKind(next?.text, next?.sign ?: Int.MIN_VALUE))
             }
         }
-        note.text = if (state.rerouting && state.navigating) "Wyznaczam nową trasę…" else ""
+        note.text = when {
+            state.rerouting && state.navigating -> "Wyznaczam nową trasę…"
+            state.navigating && !state.arrived -> state.delayNote.orEmpty()   // opóźnienie po przeliczeniu trasy, jak na telefonie
+            else -> ""
+        }
         note.textSize = 17f
         note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
     }
@@ -407,7 +411,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         // Przystanek pośredni (np. dodana stacja): czas i dystans DO NIEGO, jak na telefonie
         val stopDist = p.stopDistanceM
         val toStop = stopDist != null
-        val timeMs = if (toStop) p.stopTimeMs else p.remainingTimeMs + state.trafficAheadDelayMs
+        val timeMs = if (toStop) p.stopTimeMs else state.etaMs   // ten sam czas co w powiadomieniu i w hoście
         val distM = stopDist ?: p.remainingM
         etaClock.text = arrivalClock(timeMs)
         etaDur.text = formatDuration(timeMs)
@@ -430,6 +434,13 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 
     private var shownSpeed = -1f
     private var speedAnim: android.animation.ValueAnimator? = null
+
+    /** Zwolnienie zasobów przy zniszczeniu mapy auta: animacja prędkości nie może żyć dalej bez widoku. */
+    fun release() {
+        speedAnim?.cancel()
+        speedAnim = null
+        shownSpeed = -1f
+    }
 
     /** Liczba i łuk dochodzą do prędkości w ok. 250 ms zamiast skakać (subtelnie, bez migania). */
     private fun animateSpeed(target: Int?) {
