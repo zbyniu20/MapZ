@@ -13,7 +13,7 @@ import android.graphics.Shader
 
 /**
  * Obrazy znacznika pojazdu w wyglądzie Cockpit (rysowane raz przy starcie stylu mapy):
- *  - [puck]: strzałka z fasetami (lewa ciemniejsza, prawa jaśniejsza), białą obwódką, ciemnym konturem i cieniem,
+ *  - [puck]: strzałka z fasetami (lewa ciemniejsza, prawa jaśniejsza), ciemnym konturem (bez białej obwódki), poświatą i cieniem,
  *  - [beam]: stożek światła przed pojazdem (kierunek jazdy), półprzezroczysty, gaśnie z odległością.
  * Oba obrazy są skierowane „w górę” (północ = 0°); obraca je warstwa mapy na podstawie kierunku jazdy.
  */
@@ -152,17 +152,10 @@ object CockpitMarker {
             style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
             maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
         })
-        // Obwódka: ciemny kontur dla kontrastu, na nim szczotkowane srebro
+        // Tylko cienki ciemny kontur dla kontrastu na mapie (bez białej/srebrnej obwódki)
         c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F1216.toInt(); pathEffect = round
-            style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
-        })
-        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(wlX, tipY, wrX, wingY,
-                intArrayOf(0xFFFFFFFF.toInt(), 0xFFB9BEC5.toInt(), 0xFFF7F8F9.toInt(), 0xFF9AA0A8.toInt()),
-                floatArrayOf(0f, 0.35f, 0.7f, 1f), Shader.TileMode.CLAMP)
-            pathEffect = round
-            style = Paint.Style.STROKE; strokeWidth = 8.5f; strokeJoin = Paint.Join.ROUND
+            style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND
         })
         // Fasety: lewa ciemniejsza, prawa jaśniejsza
         val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }

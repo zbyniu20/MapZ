@@ -381,8 +381,11 @@ fun GmNavigationOverlay(
             // przykrywał je przy małej wysokości ekranu
             if (!land) WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c)
 
-            // Priorytet przed skrzyżowaniem: pasy ruchu ważniejsze niż pasek zakrętów (żeby stos u góry nie zasłaniał drogi)
-            if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0 && lanes == null) {
+            // Pod kartą manewru naraz jeden dodatkowy element: pasy ruchu, potem ostrzeżenie (prędkość, fotoradar, korek),
+            // dopiero potem pasek zakrętów. Dzięki temu stos u góry nie zasłania drogi.
+            val warningShown = (limit != null && speedKmh != null && speedKmh > limit + 20) ||
+                (hazardText != null && hazardKind != "curve")
+            if (curveSeries != null && !arrived && curveSeries.distanceM <= 400.0 && lanes == null && !warningShown) {
                 CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
             }
         }

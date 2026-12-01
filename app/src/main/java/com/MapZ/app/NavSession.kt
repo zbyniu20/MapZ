@@ -79,6 +79,7 @@ object NavSession {
         // Nagrywanie przejazdu
         val recording: Boolean = false,
         val recordedM: Double = 0.0,
+        val recordedCount: Int = 0,   // liczba punktów nagrania (mapa odświeża czerwoną linię, gdy rośnie); sam ślad: recordedTrack()
         val recordStartMs: Long = 0L,
         val finishedRecording: List<Pair<GeoPoint, Long>>? = null,   // gotowe nagranie czekające na zapis
         val curveSeries: CurveSeries? = null,                         // najbliższy zakręt lub seria zakrętów
@@ -797,6 +798,9 @@ object NavSession {
     // Nagrywanie przejazdu
     // =================================================================
 
+    /** Dotychczasowy ślad nagrania (do czerwonej linii na mapie telefonu i auta). Pusty, gdy nie nagrywamy. */
+    fun recordedTrack(): List<GeoPoint> = recorded.map { it.first }
+
     /** Przycisk nagrywania: start albo stop (po stopie nagranie czeka na zapis jako GPX). */
     fun toggleRecording() {
         if (_state.value.recording) stopRecording() else startRecording()
@@ -837,7 +841,7 @@ object NavSession {
         }
         deleteRecordingTmp()   // przejazd jest już zapisany w całości
         pendingRecordFlush = 0
-        update { it.copy(recording = false, finishedRecording = if (track.size >= 2) track else null) }
+        update { it.copy(recording = false, recordedCount = 0, finishedRecording = if (track.size >= 2) track else null) }
         updateGps()
         if (!_state.value.navigating) NavForegroundService.stop(app)
     }
@@ -1086,7 +1090,7 @@ object NavSession {
                 val add = if (last == null) 0.0 else Geo.distance(last, p)
                 recorded.add(p to nowMs)
                 recordedExtra.add(altSmoothed to speed?.toDouble())
-                next = next.copy(recordedM = st.recordedM + add)
+                next = next.copy(recordedM = st.recordedM + add, recordedCount = recorded.size)
                 flushRecording(false)
             }
         }

@@ -93,6 +93,72 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var statusBanner: CarStatusBanner? = null
     private val messageFader = MessageFader()
     private val statusRefresh = Runnable { lastState?.let { updateOverlay(it) } }
+
+    // Motyw (dzień/noc według słońca albo zmiana w ustawieniach) sprawdzamy też bez zmiany stanu nawigacji, np. na postoju
+    private val themeCheck = Runnable {
+        if (style != null && carNight() != styleDark) lastState?.let { update(it) }
+        scheduleThemeCheck()
+    }
+
+    private fun scheduleThemeCheck() {
+        handler.removeCallbacks(themeCheck)
+        handler.postDelayed(themeCheck, 10_000L)
+    }
+
+    // Przyciski hosta (stacje, głośnik, zakończ, +/−) chowają się w czasie nawigacji po kilku sekundach bez dotyku.
+    // Karta manewru, ostrzeżenia i dolny panel płynnie przesuwają się wtedy w lewo, a dotyk ekranu przywraca wszystko
+    // na dawne miejsce.
+    var controlsHidden = false
+        private set
+    var onControlsChanged: (() -> Unit)? = null
+    private var controlsShiftPx = 0f
+    private val controlsHideMs = 8_000L
+    private val hideControls = Runnable {
+        val busy = !lastNavigating || manualCamera || previewRoutes.isNotEmpty() || stationPrompt?.visible == true
+        if (busy) scheduleHideControls() else setControlsHidden(true)
+    }
+
+    private fun scheduleHideControls() {
+        handler.removeCallbacks(hideControls)
+        if (lastNavigating) handler.postDelayed(hideControls, controlsHideMs)
+    }
+
+    /** Dotyk ekranu (stuknięcie, przesunięcie, szczypanie): pokazuje schowane przyciski i odnawia odliczanie. */
+    private fun onUserTouch() {
+        if (controlsHidden) setControlsHidden(false)
+        scheduleHideControls()
+    }
+
+    private fun setControlsHidden(hidden: Boolean) {
+        if (controlsHidden == hidden) return
+        controlsHidden = hidden
+        applyControlsShift(true)
+        onControlsChanged?.invoke()
+    }
+
+    private var appliedShift = Float.NaN
+
+    private fun applyControlsShift(animate: Boolean) {
+        val target = if (controlsHidden) -controlsShiftPx else 0f
+        // Ten sam cel co przed chwilą (np. host przeliczył widoczny obszar w trakcie animacji): nie przerywamy jej
+        if (target == appliedShift) return
+        appliedShift = target
+        // Host zawsze rysuje jeden przycisk w lewym górnym rogu (pasek akcji jest wymagany): karta manewru zjeżdża pod niego
+        val density = overlayBox?.resources?.displayMetrics?.density ?: 1f
+        val dropY = if (controlsHidden) 76f * density else 0f
+        val items = listOf<Pair<android.view.View?, Float>>(topStack to dropY, tripPanel?.view to 0f, idlePanel?.view to 0f)
+        for ((v, dy) in items) {
+            v ?: continue
+            v.animate().cancel()
+            if (animate) {
+                v.animate().translationX(target).translationY(dy).setDuration(320L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
+            } else {
+                v.translationX = target
+                v.translationY = dy
+            }
+        }
+    }
     // Płytki fotoradarów i latarnia: przeliczane tylko, gdy kamera naprawdę się ruszyła (>1 px), obróciła albo zmieniła zoom
     private val motionGate = FrameMotionGate(CAR_PIXEL_RATIO.toDouble())
     private var overlayDirty = true
@@ -183,6 +249,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private val surfaceCallback = object : SurfaceCallback {
         override fun onClick(x: Float, y: Float) {
             try {
+                onUserTouch()
                 // Otwarte powiadomienie ze stacją: przyciski Dodaj / Anuluj, stuknięcie obok je zamyka
                 val prompt = stationPrompt
                 if (prompt != null && prompt.visible) {
@@ -233,15 +300,15 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Gesty (Android Auto z ekranem dotykowym i tryb przesuwania z przycisku PAN): ręczna kamera wyłącza śledzenie,
         // a po ok. 12 s bez dotyku kamera wraca do jazdy jak po „całej trasie”
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            try { panBy(distanceX, distanceY) } catch (e: Exception) { }
+            try { onUserTouch(); panBy(distanceX, distanceY) } catch (e: Exception) { }
         }
 
         override fun onFling(velocityX: Float, velocityY: Float) {
-            try { flingBy(velocityX, velocityY) } catch (e: Exception) { }
+            try { onUserTouch(); flingBy(velocityX, velocityY) } catch (e: Exception) { }
         }
 
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-            try { scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
+            try { onUserTouch(); scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
@@ -589,6 +656,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             applyLook(st)
             TrafficLayer.sync(st, set.tomtomKey, set.showTraffic, MapLayers.ALT_LAYER)
             style = st
+            scheduleThemeCheck()
             resetDrawn()
             // Od razu pokaż pojazd w ostatniej znanej pozycji
             carGate.reset()
@@ -631,6 +699,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
         // Pasek przycisków samochodu (oko, głośnik, X) pływa nad mapą po lewej: nie wchodzimy pod niego
         val leftBase = maxOf(area?.left ?: 0, (80 * density).toInt())
+        // O tyle karty przesuwają się w lewo, gdy przyciski hosta są schowane (do zwykłego marginesu przy krawędzi)
+        controlsShiftPx = (leftBase - margin).toFloat().coerceAtLeast(0f)
+        applyControlsShift(false)
         // Dolny panel: lewy dolny róg widocznego obszaru
         tripPanel?.view?.let { tv ->
             val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
@@ -731,6 +802,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         drawnRoute = null
         gradientStops = null
         passedBucket = -1
+        drawnRecCount = -1
         drawnManeuver = emptyList()
         carpetOpacity = -1f
         beaconKey = null
@@ -767,7 +839,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             handler.postDelayed(reapplyNavView, 1200L)
         }
         val navEnded = lastNavigating && !state.navigating
+        val navStarted = state.navigating && !lastNavigating
         lastNavigating = state.navigating
+        if (navStarted) scheduleHideControls()
+        if (navEnded) { handler.removeCallbacks(hideControls); setControlsHidden(false) }
         if (navEnded) scheduleViewFuel()
         updateOverlay(state)
         val st = style ?: return
@@ -796,6 +871,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             if (mainRoute != null && mainPoints.size >= 2) computeGradient(st, mainRoute)
         }
         updatePassed(st, state)
+        updateRecording(st, state)
 
         val settings = settings()
         // Stacje jak na telefonie: w nawigacji wzdłuż trasy, poza nią te z kafelków mapy w kadrze
@@ -919,21 +995,32 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
 
-    private fun applyGradient(st: Style, passed: Double) {
+    private fun applyGradient(st: Style, passed: Double, fadeT: Double = 0.0004) {
         val stops = gradientStops ?: return
-        RouteGradient.apply(st, stops, 1.0, classic, dark, passed, vivid = true)
+        RouteGradient.apply(st, stops, 1.0, classic, dark, passed, vivid = true, fadeT = fadeT)
     }
 
-    /** Przejechana część trasy blednie (jak na telefonie): odświeżane co ok. 40 m jazdy, nie przy każdym odczycie GPS. */
+    /** Czerwona linia nagrywanego przejazdu (jak na telefonie): odświeżana tylko, gdy przybywa punktów nagrania. */
+    private var drawnRecCount = -1
+
+    private fun updateRecording(st: Style, state: NavSession.State) {
+        val count = if (state.recording) state.recordedCount else 0
+        if (count == drawnRecCount) return
+        drawnRecCount = count
+        MapLayers.setRecordedTrack(st, if (count > 0) NavSession.recordedTrack() else emptyList())
+    }
+
+    /** Przejechana część trasy znika (jak na telefonie): odświeżane co ok. 3 m jazdy, nie przy każdym odczycie GPS. */
     private fun updatePassed(st: Style, state: NavSession.State) {
         if (gradientStops == null) return
         val p = state.progress
-        val bucket = if (state.navigating && previewRoutes.isEmpty() && p != null) (p.alongM / 40.0).toInt() else 0
+        val bucket = if (state.navigating && previewRoutes.isEmpty() && p != null) (p.alongM / 3.0).toInt() else 0
         if (bucket == passedBucket) return
         passedBucket = bucket
         val total = (p?.alongM ?: 0.0) + (p?.remainingM ?: 0.0)
-        val passed = if (bucket > 0 && p != null && total > 0.0) p.alongM / total else 0.0
-        applyGradient(st, passed)
+        // Krawędź znikania ma 20 m i kończy się przy znaczniku: kroki co 3 m są niewidoczne
+        val passed = if (bucket > 0 && p != null && total > 0.0) (p.alongM - 20.0).coerceAtLeast(0.0) / total else 0.0
+        applyGradient(st, passed, if (total > 0.0) 20.0 / total else 0.0004)
     }
 
     /** Strzałka manewru „jak farba na asfalcie”: wyłania się z drogi od ok. 320 m do skrętu (jak na telefonie). */

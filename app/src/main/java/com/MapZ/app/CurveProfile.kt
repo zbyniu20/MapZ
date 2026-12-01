@@ -32,8 +32,8 @@ object CurveProfile {
     const val G = 9.81
     const val STEP_M = 10.0
     const val COMFORT_DECEL = 2.5           // m/s², płynne hamowanie
-    const val DRY_MU = 0.6                  // przyczepność na suchym (zachowawcza)
-    const val WET_MU = 0.35                 // przyczepność na mokrym
+    const val DRY_MU = 0.3                  // przyczepność "komfortowa" na suchym: zakręt 90° ~30 km/h
+    const val WET_MU = 0.2                  // przyczepność komfortowa na mokrym
     private const val CURVATURE_OFFSET_M = 12.0
     private const val NO_LIMIT = -1.0       // znacznik „brak limitu” w cache
 

@@ -196,6 +196,11 @@ private object CarIcons {
                 c.drawLine(s * 0.72f, s * 0.32f, s * 0.56f, s * 0.3f, p)
                 c.drawLine(s * 0.72f, s * 0.32f, s * 0.75f, s * 0.48f, p)
             }
+            "blank" -> {   // prawie niewidoczna kropka: pusta bitmapa bywa odrzucana przez host
+                p.style = Paint.Style.FILL
+                p.color = android.graphics.Color.argb(24, 255, 255, 255)
+                c.drawCircle(s / 2, s / 2, s * 0.03f, p)
+            }
             else -> { // cała trasa
                 p.strokeWidth = size * 0.08f
                 c.drawRect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f, p)
@@ -221,8 +226,13 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         }
         // Ręczna kamera (gest, „cała trasa”) zamienia przycisk „cała trasa” na „wyśrodkuj” i z powrotem
         renderer.onFollowingChanged = { invalidate() }
+        // Przyciski chowają się w czasie nawigacji po kilku sekundach bez dotyku i wracają po dotknięciu ekranu
+        renderer.onControlsChanged = { invalidate() }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) { renderer.onFollowingChanged = null }
+            override fun onDestroy(owner: LifecycleOwner) {
+                renderer.onFollowingChanged = null
+                renderer.onControlsChanged = null
+            }
         })
 
         // Stan dla hosta i mapy obsługuje sesja ([CarNavigationSync]); ten ekran odświeża tylko własny szablon
@@ -250,6 +260,15 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
 
     override fun build(): Template {
         val s = state
+
+        // Schowane przyciski (nawigacja bez dotyku od kilku sekund): host wymaga paska akcji, więc zostaje jeden przezroczysty przycisk (bez widocznej ikony),
+        // bez przycisków mapy; dotyk ekranu przywraca pełny pasek
+        if (s.navigating && renderer.controlsHidden) {
+            return NavigationTemplate.Builder()
+                .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setIcon(CarIcons.get("blank"))
+                    .setOnClickListener { }.build()).build())
+                .build()
+        }
 
         // Górne przyciski
         val strip = ActionStrip.Builder()
