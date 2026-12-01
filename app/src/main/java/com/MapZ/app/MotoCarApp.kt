@@ -8,12 +8,14 @@ import androidx.car.app.CarAppService
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
+import androidx.car.app.ScreenManager
 import androidx.car.app.Session
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
+import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
-import androidx.car.app.model.DateTimeWithZone
+import androidx.car.app.model.MessageTemplate
 import android.text.SpannableString
 import android.text.Spanned
 import androidx.car.app.model.Distance
@@ -24,16 +26,11 @@ import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
-import androidx.car.app.navigation.NavigationManager
-import androidx.car.app.navigation.NavigationManagerCallback
-import androidx.car.app.navigation.model.Maneuver
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.PlaceListNavigationTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
-import androidx.car.app.navigation.model.Step
-import androidx.car.app.navigation.model.TravelEstimate
 import androidx.car.app.validation.HostValidator
 import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -48,8 +45,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.util.TimeZone
+import kotlinx.coroutines.withTimeoutOrNull
 
 // =====================================================================
 // Android Auto: wejście do aplikacji w samochodzie
@@ -75,6 +73,7 @@ class MotoCarSession : Session() {
 
     lateinit var renderer: CarMapRenderer
         private set
+    private var sync: CarNavigationSync? = null
 
     override fun onCreateScreen(intent: Intent): Screen {
         NavSession.init(carContext)
@@ -84,7 +83,39 @@ class MotoCarSession : Session() {
             override fun onStart(owner: LifecycleOwner) = NavSession.setCarVisible(true)
             override fun onStop(owner: LifecycleOwner) = NavSession.setCarVisible(false)
         })
-        return NavCarScreen(carContext, renderer)
+        // Stan nawigacji dla hosta (manewr, czas, koniec jazdy) i mapy: na poziomie sesji, nie pojedynczego ekranu
+        sync = CarNavigationSync(carContext, renderer, this)
+        val root = NavCarScreen(carContext, renderer)
+        // Start z intencji nawigacji (np. „Nawiguj do…” z asystenta): ekran mapy pod spodem, na wierzchu podgląd trasy,
+        // żeby „Wstecz” wracało na mapę. Ekrany wrzucone tu na stos trafiają pod zwracany ekran.
+        screenForIntent(intent)?.let { carContext.getCarService(ScreenManager::class.java).push(root); return it }
+        return root
+    }
+
+    /** Kolejna intencja nawigacji przy działającej aplikacji: wracamy na mapę i otwieramy podgląd trasy. */
+    override fun onNewIntent(intent: Intent) {
+        val screen = screenForIntent(intent) ?: return
+        val sm = carContext.getCarService(ScreenManager::class.java)
+        sm.popToRoot()
+        sm.push(screen)
+    }
+
+    override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
+        // Dzień/noc samochodu: mapa i karty przeliczają motyw
+        if (::renderer.isInitialized) renderer.onCarConfigurationChanged()
+    }
+
+    /** Ekran dla intencji [CarContext.ACTION_NAVIGATE] z adresem `geo:` albo null, gdy to nie nasz cel. */
+    private fun screenForIntent(intent: Intent): Screen? {
+        if (intent.action != CarContext.ACTION_NAVIGATE) return null
+        val target = GeoUri.fromIntent(intent) ?: return null
+        val place = target.toPlace()
+        return when {
+            place != null -> CarRoutePreviewScreen(carContext, renderer, place)
+            // Sam adres tekstowy: otwieramy wyszukiwarkę z wpisanym tekstem (nie zgadujemy pierwszego trafienia)
+            !target.query.isNullOrBlank() -> CarSearchScreen(carContext, renderer, target.query)
+            else -> null
+        }
     }
 }
 
@@ -100,7 +131,7 @@ private fun listLimit(carContext: CarContext): Int = try {
     6
 }
 
-private fun carDistance(meters: Double): Distance =
+internal fun carDistance(meters: Double): Distance =
     if (meters < 1000) {
         Distance.create(((meters / 10).toInt() * 10).toDouble(), Distance.UNIT_METERS)
     } else {
@@ -181,42 +212,20 @@ private object CarIcons {
 
 class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
 
-    private val navigationManager = carContext.getCarService(NavigationManager::class.java)
     private var state = NavSession.state.value
-    private var hostKnowsWeNavigate = false
 
     init {
         // Stuknięcie w stację na mapie: pytamy, czy dodać ją do trasy (tylko w trakcie nawigacji)
         renderer.onFuelTap = { st ->
             if (NavSession.state.value.navigating) renderer.showStationPrompt(st)
         }
-        // "Zakończ nawigację" z systemu samochodu (np. gdy włączysz inną nawigację)
-        navigationManager.setNavigationManagerCallback(object : NavigationManagerCallback {
-            override fun onStopNavigation() {
-                hostKnowsWeNavigate = false
-                try { navigationManager.navigationEnded() } catch (e: Exception) { }
-                // Przycisk „X” w karcie czasu (lewy dolny róg) kończy nawigację także w aucie. Ale host woła to samo
-                // przy rozłączeniu z samochodem, a wtedy jazda na telefonie (motocykl!) musi trwać dalej:
-                // zatrzymujemy ją tylko, gdy ekran auta po chwili nadal jest aktywny.
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        NavSession.stop()
-                        invalidate()
-                    }
-                }, 800L)
-            }
-        })
-
+        // Ręczna kamera (gest, „cała trasa”) zamienia przycisk „cała trasa” na „wyśrodkuj” i z powrotem
+        renderer.onFollowingChanged = { invalidate() }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) {
-                if (hostKnowsWeNavigate) {
-                    try { navigationManager.navigationEnded() } catch (e: Exception) { }
-                    hostKnowsWeNavigate = false
-                }
-            }
+            override fun onDestroy(owner: LifecycleOwner) { renderer.onFollowingChanged = null }
         })
 
-        // Każda zmiana (GPS, telefon, samochód) od razu odświeża ekran w samochodzie
+        // Stan dla hosta i mapy obsługuje sesja ([CarNavigationSync]); ten ekran odświeża tylko własny szablon
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 NavSession.state.collect { newState ->
@@ -224,23 +233,9 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                     // przekraczało limit hosta Android Auto i gubiło stuknięcia. Mapę i karty rysuje renderer osobno.
                     val templateChanged = newState.navigating != state.navigating || newState.voiceOn != state.voiceOn
                     state = newState
-                    syncNavigationStatus(newState)
-                    renderer.update(newState)
                     if (templateChanged) invalidate()
                 }
             }
-        }
-    }
-
-    private fun syncNavigationStatus(s: NavSession.State) {
-        if (s.navigating && !hostKnowsWeNavigate) {
-            try {
-                navigationManager.navigationStarted()
-                hostKnowsWeNavigate = true
-            } catch (e: Exception) { }
-        } else if (!s.navigating && hostKnowsWeNavigate) {
-            try { navigationManager.navigationEnded() } catch (e: Exception) { }
-            hostKnowsWeNavigate = false
         }
     }
 
@@ -269,8 +264,9 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                     .setOnClickListener { NavSession.toggleVoice() }.build()
             )
             strip.addAction(
+                // Zakończenie jazdy jednym stuknięciem w aucie łatwo przypadkiem trafić: pytamy o potwierdzenie
                 Action.Builder().setIcon(CarIcons.get("close"))
-                    .setOnClickListener { NavSession.stop() }.build()
+                    .setOnClickListener { screenManager.push(CarConfirmStopScreen(carContext)) }.build()
             )
         } else {
             // Szybki wybór: Dom, Praca i Pętla jednym stuknięciem (pasek pomieści najwyżej 4 przyciski).
@@ -293,16 +289,23 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
             )
         }
 
-        // Przyciski mapy: przybliż, oddal, wyśrodkuj, cała trasa
+        // Przyciski mapy (host dopuszcza najwyżej 4): przybliż, oddal, „wyśrodkuj” albo „cała trasa” (zależnie od tego,
+        // czy kamera jedzie za pojazdem) i PAN (przesuwanie mapy w autach bez ekranu dotykowego, API 2+)
         val mapStrip = ActionStrip.Builder()
-            .addAction(Action.Builder().setIcon(CarIcons.get("center")).setOnClickListener { renderer.recenter() }.build())
-        if (s.navigating) {
+            .addAction(Action.Builder().setIcon(CarIcons.get("plus")).setOnClickListener { renderer.zoomIn() }.build())
+            .addAction(Action.Builder().setIcon(CarIcons.get("minus")).setOnClickListener { renderer.zoomOut() }.build())
+        if (s.navigating && !renderer.manualCamera) {
             mapStrip.addAction(Action.Builder().setIcon(CarIcons.get("route")).setOnClickListener { renderer.overview() }.build())
+        } else {
+            mapStrip.addAction(Action.Builder().setIcon(CarIcons.get("center")).setOnClickListener { renderer.recenter() }.build())
         }
+        val panSupported = carContext.carAppApiLevel >= 2
+        if (panSupported) mapStrip.addAction(Action.PAN)
 
         val builder = NavigationTemplate.Builder()
             .setActionStrip(strip.build())
             .setMapActionStrip(mapStrip.build())
+        if (panSupported) builder.setPanModeListener { active -> renderer.onPanMode(active) }
 
         // Kartę manewru i komunikaty (jak na telefonie, styl Cockpit) rysuje CarMapRenderer na mapie, więc bez kart hosta
         return builder.build()
@@ -330,6 +333,22 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
         val home = storage.loadHome()
         val work = storage.loadWork()
         val list = ItemList.Builder()
+
+        // Przerwana jazda (np. po ubiciu procesu): wznowienie jednym stuknięciem, na samej górze listy
+        val resume = NavSession.pendingResume()
+        if (resume != null) {
+            val dest = resume.remaining.lastOrNull()?.label?.takeIf { it.isNotBlank() } ?: "cel"
+            list.addItem(
+                Row.Builder().setTitle("Wznów: $dest")
+                    .addText("Dokończ przerwaną jazdę z Twojej pozycji")
+                    .setOnClickListener {
+                        NavSession.resume(resume)
+                        renderer.onNavigationStarted()
+                        screenManager.popToRoot()
+                    }
+                    .build()
+            )
+        }
 
         list.addItem(
             Row.Builder().setTitle("Szukaj adresu")
@@ -448,16 +467,36 @@ class CarRecentRoutesScreen(carContext: CarContext) : SafeScreen(carContext) {
 // Wyszukiwanie adresu w samochodzie (klawiatura działa na postoju)
 // =====================================================================
 
-class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
+class CarSearchScreen(
+    carContext: CarContext,
+    private val renderer: CarMapRenderer,
+    /** Tekst z intencji nawigacji (`geo:0,0?q=adres`): wpisany w pole i od razu wyszukany. */
+    private val initialQuery: String? = null
+) : SafeScreen(carContext) {
 
     private var results: List<Place> = emptyList()
     private var loading = false
     private var job: Job? = null
+    /** Błąd ostatniego wyszukiwania (brak sieci, awaria serwera): odróżniamy go od pustego wyniku. */
+    private var error: String? = null
+    /** Tekst, dla którego wyszukiwanie się zakończyło (puste wyniki pokazujemy tylko dla niego). */
+    private var searchedFor: String? = null
+
+    init {
+        if (!initialQuery.isNullOrBlank()) search(initialQuery)
+    }
+
+    private fun emptyMessage(): String = when {
+        loading -> "Szukam…"
+        error != null -> error!!
+        searchedFor != null -> "Brak wyników dla „$searchedFor”"
+        else -> "Wpisz co najmniej $SEARCH_MIN_CHARS znaki"
+    }
 
     override fun build(): Template {
         // Stan „Szukam…” to tylko komunikat listy: setLoading(true) podmieniał pole wyszukiwania na spinner
         // i host gubił klawiaturę oraz wpisany tekst (po 2 literach nie dało się pisać dalej).
-        val list = ItemList.Builder().setNoItemsMessage(if (loading) "Szukam…" else "Wpisz co najmniej $SEARCH_MIN_CHARS znaki")
+        val list = ItemList.Builder().setNoItemsMessage(emptyMessage())
         results.take(listLimit(carContext)).forEach { place ->
             val row = Row.Builder().setTitle(place.name)
                 .setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
@@ -470,7 +509,8 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
         })
             .setHeaderAction(Action.BACK)
             .setSearchHint("Adres lub miejsce")
-            .setShowKeyboardByDefault(true)
+            .setShowKeyboardByDefault(initialQuery.isNullOrBlank())
+        if (!initialQuery.isNullOrBlank()) builder.setInitialSearchText(initialQuery)
         builder.setItemList(list.build())
         return builder.build()
     }
@@ -479,26 +519,39 @@ class CarSearchScreen(carContext: CarContext, private val renderer: CarMapRender
         job?.cancel()
         if (text.trim().length < SEARCH_MIN_CHARS) {
             // Przebudowujemy szablon tylko, gdy coś się zmienia: każdy invalidate() w trakcie pisania to ryzyko dla pola tekstowego
-            val changed = results.isNotEmpty() || loading
+            val changed = results.isNotEmpty() || loading || error != null || searchedFor != null
             results = emptyList()
             loading = false
+            error = null
+            searchedFor = null
             if (changed) invalidate()
             return
         }
         job = lifecycleScope.launch {
             delay(500)
+            val query = text.trim()
             // Poprzednie wyniki zostają widoczne w trakcie szukania; komunikat „Szukam…” tylko przy pustej liście
             val showLoading = results.isEmpty()
             loading = true
+            error = null
             if (showLoading) invalidate()
-            results = try {
-                // Te same wyniki co na telefonie (Photon + TomTom), z kluczem TomTom z Ustawień
-                val key = withContext(Dispatchers.IO) { AppStorage(carContext).loadSettings().tomtomKey }
-                CombinedSearch.search(text.trim(), NavSession.state.value.location, key)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                emptyList()
+            if (!Net.isOnline(carContext)) {
+                // Bez sieci nie ma sensu czekać na limit czasu: od razu mówimy, co jest nie tak
+                results = emptyList()
+                error = "Brak połączenia z internetem. Sprawdź zasięg w telefonie."
+            } else {
+                try {
+                    // Te same wyniki co na telefonie (Photon + TomTom), z kluczem TomTom z Ustawień
+                    val key = withContext(Dispatchers.IO) { AppStorage(carContext).loadSettings().tomtomKey }
+                    results = CombinedSearch.search(query, NavSession.state.value.location, key)
+                    searchedFor = query
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Błąd to nie „brak wyników”: czyścimy listę, żeby przyczyna była widoczna
+                    error = userErrorText(e, "Wyszukiwanie nie powiodło się. Spróbuj ponownie.")
+                    results = emptyList()
+                }
             }
             loading = false
             invalidate()
@@ -517,50 +570,82 @@ class CarRoutePreviewScreen(
 ) : SafeScreen(carContext) {
 
     private val profiles = listOf("kreta", "bardzo", "auto")
+    /** Wyliczone warianty w kolejności [profiles]; wybór trzymamy po nazwie profilu, bo lista rośnie w trakcie liczenia. */
     private var routes: List<Pair<String, RouteResult>> = emptyList()
-    private var selected = 0
+    private var selectedKey: String = "kreta"
     private var error: String? = null
+    private var waitingForGps = false
     private var waypoints: List<Waypoint> = emptyList()
+
+    private val selectedIndex: Int get() = routes.indexOfFirst { it.first == selectedKey }.coerceAtLeast(0)
+    /** Zebrane warianty (deklaracja przed init: korutyna z lifecycleScope może ruszyć od razu). */
+    private val found = LinkedHashMap<String, RouteResult>()
 
     init {
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) = renderer.clearPreview()
         })
-        val here = NavSession.state.value.location
+        lifecycleScope.launch { loadRoutes() }
+    }
+
+    /** Wyznacza trasy: najpierw profil domyślny (jedno zapytanie, szybki pierwszy widok), potem pozostałe razem. */
+    private suspend fun loadRoutes() {
+        if (!Net.isOnline(carContext)) {
+            error = "Brak połączenia z internetem. Sprawdź zasięg w telefonie."
+            invalidate()
+            return
+        }
+        var here = NavSession.state.value.location
         if (here == null) {
-            error = "Brak sygnału GPS"
-        } else {
-            waypoints = listOf(Waypoint(here, MY_POSITION_LABEL), Waypoint(place.point, place.name))
-            lifecycleScope.launch {
-                val avoid = AppStorage(carContext).loadSettings().avoid
-                val pts = waypoints.map { it.point }
-                val result = coroutineScope {
-                    profiles.map { prof ->
-                        prof to async(Dispatchers.IO) {
-                            try {
-                                RouteApi.route(pts, prof, avoid)
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                null
-                            }
-                        }
-                    }.mapNotNull { (prof, job) -> job.await()?.let { prof to it } }
-                }
-                routes = result
-                if (result.isEmpty()) error = "Nie udało się wyznaczyć trasy"
-                else {
-                    val def = AppStorage(carContext).loadSettings().defaultProfile
-                    selected = result.indexOfFirst { it.first == def }.coerceAtLeast(0)
-                    renderer.setPreview(result.map { it.second }, selected)
-                }
+            // Bez pozycji nie przerywamy: czekamy na pierwszy odczyt GPS i dopiero wtedy liczymy (do 90 s)
+            waitingForGps = true
+            invalidate()
+            here = withTimeoutOrNull(GPS_WAIT_MS) { NavSession.state.first { it.location != null }.location }
+            waitingForGps = false
+            if (here == null) {
+                error = "Brak sygnału GPS. Wyjedź na otwartą przestrzeń i spróbuj ponownie."
                 invalidate()
+                return
             }
+        }
+        waypoints = listOf(Waypoint(here, MY_POSITION_LABEL), Waypoint(place.point, place.name))
+        val settings = withContext(Dispatchers.IO) { AppStorage(carContext).loadSettings() }
+        val pts = waypoints.map { it.point }
+        var firstError: Throwable? = null
+
+        suspend fun fetch(prof: String): RouteResult? = try {
+            withContext(Dispatchers.IO) { RouteApi.route(pts, prof, settings.avoid) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (firstError == null) firstError = e
+            null
+        }
+
+        fun publish() {
+            val ordered = found.toList().sortedBy { profiles.indexOf(it.first) }
+            routes = ordered
+            if (ordered.none { it.first == selectedKey }) selectedKey = ordered.first().first
+            renderer.setPreview(ordered.map { it.second }, selectedIndex)
+            invalidate()
+        }
+
+        val def = settings.defaultProfile.takeIf { it in profiles } ?: "kreta"
+        selectedKey = def
+        fetch(def)?.let { found[def] = it; publish() }
+        val rest = profiles.filter { it != def }
+        val others = coroutineScope { rest.map { p -> p to async { fetch(p) } }.map { (p, d) -> p to d.await() } }
+        others.forEach { (p, r) -> if (r != null) found[p] = r }
+        if (found.isEmpty()) {
+            error = firstError?.let { userErrorText(it, "Nie udało się wyznaczyć trasy") } ?: "Nie udało się wyznaczyć trasy"
+            invalidate()
+        } else if (others.any { it.second != null }) {
+            publish()   // jedno dodatkowe odświeżenie na wszystkie pozostałe warianty (limity odświeżeń hosta)
         }
     }
 
     override fun build(): Template {
-        val err = error
+        val err = error ?: if (waitingForGps) "Czekam na sygnał GPS…" else null
         if (err != null) {
             return ListTemplate.Builder()
                 .setTitle(place.name)
@@ -583,17 +668,17 @@ class CarRoutePreviewScreen(
                         .build()
                 )
             }
-            list.setSelectedIndex(selected)
+            list.setSelectedIndex(selectedIndex)
             list.setOnSelectedListener { index ->
-                selected = index
-                renderer.setPreview(routes.map { it.second }, selected)
+                routes.getOrNull(index)?.let { selectedKey = it.first }
+                renderer.setPreview(routes.map { it.second }, selectedIndex)
                 invalidate()
             }
             builder.setItemList(list.build())
             builder.setNavigateAction(
                 Action.Builder().setTitle("Start").setOnClickListener {
                     try {
-                        val (prof, r) = routes[selected]
+                        val (prof, r) = routes[selectedIndex]
                         NavSession.start(r, waypoints, prof)
                         renderer.onNavigationStarted()
                         screenManager.popToRoot()
@@ -606,6 +691,34 @@ class CarRoutePreviewScreen(
         }
         return builder.build()
     }
+}
+
+/** Ile najwyżej czekamy na pierwszy odczyt GPS przy podglądzie trasy. */
+private const val GPS_WAIT_MS = 90_000L
+
+// =====================================================================
+// Potwierdzenie zakończenia nawigacji (przycisk X na pasku)
+// =====================================================================
+
+class CarConfirmStopScreen(carContext: CarContext) : SafeScreen(carContext) {
+
+    override fun build(): Template =
+        MessageTemplate.Builder("Zakończyć nawigację?")
+            .setTitle("MapZ")
+            .setHeaderAction(Action.BACK)
+            .addAction(
+                Action.Builder().setTitle("Zakończ")
+                    .setBackgroundColor(CarColor.RED)
+                    .setOnClickListener {
+                        NavSession.stop()
+                        screenManager.popToRoot()
+                    }.build()
+            )
+            .addAction(
+                Action.Builder().setTitle("Wróć")
+                    .setOnClickListener { screenManager.pop() }.build()
+            )
+            .build()
 }
 
 // =====================================================================
