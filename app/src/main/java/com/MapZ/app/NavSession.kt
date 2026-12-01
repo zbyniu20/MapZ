@@ -197,6 +197,7 @@ object NavSession {
     private var lastFixElapsedMs = 0L
     private var lastFixAgeS = 0.0                  // wiek ostatniego odczytu GPS w chwili odbioru (s)
     private var lastSpeedMs = 0.0
+    private val speedFilter = SpeedFilter()
     private var lastGpsReconfigMs = 0L
     private var lastAltMs = 0L
     private var altConverter: Any? = null          // jedna instancja AltitudeConverter (API 34+)
@@ -304,7 +305,8 @@ object NavSession {
         lastFixPos = here
         lastFixElapsedMs = elapsedMs
         lastSpeedMs = speedMs ?: 0.0
-        val s = speedMs?.let { (it * 3.6).toInt() }
+        // Licznik pokazuje prędkość wygładzoną (bez wahań ±3 km/h przy tempomacie); logika dalej korzysta z surowej lastSpeedMs
+        val s = speedMs?.let { speedFilter.update(it, elapsedMs) }
         handleLocation(here, movementBearing(location, here), s, acc)
         handleAltitude(location)
     }

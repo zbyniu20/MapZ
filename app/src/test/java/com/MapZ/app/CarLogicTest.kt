@@ -12,15 +12,28 @@ class CarLogicTest {
 
     // --- motyw dzień/noc ---
 
-    @Test fun carNightFollowsHostInAutoMode() {
-        assertTrue(CarNight.resolve("auto", true))
-        assertFalse(CarNight.resolve("auto", false))
-        assertFalse(CarNight.resolve("nieznany", false))
+    // 1 grudnia 2026, 12:00 UTC: Holandia (52,9 N, 5,0 E) ma dzień; 22:00 UTC to już noc
+    private val noon = 1796126400000L
+    private val night = noon + 10 * 3_600_000L
+
+    @Test fun carNightFollowsPhoneThemeInAutoMode() {
+        assertFalse(CarNight.resolve("auto", noon, 52.94, 5.04, 12))
+        assertTrue(CarNight.resolve("auto", night, 52.94, 5.04, 23))
     }
 
-    @Test fun carNightOverrideBeatsHost() {
-        assertTrue(CarNight.resolve("dark", false))
-        assertFalse(CarNight.resolve("light", true))
+    @Test fun carNightExplicitThemeBeatsSun() {
+        assertTrue(CarNight.resolve("dark", noon, 52.94, 5.04, 12))
+        assertFalse(CarNight.resolve("light", night, 52.94, 5.04, 23))
+    }
+
+    @Test fun carNightMatchesPhoneDecisionForSameInputs() {
+        // telefon liczy SunTimes.isDark z pozycją zaokrągloną do 0,5°; auto musi dać ten sam wynik
+        val lat = 52.9367; val lon = 5.0437
+        for (h in 0..23) {
+            val t = noon + (h - 12) * 3_600_000L
+            val phone = SunTimes.isDark("auto", t, Math.round(lat * 2) / 2.0, Math.round(lon * 2) / 2.0, h)
+            assertTrue(phone == CarNight.resolve("auto", t, lat, lon, h))
+        }
     }
 
     // --- bramka ruchu kamery ---

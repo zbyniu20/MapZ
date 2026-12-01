@@ -556,19 +556,21 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     }
 
     /**
-     * Styl mapy zgodny z trybem dzień/noc samego Android Auto (samochód sygnalizuje go sam: np. po włączeniu świateł),
-     * a nie z zegarem telefonu. Noc to ten sam pełny styl co dzień, tylko w ciemnej palecie (jak na telefonie).
-     */
-    /**
-     * Noc na ekranie samochodu: z Ustawień (Android Auto: Ciemny / Jasny) albo, w trybie Auto, z samochodu
-     * ([CarContext.isDarkMode]). Wynik jest w pamięci do 1 s i do zmiany konfiguracji auta; ustawienia odświeżają się
-     * co ok. 5 s, więc zmiana motywu w telefonie dociera do auta po chwili.
+     * Noc na ekranie samochodu: ten sam motyw co na telefonie (Ustawienia → Motyw, w trybie Auto według słońca w miejscu
+     * pozycji i dniu roku), a nie sygnał dzień/noc z samego Android Auto. Noc to ten sam pełny styl co dzień, tylko w ciemnej
+     * palecie. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana motywu w telefonie dociera do auta
+     * po chwili.
      */
     private fun carNight(): Boolean {
         val now = android.os.SystemClock.uptimeMillis()
         val c = nightCache
         if (c != null && now - nightCacheAt < 1000L) return c
-        val v = CarNight.resolve(settings().carTheme, carContext.isDarkMode)
+        val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
+        val loc = lastState?.location
+        val v = CarNight.resolve(
+            settings().theme, wall, loc?.lat, loc?.lon,
+            java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
+        )
         nightCache = v
         nightCacheAt = now
         return v
@@ -1198,7 +1200,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val top = (area?.top ?: 0) + pad
         val right = (if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0) + pad
         val bottom = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + pad
-        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 800)
+        // Jawnie bearing=0 i tilt=0: przy pochylonej kamerze jazdy domyślne dopasowanie liczyło środek z perspektywy
+        // i lądowało daleko od trasy (w teście przegląd pokazał jezioro we Francji zamiast trasy w Holandii)
+        m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 0.0, 0.0, left, top, right, bottom), 800)
     }
 
     private fun destroyMap() {

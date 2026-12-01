@@ -10,13 +10,14 @@ import kotlin.math.pow
 // Czysta logika ekranu samochodu (bez Androida), żeby dało się ją testować jednostkowo
 // =====================================================================
 
-/** Dzień/noc na ekranie auta: ustawienie „Android Auto: motyw” (auto / dark / light), a w trybie auto sygnał z samochodu. */
+/**
+ * Dzień/noc na ekranie auta: dokładnie ten sam motyw co na telefonie (Ustawienia → Motyw: Auto / Jasny / Ciemny; Auto = słońce
+ * w miejscu i dniu roku). Sygnału dzień/noc od samego Android Auto (np. DHU zawsze zgłasza noc) celowo nie używamy.
+ * Pozycję do liczenia słońca zaokrąglamy do 0,5° jak w MapScreen, żeby oba ekrany zawsze zgadzały się co do motywu.
+ */
 internal object CarNight {
-    fun resolve(carTheme: String, hostDark: Boolean): Boolean = when (carTheme) {
-        "dark" -> true
-        "light" -> false
-        else -> hostDark
-    }
+    fun resolve(theme: String, timeMs: Long, lat: Double?, lon: Double?, fallbackHour: Int): Boolean =
+        SunTimes.isDark(theme, timeMs, lat?.let { Math.round(it * 2) / 2.0 }, lon?.let { Math.round(it * 2) / 2.0 }, fallbackHour)
 }
 
 /**
