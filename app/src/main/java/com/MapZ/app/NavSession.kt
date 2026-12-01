@@ -93,6 +93,9 @@ object NavSession {
         /** Opóźnienie z korków przed nami (ms): doliczamy je do czasu dojazdu. */
         val trafficAheadDelayMs: Long get() = aheadIncidents.sumOf { it.delaySec } * 1000L
 
+        /** Jedyny czas do celu (ms) dla wszystkich ekranów i powiadomienia: czas z trasy i tempa jazdy plus opóźnienie z korków. */
+        val etaMs: Long get() = (progress?.remainingTimeMs ?: 0L) + trafficAheadDelayMs
+
         /** Czy na trasie przed nami są korki, zamknięcia albo inne utrudnienia: czas dojazdu na czerwono. */
         val trafficHindrance: Boolean
             get() = aheadIncidents.any { it.jam || it.closure || it.delaySec >= 60 } || ndwHazards.isNotEmpty()
@@ -1219,6 +1222,14 @@ object NavSession {
         update { it.copy(route = offer.route, altOffer = null) }
         loadExtras(offer.route)
         say("Nowa trasa")
+    }
+
+    /**
+     * Pomija najbliższy przystanek pośredni i przelicza trasę dalej (przycisk „Pomiń” na telefonie i w aucie).
+     * Szkielet kontraktu: właściwa implementacja należy do właściciela NavSession.
+     */
+    fun skipNextStop() {
+        // do zaimplementowania: usunięcie remaining[0] i viaAlongs[0] (gdy jest więcej niż jeden punkt), persistActive, reroute(force = true)
     }
 
     /** Przycisk „Ignoruj”: przez 10 minut bez kolejnych propozycji. */
