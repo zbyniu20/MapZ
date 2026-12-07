@@ -12,14 +12,31 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 
 /**
+ * Wspólne czasy i krzywa animacji w całej aplikacji (krótko, żeby nie przeszkadzać w jeździe):
+ * wejście elementu wolniejsze niż wyjście, zmiana rozmiaru pośrodku.
+ */
+object MotionTokens {
+    const val EXIT_MS = 120
+    const val ENTER_MS = 180
+    const val RESIZE_MS = 220
+    const val PANEL_MS = 260
+    val easing = FastOutSlowInEasing
+}
+
+/** Czas i krzywa wejścia / wyjścia / zmiany rozmiaru wg [MotionTokens]. */
+fun <T> motionEnter() = tween<T>(MotionTokens.ENTER_MS, easing = MotionTokens.easing)
+fun <T> motionExit() = tween<T>(MotionTokens.EXIT_MS, easing = MotionTokens.easing)
+fun <T> motionResize() = tween<T>(MotionTokens.RESIZE_MS, easing = MotionTokens.easing)
+
+/**
  * Łagodne pojawienie się elementu: przesunięcie i zanikanie w ok. 260 ms.
  * Krótki czas, żeby nie przeszkadzać w jeździe.
  */
 @Composable
-fun Modifier.enterMotion(fromBottom: Boolean = false, durationMs: Int = 260): Modifier {
+fun Modifier.enterMotion(fromBottom: Boolean = false, durationMs: Int = MotionTokens.PANEL_MS): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        progress.animateTo(1f, tween(durationMs, easing = FastOutSlowInEasing))
+        progress.animateTo(1f, tween(durationMs, easing = MotionTokens.easing))
     }
     // Wartość czytana dopiero w fazie rysowania: animacja nie rekomponuje całego ekranu co klatkę
     return this.graphicsLayer {

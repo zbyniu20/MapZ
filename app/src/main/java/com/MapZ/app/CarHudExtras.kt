@@ -239,7 +239,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
         val kind = state.hazardKind
         val accent = when (kind) {
             "camera", "section" -> Cockpit.Danger.toArgb()
-            "traffic" -> Color.rgb(255, 138, 61)
+            "traffic", "roadhazard" -> Color.rgb(255, 138, 61)
             else -> pal.accent
         }
         val dist = if (state.hazardDistanceM > 5) " · ${formatDistanceShort(state.hazardDistanceM)}" else ""
@@ -253,7 +253,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
             setColor(pal.card)
             setStroke((2 * density).toInt(), hazardLine)
         }
-        badge.set(accent, if (kind == "camera" || kind == "section") BadgeKind.CAMERA else if (kind == "traffic") BadgeKind.WARNING else BadgeKind.DOT)
+        badge.set(accent, if (kind == "camera" || kind == "section") BadgeKind.CAMERA else if (kind == "traffic" || kind == "roadhazard") BadgeKind.WARNING else BadgeKind.DOT)
         // Tuż przed zagrożeniem (do 300 m) kółko pulsuje
         if (state.hazardDistanceM in 5.0..300.0) startPulse() else stopPulse()
     }

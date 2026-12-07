@@ -568,33 +568,43 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
     }
 }
 
-/** Mały panel na ekranie startowym (bez trasy): godzina, prędkość i wysokość, jak na telefonie. */
+/**
+ * Panel na ekranie startowym (bez trasy): duża prędkość ze znakiem limitu, droga i miejscowość („N242 · Heerhugowaard”),
+ * a pod spodem godzina, wysokość i kierunek jazdy.
+ */
 internal class CarIdlePanel(ctx: Context, private val density: Float) {
-    private val clock = TextView(ctx).apply { textSize = 34f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
-    private val speed = TextView(ctx).apply { textSize = 34f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
-    private val speedUnit = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 600); includeFontPadding = false; text = "km/h" }
-    private val alt = TextView(ctx).apply { textSize = 17f; typeface = carFont(ctx, false, 600); includeFontPadding = false }
+    private val speed = TextView(ctx).apply { textSize = 48f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
+    private val speedUnit = TextView(ctx).apply { textSize = 18f; typeface = carFont(ctx, false, 600); includeFontPadding = false; text = "km/h" }
+    private val limitSign = LimitSignView(ctx)
+    private val road = TextView(ctx).apply {
+        textSize = 22f; typeface = carFont(ctx, true, 700); includeFontPadding = false
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+    }
+    private val details = TextView(ctx).apply { textSize = 17f; typeface = carFont(ctx, false, 600); includeFontPadding = false }
     val view = LinearLayout(ctx)
     private var light: Boolean? = null
-    private var seps: List<View> = emptyList()
     private val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
 
     init {
         val d = density
-        view.orientation = LinearLayout.HORIZONTAL
-        view.gravity = Gravity.CENTER_VERTICAL
-        view.setPadding((16 * d).toInt(), (10 * d).toInt(), (18 * d).toInt(), (10 * d).toInt())
+        view.orientation = LinearLayout.VERTICAL
+        view.setPadding((18 * d).toInt(), (12 * d).toInt(), (20 * d).toInt(), (12 * d).toInt())
         view.visibility = View.GONE
-        fun sep() = View(ctx).also { it.layoutParams = LinearLayout.LayoutParams((1 * d).toInt().coerceAtLeast(1), (34 * d).toInt()).apply { setMargins((14 * d).toInt(), 0, (14 * d).toInt(), 0) } }
+        val top = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val speedBox = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
-            addView(speed); addView(speedUnit, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (4 * d).toInt() })
+            addView(speed); addView(speedUnit, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (5 * d).toInt(); bottomMargin = (6 * d).toInt() })
         }
-        seps = listOf(sep(), sep())
-        view.addView(clock); view.addView(seps[0]); view.addView(speedBox); view.addView(seps[1]); view.addView(alt)
+        top.addView(speedBox)
+        top.addView(limitSign, LinearLayout.LayoutParams((58 * d).toInt(), (58 * d).toInt()).apply { leftMargin = (16 * d).toInt() })
+        // Domyślnie wiersz dostałby MATCH_PARENT i karta (szeroka tyle co nazwa drogi) ściskałaby znak limitu
+        view.addView(top, LinearLayout.LayoutParams(-2, -2))
+        view.addView(road, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (6 * d).toInt() })
+        view.addView(details, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (4 * d).toInt() })
+        road.maxWidth = (340 * d).toInt()
     }
 
-    fun update(state: NavSession.State, isLight: Boolean) {
+    fun update(state: NavSession.State, isLight: Boolean, info: FreeDriveInfo = FreeDriveInfo()) {
         val show = !state.navigating && !state.arrived
         view.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
@@ -602,16 +612,22 @@ internal class CarIdlePanel(ctx: Context, private val density: Float) {
         if (light != isLight) {
             light = isLight
             view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
-            clock.setTextColor(p.text); speed.setTextColor(p.text)
-            speedUnit.setTextColor(p.sub); alt.setTextColor(p.sub)
-            seps.forEach { it.setBackgroundColor(p.outline) }
+            speedUnit.setTextColor(p.sub); details.setTextColor(p.sub); road.setTextColor(p.text)
         }
-        clock.text = fmt.format(java.util.Date())
-        speed.text = (state.speedKmh ?: 0).toString()
-        val a = state.altitudeM
-        alt.text = if (a != null) "▲ ${Math.round(a)} m" else ""
-        alt.visibility = if (a != null) View.VISIBLE else View.GONE
-        seps[1].visibility = alt.visibility
+        val v = state.speedKmh ?: 0
+        speed.text = v.toString()
+        // Przekroczenie limitu: prędkość na czerwono, jak ostrzeżenie na telefonie
+        val over = info.limitKmh != null && v > info.limitKmh
+        speed.setTextColor(if (over) Cockpit.Danger.toArgb() else p.text)
+        limitSign.limit = info.limitKmh
+        limitSign.visibility = if (info.limitKmh != null) View.VISIBLE else View.GONE
+        val label = RoadPicker.join(info.road, info.place)
+        road.text = label
+        road.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
+        val parts = mutableListOf(fmt.format(java.util.Date()))
+        state.altitudeM?.let { parts.add(altitudeLabel(it)) }
+        if (state.bearingKnown && v >= 5) parts.add(RoadPicker.compass(state.bearing))
+        details.text = parts.joinToString("  ·  ")
     }
 }
 
@@ -652,7 +668,14 @@ internal class CarStationPrompt(ctx: Context, private val density: Float) {
         view.layoutParams = android.widget.FrameLayout.LayoutParams((300 * d).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)
     }
 
-    fun show(stationName: String, isLight: Boolean) {
+    /** Domyślnie pytanie o stację; z innymi tekstami służy też do potwierdzenia końca nawigacji ([CarMapRenderer.showStopPrompt]). */
+    fun show(
+        stationName: String,
+        isLight: Boolean,
+        titleText: String = "Dodać stację do trasy?",
+        acceptText: String = "DODAJ",
+        declineText: String = "ANULUJ"
+    ) {
         val p = CarPalette(isLight)
         if (light != isLight) {
             light = isLight
@@ -663,7 +686,9 @@ internal class CarStationPrompt(ctx: Context, private val density: Float) {
             decline.setTextColor(p.text)
             decline.background = carPanelBackground(density, 14f, Color.TRANSPARENT, p.outline, (1.5f * density).toInt())
         }
-        title.text = "Dodać stację do trasy?"
+        title.text = titleText
+        accept.text = acceptText
+        decline.text = declineText
         name.text = stationName
         view.visibility = View.VISIBLE
     }

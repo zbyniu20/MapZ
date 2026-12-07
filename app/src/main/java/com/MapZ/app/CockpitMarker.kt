@@ -124,6 +124,51 @@ object CockpitMarker {
      * Strzałka pojazdu (premium): ostry grot z fasetami (lewa strona ciemniejsza, prawa jaśniejsza), srebrną obwódką,
      * linią grzbietu z odblaskiem, miękką poświatą w kolorze akcentu i cieniem. Siatka 128 × 128, skalowana do [sizePx].
      */
+    /**
+     * Znacznik pojazdu wybrany w Ustawieniach: "arrow" = [puck], "bike" = motocykl, "car" = auto (widok z góry, skierowane w górę).
+     * Sylwetki mają cień, poświatę w kolorze akcentu i ciemny kontur, jak strzałka.
+     */
+    fun vehicle(kind: String, sizePx: Int): Bitmap {
+        if (kind != "bike" && kind != "car") return puck(sizePx)
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(sizePx / 128f, sizePx / 128f)
+        val dark = 0xFF0F1216.toInt()
+        val body = Path()
+        val under = ArrayList<Pair<RectF, Float>>()   // koła i kierownica: pod korpusem
+        val over = ArrayList<Pair<RectF, Float>>()    // szyby: nad korpusem
+        if (kind == "car") {
+            body.addRoundRect(RectF(40f, 12f, 88f, 116f), 18f, 22f, Path.Direction.CW)
+            for (y in floatArrayOf(26f, 86f)) {
+                under.add(RectF(34f, y, 42f, y + 24f) to 3f)
+                under.add(RectF(86f, y, 94f, y + 24f) to 3f)
+            }
+            over.add(RectF(47f, 34f, 81f, 52f) to 6f)    // przednia szyba
+            over.add(RectF(47f, 82f, 81f, 94f) to 5f)    // tylna szyba
+        } else {
+            body.addRoundRect(RectF(54f, 36f, 74f, 98f), 10f, 10f, Path.Direction.CW)   // zbiornik i korpus
+            under.add(RectF(58f, 6f, 70f, 40f) to 5f)     // przednie koło
+            under.add(RectF(57f, 92f, 71f, 124f) to 5f)   // tylne koło
+            under.add(RectF(30f, 44f, 98f, 52f) to 4f)    // kierownica
+        }
+        c.save(); c.translate(0f, 5f)
+        c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xC0000000.toInt(); maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL) })
+        c.restore()
+        c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = lime(0x77); style = Paint.Style.STROKE; strokeWidth = 12f; maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        })
+        val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark }
+        for ((r, rad) in under) c.drawRoundRect(r, rad, rad, darkPaint)
+        c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
+        c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(40f, 12f, 88f, 116f, LIME,
+                if (CockpitMode.amber) 0xFFB87A10.toInt() else 0xFF5E8410.toInt(), Shader.TileMode.CLAMP)
+        })
+        for ((r, rad) in over) c.drawRoundRect(r, rad, rad, darkPaint)
+        if (kind == "bike") c.drawCircle(64f, 70f, 8f, darkPaint)   // kask jeźdźca
+        return bmp
+    }
+
     fun puck(sizePx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)

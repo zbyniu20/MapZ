@@ -37,6 +37,7 @@ internal class CarNavigationSync(
 ) {
     private val navigationManager: NavigationManager = carContext.getCarService(NavigationManager::class.java)
     private val tripGate = TripUpdateGate()
+    private val alerts = CarHostAlerts(carContext)
     private val handler = Handler(Looper.getMainLooper())
     private var hostKnowsWeNavigate = false
     /** Host kazał zakończyć (inna nawigacja przejęła auto albo stuknięto „X” hosta): nie zgłaszamy się znowu do końca tej jazdy. */
@@ -65,6 +66,12 @@ internal class CarNavigationSync(
                 renderer.update(s)
                 syncNavigationStatus(s)
                 pushTrip(s)
+                // Ostrzeżenia także poza naszą mapą: gdy w aucie jest otwarta inna aplikacja, idą jako powiadomienia hosta
+                try {
+                    alerts.onState(s, session.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+                } catch (e: Exception) {
+                    android.util.Log.w("MotoNavCar", "alerts", e)
+                }
             }
         }
     }
@@ -152,9 +159,9 @@ internal object CarTripBuilder {
 
         val now = System.currentTimeMillis()
         val tz = TimeZone.getDefault()
-        // Czas do manewru: z bieżącej prędkości (min. ok. 30 km/h), bo silnik nawigacji nie podaje go osobno
+        // Czas do manewru: z czasów odcinków trasy (nie zależy od chwilowej prędkości); gdy ich brak, z prędkości (min. ok. 30 km/h)
         val speedMs = ((s.speedKmh ?: 0) / 3.6).coerceAtLeast(8.3)
-        val stepMs = (p.distanceToNextM / speedMs * 1000.0).toLong()
+        val stepMs = if (p.nextTimeMs > 0L) p.nextTimeMs else (p.distanceToNextM / speedMs * 1000.0).toLong()
         val stepEstimate = TravelEstimate.Builder(carDistance(p.distanceToNextM), DateTimeWithZone.create(now + stepMs, tz))
             .setRemainingTimeSeconds(stepMs / 1000L)
             .build()
@@ -166,6 +173,27 @@ internal object CarTripBuilder {
             .setRemainingTimeSeconds(s.etaMs / 1000L)
             .build()
 
-        return b.addStep(step, stepEstimate).addDestination(destination, destEstimate).setLoading(false).build()
+        b.addStep(step, stepEstimate)
+        // Drugi krok („Potem…”): host może pokazać go w zegarach i powiadomieniach. Odległość i czas liczone od bieżącej pozycji
+        p.thenInstruction?.let { then ->
+            val thenSign = then.sign
+            val thenExit = if (thenSign == Sign.ROUNDABOUT) CarManeuverMap.roundaboutExit(then.text) else 0
+            val thenType = CarManeuverMap.typeFor(thenSign, thenExit)
+            val thenManeuver = Maneuver.Builder(thenType).apply {
+                if (thenType == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(thenExit)
+            }.build()
+            val thenStep = Step.Builder().setManeuver(thenManeuver).setCue(then.text).apply {
+                parseInstruction(then.text).road?.takeIf { it.isNotBlank() }?.let { setRoad(it) }
+            }.build()
+            val thenDistM = p.distanceToNextM + p.thenDistanceM
+            val thenMs = stepMs + (p.thenDistanceM / speedMs * 1000.0).toLong()
+            b.addStep(
+                thenStep,
+                TravelEstimate.Builder(carDistance(thenDistM), DateTimeWithZone.create(now + thenMs, tz))
+                    .setRemainingTimeSeconds(thenMs / 1000L)
+                    .build()
+            )
+        }
+        return b.addDestination(destination, destEstimate).setLoading(false).build()
     }
 }

@@ -153,12 +153,13 @@ fun ClassicNavigationOverlay(
                 Spacer(Modifier.height(8.dp))
                 val accent = when (hazardKind) {
                     "camera", "section" -> Cockpit.AlertRed
-                    "traffic" -> Color(0xFFE8710A)
+                    "traffic", "roadhazard" -> Color(0xFFE8710A)
                     else -> Color(0xFFF9AB00)
                 }
                 val icon = when (hazardKind) {
                     "camera", "section" -> AppIcon.Camera
                     "traffic" -> AppIcon.Car
+                    "roadhazard" -> AppIcon.Warning
                     else -> AppIcon.Warning
                 }
                 Surface(shape = CockpitShape.Pill, color = c.sheet, shadowElevation = 6.dp) {

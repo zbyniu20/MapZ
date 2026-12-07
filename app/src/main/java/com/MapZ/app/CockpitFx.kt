@@ -291,10 +291,12 @@ fun CockpitSpeedGauge(
                 val inner = polar(a, r - stroke * (if (major) 1.35f else 0.85f))
                 val beyond = lim != null && value > lim
                 val on = value <= v
+                // Skala neutralna (szare kreski); kolor tylko na wypełnionej części, a przejście w czerwień jest płynne
+                // na ostatnich 8 km/h przed limitem, więc czerwień ma znaczenie ostrzeżenia i nie świeci przy 0 km/h
+                val toDanger = if (lim == null) 0f else ((value - (lim - 8f)) / 8f).coerceIn(0f, 1f)
                 val color = when {
-                    on && beyond -> Cockpit.Danger
-                    on -> lit
-                    beyond -> Cockpit.Danger.copy(alpha = 0.35f)
+                    on -> androidx.compose.ui.graphics.lerp(lit, Cockpit.Danger, toDanger)
+                    beyond -> Cockpit.Danger.copy(alpha = 0.12f)
                     else -> Cockpit.Inset
                 }
                 if (on) {
@@ -318,7 +320,7 @@ fun CockpitSpeedGauge(
         if (limit != null) {
             val ls = sweepFor(limit.toFloat())
             if (ls < 239f) {
-                drawArc(Cockpit.Danger.copy(alpha = 0.22f), 150f + ls, 240f - ls, false, topLeft, arcSize,
+                drawArc(Cockpit.Danger.copy(alpha = 0.10f), 150f + ls, 240f - ls, false, topLeft, arcSize,
                     style = Stroke(stroke, cap = StrokeCap.Butt))
             }
         }

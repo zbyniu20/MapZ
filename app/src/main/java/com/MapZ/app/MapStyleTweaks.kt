@@ -53,9 +53,10 @@ object MapStyleTweaks {
     private val NIGHT = Palette(
         background = "#1C2129",
         water = "#0E1722", waterway = "#132131",
-        landcover = "#1E2D2B", building = "#272E38",
-        major = "#A68A55", mid = "#617088", minor = "#454F5F",
-        casing = "#12161C", casingMajor = "#0B0E12", faint = "#38414E",
+        landcover = "#1E2D2B", building = "#3C4656",
+        // Drogi i budynki jaśniejsze niż wcześniej (#A68A55 / #617088 / #454F5F / #272E38): w nocy zlewały się z tłem
+        major = "#CDAA62", mid = "#8294B1", minor = "#5C6779",
+        casing = "#12161C", casingMajor = "#0B0E12", faint = "#434D5C",
         label = "#C9D1DD", halo = "#1C2129", waterLabel = "#6F8BA8"
     )
 
@@ -78,8 +79,41 @@ object MapStyleTweaks {
         label = "#F1F3F6", halo = "#243A5C", waterLabel = "#9EC3FA"
     )
 
+    /** Najniższy budynek 3D w metrach: poniżej (domki, szopy) płaska mapa, bez „rozrzuconych kresek”. */
+    private const val MIN_BUILDING_HEIGHT_M = 8.0
+
     private var lastStyle: Style? = null
     private var buildingsOn = false
+
+    /**
+     * Tabliczki numerów dróg (np. N242) rysuje styl bazowy pod linią trasy, więc trasa zakrywała cyfry.
+     * Tworzymy ich kopie tuż nad trasą (oryginały chowamy) i rzadziej je powtarzamy.
+     * Gdy styl ma inną budowę albo kopiowanie się nie uda, zostają oryginały.
+     */
+    fun liftShields(style: Style, aboveLayerId: String) {
+        try {
+            val shields = style.layers.filterIsInstance<SymbolLayer>()
+                .filter { it.id.contains("shield") && !it.id.endsWith("-top") }
+            for (l in shields) {
+                try {
+                    val top = SymbolLayer(l.id + "-top", l.sourceId)
+                    top.sourceLayer = l.sourceLayer
+                    l.filter?.let { top.setFilter(it) }
+                    top.minZoom = l.minZoom
+                    top.maxZoom = l.maxZoom
+                    val copied = listOf<org.maplibre.android.style.layers.PropertyValue<*>>(
+                        l.iconImage, l.iconTextFit, l.iconTextFitPadding, l.iconRotationAlignment,
+                        l.iconAllowOverlap, l.iconPadding, l.symbolPlacement,
+                        l.textField, l.textFont, l.textSize, l.textColor, l.textHaloColor, l.textHaloWidth,
+                        l.textRotationAlignment, l.textAllowOverlap, l.textPadding, l.textMaxAngle
+                    ).filter { !it.isNull }
+                    top.setProperties(*copied.toTypedArray(), PropertyFactory.symbolSpacing(420f))
+                    if (style.getLayer(aboveLayerId) != null) style.addLayerAbove(top, aboveLayerId) else style.addLayer(top)
+                    l.setProperties(PropertyFactory.visibility(Property.NONE))
+                } catch (e: Exception) { }
+            }
+        } catch (e: Exception) { }
+    }
 
     /** Włącza albo wyłącza budynki 3D (tylko gdy stan się zmienia, żeby nie obciążać telefonu). */
     fun setBuildings(style: Style, on: Boolean) {
@@ -108,6 +142,12 @@ object MapStyleTweaks {
                     PropertyFactory.fillExtrusionOpacity(0.9f),
                     PropertyFactory.fillExtrusionHeight(Expression.get("render_height"))
                 )
+                // Zabudowa 3D tylko tam, gdzie pomaga: niskie budynki (szopy, domki na wsi) wyglądały jak rozrzucone kreski,
+                // więc zostają tylko wyższe (miasta), i to dopiero z bliska
+                if (layer is FillExtrusionLayer) {
+                    layer.setFilter(Expression.gte(Expression.toNumber(Expression.get("render_height")), Expression.literal(MIN_BUILDING_HEIGHT_M)))
+                    layer.setMinZoom(15f)
+                }
             }
         } catch (e: Exception) { }
         try {
@@ -254,7 +294,7 @@ object TrafficLayer {
             val tiles = org.maplibre.android.style.sources.TileSet("2.2.0", TrafficService.flowTileUrl(key.trim()))
             style.addSource(org.maplibre.android.style.sources.RasterSource(SOURCE, tiles, 256))
             val layer = org.maplibre.android.style.layers.RasterLayer(LAYER, SOURCE)
-                .withProperties(PropertyFactory.rasterOpacity(0.85f))
+                .withProperties(PropertyFactory.rasterOpacity(0.9f))
             if (style.getLayer(belowLayerId) != null) style.addLayerBelow(layer, belowLayerId) else style.addLayer(layer)
         } catch (e: Exception) {
             // korki to dodatek: błąd nie może zepsuć mapy

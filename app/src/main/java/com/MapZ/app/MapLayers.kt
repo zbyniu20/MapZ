@@ -87,12 +87,13 @@ object MapLayers {
     fun addAppLayers(style: Style) {
         // Trasa alternatywna: szara, pod główną
         style.addSource(GeoJsonSource(ALT_SOURCE))
-        // Ciemna obwódka pod szarą linią: warianty są czytelne także na jasnej mapie
+        // Alternatywy są cieńsze i wyblakłe od wybranej trasy (ta ma obwódkę 14 i linię 10). Jasna obwódka zamiast
+        // ciemnej: na jasnej mapie ciemna dawała „brudny” efekt.
         style.addLayer(
             LineLayer("alt-route-casing", ALT_SOURCE).withProperties(
-                PropertyFactory.lineColor("#2B2E33"),
-                PropertyFactory.lineWidth(10f),
-                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineColor("#FFFFFF"),
+                PropertyFactory.lineWidth(7.5f),
+                PropertyFactory.lineOpacity(0.5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -100,8 +101,8 @@ object MapLayers {
         style.addLayer(
             LineLayer(ALT_LAYER, ALT_SOURCE).withProperties(
                 PropertyFactory.lineColor("#8E9196"),
-                PropertyFactory.lineWidth(7f),
-                PropertyFactory.lineOpacity(0.85f),
+                PropertyFactory.lineWidth(5f),
+                PropertyFactory.lineOpacity(0.7f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
@@ -186,6 +187,8 @@ object MapLayers {
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )
         )
+        // Tabliczki numerów dróg nad trasą (inaczej niebieska linia zakrywała cyfry)
+        MapStyleTweaks.liftShields(style, "route-shine")
         // Przejechany ślad tuż za znacznikiem: cienka szara nakładka od miejsca, do którego gradient już wyszarzył trasę,
         // do pozycji znacznika (aktualizowana w każdej klatce, więc ślad nie ma opóźnienia jak gradient co kilkanaście metrów)
         style.addSource(GeoJsonSource(PASSED_HEAD_SOURCE))

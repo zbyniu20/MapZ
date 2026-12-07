@@ -51,4 +51,8 @@ object NavTuning {
 
     /** Telefon w nawigacji pokazuje mapę dalej niż dotąd, bliżej widoku auta (ta sama skala co w aucie, więc ta sama szerokość widocznej drogi). */
     const val PHONE_ZOOM_OFFSET = -1.6
+
+    /** Jak długo wisi propozycja szybszej trasy, zanim sama zniknie (bez odpowiedzi = odrzucona). */
+    const val ALT_OFFER_CAR_MS = 15_000L
+    const val ALT_OFFER_PHONE_MS = 30_000L
 }

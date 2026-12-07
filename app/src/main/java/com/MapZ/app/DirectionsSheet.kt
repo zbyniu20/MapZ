@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -284,11 +285,20 @@ fun DirectionsTop(
                         modifier = (if (sel) Modifier else Modifier.cockpitDepth(16.dp)).padding(vertical = 10.dp, horizontal = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            profileLabel(prof).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp, maxLines = 1,
-                            color = if (sel) Cockpit.OnAccent else Cockpit.TextDim
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // Kropka w kolorze wariantu (taki sam jak kropka w dymku na mapie): zakładka i trasa łatwiej się kojarzą
+                            Box(
+                                Modifier.size(8.dp).clip(CircleShape)
+                                    .background(Color(android.graphics.Color.parseColor(RouteBubbles.variantHex(prof))))
+                                    .border(1.dp, if (sel) Cockpit.OnAccent else Color.White.copy(alpha = 0.6f), CircleShape)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                profileLabel(prof).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.6.sp, maxLines = 1,
+                                color = if (sel) Cockpit.OnAccent else Cockpit.TextDim
+                            )
+                        }
                         Text(
                             times[prof]?.let { formatDuration(it) } ?: "—",
                             fontFamily = NumberFont, fontSize = 19.sp, fontWeight = FontWeight.Bold,
@@ -301,7 +311,7 @@ fun DirectionsTop(
             Surface(
                 onClick = onOptions,
                 shape = CockpitShape.Card,
-                color = Cockpit.Panel.copy(alpha = 0.95f),
+                color = Cockpit.Panel,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
                 shadowElevation = 4.dp,
                 interactionSource = optionsSource,

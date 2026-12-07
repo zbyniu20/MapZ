@@ -8,6 +8,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
@@ -15,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
@@ -193,7 +196,7 @@ private fun WarningBanners(
     if (hazardText != null && !arrived && hazardKind != "curve") {
         val accent = when (hazardKind) {
             "camera", "section" -> Cockpit.Danger
-            "traffic" -> Color(0xFFFF8A3D)
+            "traffic", "roadhazard" -> Color(0xFFFF8A3D)
             else -> Cockpit.Accent
         }
         // Tuż przed zagrożeniem (do 300 m) kropka pulsuje
@@ -527,7 +530,13 @@ fun GmNavigationOverlay(
                         }
                         // Prędkościomierz
                         // Prędkość jest największym elementem panelu; limit pokazuje karta u góry, więc tu zostaje samo „KM/H”
-                        Box(modifier = Modifier.weight(1f).height(136.dp), contentAlignment = Alignment.Center) {
+                        // Długie przytrzymanie licznika: „Cała trasa” (przegląd pozostałej części, po chwili wraca śledzenie)
+                        Box(
+                            modifier = Modifier.weight(1f).height(136.dp)
+                                .pointerInput(onOverview) { detectTapGestures(onLongPress = { onOverview() }) }
+                                .semantics { contentDescription = "Prędkość. Przytrzymaj, aby zobaczyć całą trasę" },
+                            contentAlignment = Alignment.Center
+                        ) {
                             CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
                             val over = limit != null && speedKmh != null && speedKmh > limit + 3
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 12.dp)) {
@@ -554,7 +563,7 @@ fun GmNavigationOverlay(
                                 Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 22.sp, color = c.sheetText)
                             }
                             if (altitudeM != null) {
-                                Text("▲ ${Math.round(altitudeM)} m", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
+                                Text(altitudeLabel(altitudeM), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
                             }
                         }
                     }
@@ -596,7 +605,10 @@ private fun LandscapeCockpit(
             CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
             val over = limit != null && speedKmh != null && speedKmh > limit + 3
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp)) {
-                NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 60.sp, 42.sp,
+                // Trzy cyfry (100+) mniejsze: przy 60 sp „100” dotykało kresek skali po bokach tarczy
+                val threeDigits = (speedKmh ?: 0) >= 100
+                NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText,
+                    if (threeDigits) 46.sp else 60.sp, if (threeDigits) 32.sp else 42.sp,
                     fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f)
                 Text("KM/H", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp, color = c.sheetSub,
@@ -633,7 +645,7 @@ private fun LandscapeCockpit(
                 }
                 Spacer(Modifier.weight(1f))
                 if (altitudeM != null) {
-                    Text("▲ ${Math.round(altitudeM)} m", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
+                    Text(altitudeLabel(altitudeM), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -909,10 +921,13 @@ fun RecordButton(
     size: Int = 52
 ) {
     if (!recording) {
+        // Spoczynek: sam obrys w kolorze akcentu (pełna czerwień i pulsowanie dopiero podczas nagrywania),
+        // bo duża czerwona kropka wyglądała, jakby nagrywanie już trwało, i odciągała wzrok od manewru
         Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
+            border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
             modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
             Box(contentAlignment = Alignment.Center) {
-                Box(Modifier.size((size * 0.38f).dp).clip(CircleShape).background(Color(0xFFD93025)))
+                Box(Modifier.size((size * 0.34f).dp).clip(CircleShape).border(2.5.dp, Cockpit.Accent, CircleShape))
             }
         }
     } else {
@@ -939,12 +954,12 @@ fun RecordButton(
 }
 
 
-/** Wskaźnik wysokości nad poziomem morza (np. „▲ 12 m”). */
+/** Wskaźnik wysokości nad poziomem morza (np. „Wys. 12 m”; trójkąt w górę przy wartości ujemnej wprowadzał w błąd). */
 @Composable
 fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color, fontSizeSp: Int = 14) {
     Surface(shape = CockpitShape.Pill, color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
         Text(
-            "▲ ${Math.round(altitudeM)} m",
+            altitudeLabel(altitudeM),
             color = fg, fontSize = fontSizeSp.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = (fontSizeSp * 0.72f).dp, vertical = (fontSizeSp * 0.36f).dp)
         )

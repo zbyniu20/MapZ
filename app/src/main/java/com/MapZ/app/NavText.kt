@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
+/** Wysokość n.p.m. jako napis: „Wys. 12 m” (trójkąt w górę przy wartości ujemnej, np. „▲ -1 m”, wprowadzał w błąd). */
+fun altitudeLabel(altitudeM: Double): String = "Wys. ${Math.round(altitudeM)} m"
+
 /** Cyfry o stałej szerokości: liczba (prędkość, czas, dystans) nie „trzęsie się” przy zmianie cyfr. */
 val TabularNums = TextStyle(fontFeatureSettings = "tnum")
 
