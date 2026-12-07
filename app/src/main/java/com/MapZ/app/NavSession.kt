@@ -67,6 +67,7 @@ object NavSession {
         val fuelError: String? = null,
         // Korki i utrudnienia (TomTom)
         val incidents: List<TrafficIncident> = emptyList(),
+        val roadHazards: List<RoadHazard> = emptyList(),       // przejazdy kolejowe i szkoły przy trasie (OSM)
         val ndwHazards: List<TrafficIncident> = emptyList(),   // wypadki, pojazdy i przeszkody z NDW (Holandia)
         val trafficDelaySec: Int = 0,
         val delayNote: String? = null,  // opóźnienie po przeliczeniu trasy
@@ -86,7 +87,8 @@ object NavSession {
         val altitudeM: Double? = null,                                // wysokość nad poziomem morza
         val lanes: List<Lane>? = null,                                // pasy ruchu przed manewrem (z OSM)
         val altOffer: AltOffer? = null,                               // propozycja szybszej trasy
-        val etaPaceAdjustMs: Long = 0L                                // o ile tempo jazdy zmieniło czas do celu (już wliczone w progress.remainingTimeMs)
+        val etaPaceAdjustMs: Long = 0L,                               // o ile tempo jazdy zmieniło czas do celu (już wliczone w progress.remainingTimeMs)
+        val tripSummary: TripSummary? = null                          // podsumowanie po dojechaniu (zostaje po zakończeniu nawigacji, do zamknięcia)
     ) {
         /** Korki i utrudnienia przed nami (jak czerwony czas w Mapach Google). */
         private val aheadIncidents: List<TrafficIncident>
@@ -128,6 +130,7 @@ object NavSession {
     private const val REUSE_EXTRAS_SHARE = 0.9    // nowa trasa pokrywa się ze starą w tylu procentach: fotoradary, korki i paliwo zostają
     private const val ALT_ROUTE_MAX_DIST_M = 100.0   // szybsza trasa: dalej niż tyle od jej początku oferta jest nieaktualna
     private const val URGENT_MANEUVER_M = 150.0   // zapowiedź manewru bliższego niż tyle przerywa inne komunikaty
+    private const val LONG_STRAIGHT_M = 1500.0       // prosta dłuższa niż tyle + ostry zakręt = ostrzeżenie „po długiej prostej”
     private const val URGENT_CAMERA_M = 300.0     // ostrzeżenie o fotoradarze bliższym niż tyle też
     private const val MSG_OFFLINE = "Brak sieci: jedź według mapy, trasa przeliczy się po powrocie zasięgu"
     private const val SIM_SPEED_MS = 16.7         // prędkość symulacji: ok. 60 km/h
@@ -182,6 +185,12 @@ object NavSession {
     private val announcedIncidents = mutableSetOf<String>()
     private var curveKeyShown: Double? = null
     private var wetRoad = false
+    /** Pada teraz (Open-Meteo): zakręty liczone jak na mokrej drodze, nawet gdy w Ustawieniach nie zaznaczono mokrej nawierzchni. */
+    @Volatile private var rainNow = false
+    private var roadHazardJob: Job? = null
+    private var weatherJob: Job? = null
+    private val announcedRoadHazards = HashSet<String>()
+    private var lastGlareAnnounceMs = 0L
     private val avoidedClosures = mutableListOf<GeoPoint>()
 
     private var uiVisible = false
@@ -271,6 +280,22 @@ object NavSession {
     fun snappedBearing(): Double? = lastSnapBearing
 
     /** Propozycja szybszej trasy, gdy na obecnej jest korek. */
+    /** Podsumowanie przejazdu po dojechaniu do celu: dystans, czas, średnia prędkość i krętość trasy. */
+    data class TripSummary(
+        val destination: String,
+        val distanceM: Double,
+        val durationMs: Long,
+        val avgKmh: Int,
+        val curvesText: String,
+        val route: RouteResult
+    )
+
+    private var tripStartMs = 0L
+    private var tripStartDistanceM = 0.0
+
+    /** Zamyka kartę podsumowania po dojechaniu. */
+    fun dismissTripSummary() = update { it.copy(tripSummary = null) }
+
     data class AltOffer(val route: RouteResult, val savingMin: Int, val gen: Int = 0)   // gen: numer trasy (routeGen), dla której policzono ofertę
 
     private val recordedExtra = mutableListOf<Pair<Double?, Double?>>()   // (wysokość, prędkość) dla punktów nagrania
@@ -596,6 +621,7 @@ object NavSession {
         lastProfileAlong = -1e9
         arrowGen = -1
         announcedCurves.clear()
+        announcedRoadHazards.clear()
         announcedCameras.clear()
         announcedIncidents.clear()
         avoidedClosures.clear()
@@ -638,6 +664,8 @@ object NavSession {
         planner = AnnouncementPlanner()
         resetNavFields()
         remaining.clear()
+        tripStartMs = System.currentTimeMillis()
+        tripStartDistanceM = route.distanceM
         // Jeśli jesteś daleko od startu trasy, nawigacja najpierw doprowadzi Cię do startu
         val farFromStart = !s.simulate && loc != null && waypoints.isNotEmpty() &&
                 Geo.distance(loc, waypoints.first().point) > 150
@@ -657,7 +685,7 @@ object NavSession {
                 fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0,
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
                 curveLine = emptyList(), curveProfile = emptyList(), delayNote = null, lanes = null, altOffer = null,
-                etaPaceAdjustMs = 0L, gpsStale = false
+                etaPaceAdjustMs = 0L, gpsStale = false, tripSummary = null
             )
         }
         persistActive()
@@ -1206,7 +1234,7 @@ object NavSession {
         // Pas zakrętów: profil drogi na 2 km przed Tobą (liczony co 25 m drogi, nie przy każdym odczycie)
         if (Math.abs(pr.alongM - lastProfileAlong) > 25.0) {
             lastProfileAlong = pr.alongM
-            next = next.copy(curveProfile = CurveProfile.build(eng, pr.alongM, pr.alongM + 2000.0, CurveProfile.muFor(wetRoad), 90.0))
+            next = next.copy(curveProfile = CurveProfile.build(eng, pr.alongM, pr.alongM + 2000.0, CurveProfile.muFor(wetRoad || rainNow), 90.0))
         }
 
         // Podświetlenie zakrętu przed nami: czerwony dla bardzo ostrego, bursztynowy dla pozostałych
@@ -1248,7 +1276,20 @@ object NavSession {
         val finishedNear = !synthetic && NavTuning.finishedNearDestination(pr.remainingM, nearEndSince, nowMs, speed)
         if (!synthetic && (pr.arrived || finishedNear)) {
             nearEndSince = 0L
-            _state.value = next.copy(arrived = true)
+            val tripRoute = next.route
+            val summary = if (tripRoute != null && tripStartMs > 0L && !next.simulate) {
+                val dur = (nowMs - tripStartMs).coerceAtLeast(1L)
+                val dist = tripStartDistanceM.takeIf { it > 0.0 } ?: tripRoute.distanceM
+                TripSummary(
+                    destination = next.waypoints.lastOrNull()?.label ?: "Cel",
+                    distanceM = dist,
+                    durationMs = dur,
+                    avgKmh = (dist / (dur / 1000.0) * 3.6).toInt(),
+                    curvesText = curveSummaryShort(tripRoute),
+                    route = tripRoute
+                )
+            } else null
+            _state.value = next.copy(arrived = true, tripSummary = summary)
             say("Jesteś u celu", important = true)
             stopSimulation()
             // Po chwili kończymy nawigację sami (ekran „Jesteś u celu” zdąży się pokazać), także przy wygaszonym ekranie i w aucie
@@ -1402,6 +1443,39 @@ object NavSession {
             }
         }
 
+        // Mokro i zakręt: ostrzeżenie mówi o wilgotnej drodze (zalecana prędkość już liczy się z mniejszym przyczepieniem)
+        if (kind == "curve" && rainNow && text != null) text += " · mokro"
+
+        // Przejazd kolejowy / szkoła z OSM: pasek od ok. 600 m, głos tylko dla przejazdu (raz)
+        val rh = if (!s.roadWarnings) null else cur.roadHazards.firstOrNull { it.alongM > along - 10 && it.alongM - along < 600.0 }
+        if (rh != null) {
+            val d = rh.alongM - along
+            if (kind == null || (kind == "curve" && d < dist)) {
+                text = rh.kind.title
+                kind = "roadhazard"
+                dist = d
+            }
+            val key = String.format(java.util.Locale.US, "rh:%.5f,%.5f", rh.point.lat, rh.point.lon)
+            val phrase = rh.kind.spoken
+            if (phrase != null && d < maxOf(300.0, speedMs * 12) && !justSpoke && announcedRoadHazards.add(key)) {
+                say("$phrase za ${roundSpeech(d)} metrów", important = true)
+            }
+        }
+
+        // Słońce nisko w kierunku jazdy: pasek i jednorazowy komunikat co najwyżej raz na 20 minut
+        val loc = cur.location
+        if (s.roadWarnings && text == null && loc != null && cur.bearingKnown && (speed ?: 0) >= 30 &&
+            SunTimes.glaringAhead(System.currentTimeMillis(), loc.lat, loc.lon, cur.bearing)) {
+            text = "Słońce w oczy"
+            kind = "roadhazard"
+            dist = 0.0
+            val now = System.currentTimeMillis()
+            if (!justSpoke && now - lastGlareAnnounceMs > 20 * 60_000L) {
+                lastGlareAnnounceMs = now
+                say("Słońce świeci w oczy, zwolnij")
+            }
+        }
+
         // Korki, wypadki, roboty drogowe (TomTom)
         val inc = (cur.incidents + cur.ndwHazards).filter { it.alongM > along - 20 && it.alongM - along < 3000 }
             .minByOrNull { it.alongM }
@@ -1460,6 +1534,9 @@ object NavSession {
         if (i0 < 0) return null
         val first = curves[i0]
         if (first.startAlongM - along > 600.0) return null
+        // Poprzedni zakręt (już przejechany) był daleko: to zakręt po długiej prostej
+        val prevEnd = curves.getOrNull(i0 - 1)?.endAlongM
+        val afterStraight = prevEnd != null && first.startAlongM - prevEnd >= LONG_STRAIGHT_M && (first.verySharp || first.radiusM < 45.0)
         var last = first
         var minR = first.radiusM
         var veryS = first.verySharp
@@ -1472,7 +1549,7 @@ object NavSession {
             keys.add(last.startAlongM)
             j++
         }
-        var rec = Math.sqrt(CurveProfile.muFor(wetRoad) * 9.81 * minR) * 3.6
+        var rec = Math.sqrt(CurveProfile.muFor(wetRoad || rainNow) * 9.81 * minR) * 3.6
         if (limitKmh != null) rec = minOf(rec, limitKmh.toDouble())
         return CurveSeries(
             distanceM = first.startAlongM - along,
@@ -1484,7 +1561,8 @@ object NavSession {
             startKey = first.startAlongM,
             curveKeys = keys,
             description = first.describe(),
-            shape = seriesShape(eng, first.startAlongM, last.endAlongM)
+            shape = seriesShape(eng, first.startAlongM, last.endAlongM),
+            afterStraight = afterStraight
         )
     }
 
@@ -1517,7 +1595,8 @@ object NavSession {
                 if (saving >= 180 && _state.value.navigating) {
                     update { it.copy(altOffer = AltOffer(r, (saving / 60).toInt(), gen)) }
                     say("Dostępna szybsza trasa", important = true)
-                    delay(30_000L)
+                    // W aucie propozycja znika po 15 s (kierowca nie ma czasu się zastanawiać), na telefonie po 30 s
+                    delay(if (carVisible) NavTuning.ALT_OFFER_CAR_MS else NavTuning.ALT_OFFER_PHONE_MS)
                     if (_state.value.altOffer?.route === r) update { it.copy(altOffer = null) }
                 }
             } catch (e: CancellationException) {
@@ -1673,6 +1752,7 @@ object NavSession {
                 cameras = keep?.cameras ?: emptyList(),
                 incidents = keep?.incidents ?: emptyList(),
                 ndwHazards = keep?.ndw ?: emptyList(),
+                roadHazards = emptyList(),
                 fuel = keep?.fuel ?: emptyList(),
                 fuelLoading = false, fuelError = null,
                 trafficDelaySec = if (keep != null) it.trafficDelaySec else 0,
@@ -1681,6 +1761,7 @@ object NavSession {
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList()
             )
         }
+        loadRoadHazards(r)
         if (keep == null) {
             loadExtras(r)
         } else {
@@ -1702,8 +1783,46 @@ object NavSession {
     }
 
     /** Stacje paliw i fotoradary wzdłuż trasy (w tle, nie blokuje nawigacji). */
+    /** Przejazdy kolejowe i szkoły przy trasie (OSM): osobno od reszty, bo mapa odległości zależy od konkretnej trasy. */
+    private fun loadRoadHazards(route: RouteResult) {
+        roadHazardJob?.cancel()
+        if (!settings().roadWarnings) return
+        roadHazardJob = scope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { RoadHazardSearch.alongRoute(route) }
+                update { if (it.navigating) it.copy(roadHazards = list) else it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // bez tych ostrzeżeń da się jechać: nie przeszkadzamy komunikatem
+            }
+        }
+    }
+
+    /** Czy pada: co 10 minut w trakcie jazdy. Wpływa na zalecaną prędkość w zakrętach i na ostrzeżenie „mokro”. */
+    private fun startRainWatch() {
+        weatherJob?.cancel()
+        weatherJob = scope.launch {
+            while (isActive && _state.value.navigating) {
+                val loc = _state.value.location
+                if (loc != null && _state.value.online) {
+                    try {
+                        rainNow = withContext(Dispatchers.IO) { WeatherService.isRaining(loc.lat, loc.lon) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // bez pogody zostaje poprzednia wartość
+                    }
+                }
+                delay(10 * 60_000L)
+            }
+            rainNow = false
+        }
+    }
+
     private fun loadExtras(route: RouteResult) {
         val s = settings()
+        startRainWatch()
         if (s.showFuel) loadFuel(route)
         trafficJob?.cancel()
         ndwJob?.cancel()

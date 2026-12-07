@@ -8,9 +8,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * Karta „Szybsza trasa −N min” z przyciskami Zmień / Ignoruj, rysowana na mapie auta (jak [CarStationPrompt]).
+ * Karta „Szybsza trasa −N min” z dużymi przyciskami Zmień / Odrzuć, rysowana na mapie auta (jak [CarStationPrompt]).
  * Dane z [NavSession.State.altOffer]; polecenia (acceptAlternative / dismissAlternative) wydaje renderer po stuknięciu.
- * Propozycja wygasa sama w NavSession po 30 s, wtedy karta znika razem ze stanem.
+ * Propozycja wygasa sama w NavSession po 15 s w aucie ([NavTuning.ALT_OFFER_CAR_MS]), wtedy karta znika razem ze stanem.
  */
 internal class CarAltOfferCard(ctx: Context, private val density: Float) {
     val view = LinearLayout(ctx)
@@ -30,17 +30,18 @@ internal class CarAltOfferCard(ctx: Context, private val density: Float) {
         view.setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
         view.visibility = View.GONE
         fun button(t: TextView, label: String) = t.apply {
-            text = label; textSize = 17f; typeface = carFont(ctx, true, 800)
+            // Duże pola do trafienia w jeździe (zalecane min. 48 dp, tu 68 dp)
+            text = label; textSize = 22f; typeface = carFont(ctx, true, 800)
             gravity = Gravity.CENTER; includeFontPadding = false
-            minWidth = (104 * d).toInt(); minHeight = (48 * d).toInt()
+            minWidth = (140 * d).toInt(); minHeight = (68 * d).toInt()
         }
-        button(accept, "ZMIEŃ"); button(decline, "IGNORUJ")
+        button(accept, "ZMIEŃ"); button(decline, "ODRZUĆ")
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(accept, LinearLayout.LayoutParams(0, -2, 1f))
             addView(decline, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = (10 * d).toInt() })
         }
-        sub.text = "Na obecnej trasie jest korek"
+        sub.text = "Na obecnej trasie jest korek · zniknie po 15 s"
         view.addView(title)
         view.addView(sub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = (2 * d).toInt() })
         view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (10 * d).toInt() })

@@ -15,13 +15,16 @@ class BeaconPlacement {
     private var idx = 0
 
     /** @return 1 = latarnia rośnie w prawo od punktu skrętu, -1 = w lewo. */
-    fun side(m: MapLibreMap, route: RouteResult?, at: GeoPoint, turnsLeft: Boolean, viewW: Int, beaconW: Float, beaconH: Float): Int {
+    fun side(
+        m: MapLibreMap, route: RouteResult?, at: GeoPoint, turnsLeft: Boolean, viewW: Int, beaconW: Float, beaconH: Float,
+        edge: Float = 0f   // margines od brzegu ekranu (px): latarnia nie przykleja się do krawędzi ani nie jest ucinana
+    ): Int {
         val pt = m.projection.toScreenLocation(LatLng(at.lat, at.lon))
         var side = if (turnsLeft) 1 else -1
-        if (side == 1 && pt.x + beaconW > viewW) side = -1
-        else if (side == -1 && pt.x - beaconW < 0) side = 1
+        if (side == 1 && pt.x + beaconW > viewW - edge) side = -1
+        else if (side == -1 && pt.x - beaconW < edge) side = 1
         val other = -side
-        val otherFits = if (other == 1) pt.x + beaconW <= viewW else pt.x - beaconW >= 0
+        val otherFits = if (other == 1) pt.x + beaconW <= viewW - edge else pt.x - beaconW >= edge
         if (otherFits && hits(m, route, at, pt.x, pt.y, beaconW, beaconH, side) && !hits(m, route, at, pt.x, pt.y, beaconW, beaconH, other)) {
             side = other
         }

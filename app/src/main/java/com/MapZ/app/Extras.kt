@@ -359,6 +359,21 @@ object WeatherService {
         }
     }
 
+    /** Czy tu i teraz pada (bieżący opad z Open-Meteo, min. 0,2 mm/h). Wołać z wątku IO; błąd sieci = wyjątek. */
+    suspend fun isRaining(lat: Double, lon: Double): Boolean {
+        val url = "https://api.open-meteo.com/v1/forecast".toHttpUrl().newBuilder()
+            .addQueryParameter("latitude", String.format(Locale.US, "%.3f", lat))
+            .addQueryParameter("longitude", String.format(Locale.US, "%.3f", lon))
+            .addQueryParameter("current", "precipitation")
+            .build()
+        val request = Request.Builder().url(url).header("User-Agent", "MotoNav/1.0").build()
+        extrasClient.newCall(request).await().use { response ->
+            if (!response.isSuccessful) error("Pogoda niedostępna (kod ${response.code})")
+            val cur = JSONObject(response.body?.string() ?: return false).optJSONObject("current") ?: return false
+            return cur.optDouble("precipitation", 0.0) >= 0.2
+        }
+    }
+
     fun icon(rainChance: Int): androidx.compose.ui.graphics.vector.ImageVector = when {
         rainChance >= 60 -> AppIcon.Rain
         rainChance >= 30 -> AppIcon.Cloud
@@ -727,9 +742,12 @@ data class TrafficIncident(
 
 object TrafficService {
 
-    /** Kafelki z kolorami korków (zielony/pomarańczowy/czerwony) do nałożenia na mapę. */
+    /**
+     * Kafelki z utrudnieniami (pomarańcz i czerwień) do nałożenia na mapę. Styl „relative-delay” pomija płynny ruch,
+     * więc zielone linie nie pokrywają prawie każdej drogi i nie udają trasy.
+     */
     fun flowTileUrl(key: String) =
-        "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=$key&tileSize=256"
+        "https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=$key&tileSize=256"
 
     /** Utrudnienia leżące na trasie (w jej kierunku). Wołać z wątku IO. */
     suspend fun incidentsAlongRoute(route: RouteResult, key: String): List<TrafficIncident> {

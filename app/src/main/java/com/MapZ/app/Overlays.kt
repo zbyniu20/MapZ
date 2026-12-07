@@ -142,7 +142,7 @@ fun ChipButton(
     Surface(
         onClick = onClick,
         shape = CockpitShape.Pill,
-        color = if (selected) Color.Transparent else Cockpit.Panel.copy(alpha = 0.97f),
+        color = if (selected) Color.Transparent else Cockpit.Panel,
         border = if (selected) null else BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.14f)),
         interactionSource = source,
         modifier = (if (selected) Modifier else Modifier.cockpitShadow(5.dp, CockpitShape.Pill))
@@ -271,6 +271,7 @@ fun BrowseTop(
     onDrawRoute: () -> Unit = {},
     activeCategory: PoiCategory? = null,
     onCategory: (PoiCategory) -> Unit = {},
+    showCategoryChips: Boolean = false,
     recent: List<Place> = emptyList(),
     onRecentPlace: (Place) -> Unit = {}
 ) {
@@ -314,8 +315,12 @@ fun BrowseTop(
             ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
             ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx)
         }
-        // Rząd kategorii (Stacje, Restauracje…) i kafelki ostatnich wyszukiwań zostały usunięte
-        // z ekranu mapy. Funkcje CategoryChips i RecentTiles zostają w projekcie, żeby łatwo je przywrócić.
+        // Rząd kategorii (stacje, kawa, warsztaty, parkingi, widoki…): domyślnie wyłączony (ktoś go celowo usunął),
+        // włączany w Ustawieniach. Kafelki ostatnich wyszukiwań (RecentTiles) zostają usunięte.
+        if (showCategoryChips) {
+            Spacer(Modifier.height(8.dp))
+            CategoryChips(activeCategory, onCategory)
+        }
     }
 }
 
@@ -342,25 +347,56 @@ fun PlaceCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(place.name, fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Godziny otwarcia (jeśli źródło je podało) w osobnym wierszu, reszta opisu w jednym
+                val parts = place.detail.split(" · ").filter { it.isNotBlank() }
+                val hours = parts.firstOrNull { it.startsWith("Godziny:") }?.removePrefix("Godziny:")?.trim()
                 val info = listOfNotNull(
                     distanceFromMeM?.let { formatDistanceShort(it) + " stąd" },
-                    place.detail.ifBlank { null }
+                    parts.filterNot { it.startsWith("Godziny:") }.joinToString(" · ").ifBlank { null }
                 ).joinToString(" · ")
                 if (info.isNotBlank()) {
                     Text(info, fontSize = 14.sp,
                         color = Cockpit.TextDim, maxLines = 2,
                         overflow = TextOverflow.Ellipsis)
                 }
+                if (hours != null) {
+                    Text("Otwarte: $hours", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        color = Cockpit.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            // Dom i praca są rzadkie, więc siedzą w menu ⋮, a na wierzchu zostają działania na co dzień
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(AppIcon.Menu, contentDescription = "Więcej", tint = Cockpit.Text)
+                }
+                androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Ustaw jako dom") },
+                        onClick = { menuOpen = false; onSetHome() }
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text("Ustaw jako pracę") },
+                        onClick = { menuOpen = false; onSetWork() }
+                    )
+                }
             }
             IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.Text) }
         }
         Spacer(Modifier.height(14.dp))
+        // Trasa, Start i Zapisz zawsze na wierzchu
         HScrollRow(spacing = 8.dp) {
             CockpitStartButton(onDirections, enabled = true, label = "Trasa", icon = AppIcon.Route)
             CockpitOutlineButton(onClick = onStart) {
                 Icon(AppIcon.Play, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Start")
+            }
+            CockpitOutlineButton(onClick = onToggleFavorite) {
+                Icon(AppIcon.Star, contentDescription = null, modifier = Modifier.size(18.dp),
+                    tint = if (isFavorite) Cockpit.Accent else Cockpit.Text)
+                Spacer(Modifier.width(4.dp))
+                Text(if (isFavorite) "Zapisano" else "Zapisz")
             }
             if (hasRoute) {
                 CockpitOutlineButton(onClick = onAddStop) {
@@ -369,14 +405,6 @@ fun PlaceCard(
                     Text("Przystanek")
                 }
             }
-            CockpitOutlineButton(onClick = onToggleFavorite) {
-                Icon(AppIcon.Star, contentDescription = null, modifier = Modifier.size(18.dp),
-                    tint = if (isFavorite) Cockpit.Accent else Cockpit.Text)
-                Spacer(Modifier.width(4.dp))
-                Text(if (isFavorite) "Zapisano" else "Zapisz")
-            }
-            CockpitOutlineButton(onClick = onSetHome) { Text("Ustaw jako dom") }
-            CockpitOutlineButton(onClick = onSetWork) { Text("Ustaw jako pracę") }
         }
     }
 }
@@ -549,13 +577,12 @@ fun NavigationOverlay(
 }
 
 /**
- * Poziomo przewijany rząd przycisków. Gdy ukryta jest reszta, po prawej pojawia się strzałka:
- * stuknięcie przewija dalej, a użytkownik widzi, że może przesunąć rząd.
+ * Poziomo przewijany rząd przycisków. Gdy ukryta jest reszta, krawędź delikatnie zanika
+ * (bez przycisku, który zasłaniałby chip), więc widać, że rząd da się przewinąć.
  */
 @Composable
 fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
     val state = rememberScrollState()
-    val scope = rememberCoroutineScope()
     Box {
         Row(
             modifier = Modifier
@@ -565,9 +592,9 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                     drawContent()
                     val fade = 44.dp.toPx()
                     if (state.canScrollForward) {
-                        // Zanika tuż przed strzałką „dalej” (ona zajmuje ostatnie ok. 44 dp)
+                        // Delikatny zanik na prawej krawędzi zamiast przycisku „dalej”, który zasłaniał ostatni chip
                         drawRect(
-                            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - 96.dp.toPx(), endX = size.width - 40.dp.toPx()),
+                            Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
                             blendMode = BlendMode.DstIn
                         )
                     }
@@ -578,26 +605,11 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                         )
                     }
                 }
-                .horizontalScroll(state)
-                .padding(end = if (state.canScrollForward) 40.dp else 0.dp),
+                .horizontalScroll(state),
             horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalAlignment = Alignment.CenterVertically,
             content = content
         )
-        if (state.canScrollForward) {
-            Surface(
-                onClick = { scope.launch { state.animateScrollTo(state.value + 420) } },
-                shape = cockpitRoundShape(44f),
-                color = Cockpit.AccentFill,
-                shadowElevation = 6.dp,
-                modifier = Modifier.align(Alignment.CenterEnd).size(44.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(AppIcon.ChevronRight, contentDescription = "Przewiń dalej",
-                        tint = Cockpit.OnAccent, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
     }
 }
 

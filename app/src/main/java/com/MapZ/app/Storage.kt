@@ -37,17 +37,21 @@ data class AppSettings(
     val avoid: AvoidOptions = AvoidOptions(),
     val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
     val curveWarnings: Boolean = true,   // ostrzeżenia o ostrych zakrętach
+    val roadWarnings: Boolean = true,    // przejazdy kolejowe, szkoły, słońce w oczy
     val cameraWarnings: Boolean = true,  // fotoradary i odcinkowe pomiary
     val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
     val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
     val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
     val rideMode: Boolean = false,
     val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
+    val vehicleIcon: String = "arrow",  // znacznik pojazdu na mapie: "arrow" (strzałka), "bike" (motocykl) albo "car" (auto)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
     val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
     val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
     val wetRoad: Boolean = false,
-    val serverKey: String = ""           // hasło serwera tras (opcjonalne, ustawiane w Caddy)
+    val routeColorMode: String = "curves",   // kolor trasy: "curves" (krętość) albo "traffic" (utrudnienia: pomarańcz i czerwień)
+    val showCategoryChips: Boolean = false,  // rząd chipsów kategorii (stacje, kawa, warsztaty…) pod wyszukiwarką
+    val serverKey: String = ""         // hasło serwera tras (opcjonalne, ustawiane w Caddy)
 )
 
 /** Zapisuje dane w pamięci telefonu (zostają po zamknięciu aplikacji). */
@@ -180,16 +184,20 @@ class AppStorage(context: Context) {
         ),
         showFuel = prefs.getBoolean("set_show_fuel", true),
         curveWarnings = prefs.getBoolean("set_curves", true),
+        roadWarnings = prefs.getBoolean("set_road_warn", true),
         cameraWarnings = prefs.getBoolean("set_cameras", true),
         voiceName = prefs.getString("set_voice_name", "") ?: "",
         tomtomKey = secrets.getString(KEY_TOMTOM, "") ?: "",
         showTraffic = prefs.getBoolean("set_traffic", true),
         rideMode = prefs.getBoolean("set_ride", false),
         navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
+        vehicleIcon = prefs.getString("set_vehicle_icon", "arrow") ?: "arrow",
         theme = prefs.getString("set_theme", "auto") ?: "auto",
         panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
         wetRoad = prefs.getBoolean("set_wet", false),
+        routeColorMode = prefs.getString("set_route_color", "curves") ?: "curves",
+        showCategoryChips = prefs.getBoolean("set_category_chips", false),
         serverKey = secrets.getString(KEY_SERVER, "") ?: ""
     )
 
@@ -205,15 +213,19 @@ class AppStorage(context: Context) {
             .putBoolean("avoid_unpaved", s.avoid.unpaved)
             .putBoolean("set_show_fuel", s.showFuel)
             .putBoolean("set_curves", s.curveWarnings)
+            .putBoolean("set_road_warn", s.roadWarnings)
             .putBoolean("set_cameras", s.cameraWarnings)
             .putString("set_voice_name", s.voiceName)
             .putBoolean("set_traffic", s.showTraffic)
             .putBoolean("set_ride", s.rideMode)
             .putString("set_nav_style", s.navStyle)
+            .putString("set_vehicle_icon", s.vehicleIcon)
             .putString("set_theme", s.theme)
             .putString("set_panel_theme", s.panelTheme)
             .putString("set_ui_style", s.uiStyle)
             .putBoolean("set_wet", s.wetRoad)
+            .putString("set_route_color", s.routeColorMode)
+            .putBoolean("set_category_chips", s.showCategoryChips)
             .apply()
         secrets.edit()
             .putString(KEY_TOMTOM, s.tomtomKey.trim())

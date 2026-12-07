@@ -197,6 +197,21 @@ object AppIcon {
         outline(arc(16f, 8f, 4.5f, 170f, 460f, 24))
     } }
 
+    /** Toalety: dwie sylwetki (WC). */
+    val Toilet: ImageVector by lazy { icon("Toilet") {
+        outline(circle(8f, 5f, 2f), closed = true)
+        outline(listOf(8f to 8f, 8f to 20f))
+        outline(listOf(5f to 11f, 11f to 11f))
+        outline(circle(16f, 5f, 2f), closed = true)
+        outline(listOf(16f to 8f, 13f to 20f, 19f to 20f), closed = true)
+    } }
+
+    /** Sklepy: koszyk z uchwytem. */
+    val Shop: ImageVector by lazy { icon("Shop") {
+        outline(listOf(3f to 9f, 21f to 9f, 19f to 20f, 5f to 20f), closed = true)
+        outline(arc(12f, 9f, 5f, 180f, 360f, 12))
+    } }
+
     val Sun: ImageVector by lazy { icon("Sun") {
         outline(circle(12f, 12f, 4f), closed = true)
         for (i in 0 until 8) {

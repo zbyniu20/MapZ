@@ -58,13 +58,15 @@ data class CurveSeries(
     val startKey: Double,         // identyfikator serii (początek pierwszego zakrętu)
     val curveKeys: List<Double>,  // identyfikatory wszystkich zakrętów w serii
     val description: String,      // opis pojedynczego zakrętu
-    val shape: List<GeoPoint> = emptyList()   // kształt drogi w serii (do planu „jak tor”)
+    val shape: List<GeoPoint> = emptyList(),  // kształt drogi w serii (do planu „jak tor”)
+    val afterStraight: Boolean = false        // ostry zakręt tuż po długiej prostej (zaskakuje najbardziej)
 ) {
     fun title(): String =
-        if (count == 1) description.replaceFirstChar { it.uppercase() } else "Seria zakrętów ($count)"
+        if (count == 1) description.replaceFirstChar { it.uppercase() } + (if (afterStraight) " po długiej prostej" else "")
+        else "Seria zakrętów ($count)"
 
     fun spoken(): String = when {
-        count == 1 -> description.replaceFirstChar { it.uppercase() }
+        count == 1 -> title()
         verySharp -> "Seria zakrętów, w tym bardzo ostre"
         else -> "Seria zakrętów"
     }

@@ -216,6 +216,12 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(curveWarnings = it)) }
             )
             SettingSwitch(
+                title = "Ostrzeżenia drogowe",
+                subtitle = "Przejazdy kolejowe, szkoły przy trasie i słońce nisko w kierunku jazdy",
+                checked = settings.roadWarnings,
+                onChange = { onSettingsChange(settings.copy(roadWarnings = it)) }
+            )
+            SettingSwitch(
                 title = "Fotoradary i odcinkowe pomiary",
                 subtitle = "Dozwolone w Holandii. W Niemczech, Szwajcarii i Francji wyłącz!",
                 checked = settings.cameraWarnings,
@@ -372,6 +378,28 @@ fun SettingsScreen(
                 }
             }
 
+            SectionTitle("Znacznik pojazdu")
+            listOf(
+                Triple("arrow", "Strzałka", "Klasyczny grot kierunku jazdy"),
+                Triple("bike", "Motocykl", "Sylwetka motocykla z góry"),
+                Triple("car", "Auto", "Sylwetka samochodu z góry")
+            ).forEach { (key, label, desc) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clickable { onSettingsChange(settings.copy(vehicleIcon = key)) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = settings.vehicleIcon == key, onClick = { onSettingsChange(settings.copy(vehicleIcon = key)) },
+                        colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
+                    Spacer(Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+
             SectionTitle("Przejazd")
             SettingSwitch(
                 title = "Tryb przejazdu",
@@ -384,6 +412,18 @@ fun SettingsScreen(
                 subtitle = "Pas zakrętów liczy ostrożniejsze prędkości",
                 checked = settings.wetRoad,
                 onChange = { onSettingsChange(settings.copy(wetRoad = it)) }
+            )
+            SettingSwitch(
+                title = "Kategorie pod wyszukiwarką",
+                subtitle = "Rząd skrótów: stacje, kawa, warsztaty, parkingi, widoki",
+                checked = settings.showCategoryChips,
+                onChange = { onSettingsChange(settings.copy(showCategoryChips = it)) }
+            )
+            SettingSwitch(
+                title = "Kolor trasy według ruchu",
+                subtitle = "Odcinki z utrudnieniami na pomarańczowo i czerwono zamiast krętości (wymaga klucza TomTom)",
+                checked = settings.routeColorMode == "traffic",
+                onChange = { onSettingsChange(settings.copy(routeColorMode = if (it) "traffic" else "curves")) }
             )
 
             SectionTitle("Testy")

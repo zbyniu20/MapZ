@@ -85,22 +85,63 @@ object RouteGradient {
      * Cockpit: gradient krętości, miękka poświata i jasny odblask (z „głowicą” światła podczas rysowania).
      * Klasyczny: jednolity kolor jak w Mapach Google.
      */
+    /**
+     * Odcinki utrudnień na trasie jako punkty gradientu: (postęp 0..1, poziom 0..2).
+     * 0 = swobodnie, 1 = utrudnienie (pomarańcz), 2 = poważne: zamknięcie albo opóźnienie od 5 min (czerwień).
+     * Krawędzie są ostre (kilkumetrowe przejścia), bo korek ma początek i koniec.
+     */
+    fun trafficStops(route: RouteResult, incidents: List<TrafficIncident>): List<Pair<Double, Double>> {
+        val total = NavigationEngine(route).totalM
+        if (total <= 1.0 || incidents.isEmpty()) return listOf(0.0 to 0.0, 1.0 to 0.0)
+        val eps = (8.0 / total).coerceIn(0.00005, 0.002)
+        val segs = incidents
+            .map { inc ->
+                val from = (inc.alongM / total).coerceIn(0.0, 1.0)
+                val len = inc.lengthM.toDouble().coerceAtLeast(150.0)
+                val to = ((inc.alongM + len) / total).coerceIn(0.0, 1.0)
+                Triple(from, to, if (inc.closure || inc.delaySec >= 300) 2.0 else 1.0)
+            }
+            .filter { it.second > it.first }
+            .sortedBy { it.first }
+        val out = ArrayList<Pair<Double, Double>>()
+        out.add(0.0 to 0.0)
+        var lastEnd = 0.0
+        for ((a, b, lvl) in segs) {
+            val start = maxOf(a, lastEnd + eps)
+            if (start >= b) continue
+            if (start - eps > lastEnd) out.add((start - eps) to 0.0)
+            out.add(start to lvl)
+            out.add(b to lvl)
+            if (b + eps < 1.0) out.add((b + eps) to 0.0)
+            lastEnd = b + eps
+        }
+        if (out.last().first < 1.0) out.add(1.0 to 0.0)
+        return out
+    }
+
     fun apply(
         style: Style, stops: List<Pair<Double, Double>>, drawT: Double, classic: Boolean, dark: Boolean,
-        passedT: Double = 0.0, vivid: Boolean = false, fadeT: Double = 0.0004
+        passedT: Double = 0.0, vivid: Boolean = false, fadeT: Double = 0.0004, traffic: Boolean = false
     ) {
         try {
             val t = drawT.coerceIn(0.0, 1.0)
             val passed = passedT.coerceIn(0.0, 1.0)
             val lineExpr: Expression
             val casingHex: String
-            if (classic) {
+            if (traffic) {
+                // Tryb „ruch”: swobodna droga w kolorze podstawowym, utrudnienia pomarańczowe i czerwone
+                val free = android.graphics.Color.parseColor(if (classic) (if (dark) "#14D4F0" else "#3B2DE6") else if (dark) "#8FD8FF" else CURVY_COOL)
+                val orange = android.graphics.Color.parseColor("#FF9F0A")
+                val red = android.graphics.Color.parseColor("#FF3B30")
+                lineExpr = build(stops.map { (p, v) -> p to (if (v >= 1.5) red else if (v >= 0.5) orange else free) }, t, passed, fadeT)
+                casingHex = if (dark) "#05070A" else "#FFFFFF"
+            } else if (classic) {
                 val c = android.graphics.Color.parseColor(if (dark) "#14D4F0" else "#3B2DE6")
                 lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed, fadeT)
                 casingHex = if (dark) "#0B5C70" else "#1B0F9E"
             } else {
                 lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed, fadeT)
-                casingHex = if (dark) "#05070A" else "#1C1F24"
+                casingHex = if (dark) "#05070A" else "#FFFFFF"
             }
             val casing = android.graphics.Color.parseColor(casingHex)
             val casingExpr = build(listOf(0.0 to casing, 1.0 to casing), t, passed, fadeT)

@@ -89,6 +89,9 @@ class MotoCarSession : Session() {
         // Start z intencji nawigacji (np. „Nawiguj do…” z asystenta): ekran mapy pod spodem, na wierzchu podgląd trasy,
         // żeby „Wstecz” wracało na mapę. Ekrany wrzucone tu na stos trafiają pod zwracany ekran.
         screenForIntent(intent)?.let { carContext.getCarService(ScreenManager::class.java).push(root); return it }
+        // Przerwana jazda (rozłączenie telefonu, restart radia, ubity proces): pytamy od razu, czy kontynuować do celu
+        // Pytanie jako mała karta w rogu mapy, nie pełnoekranowe okno
+        NavSession.pendingResume()?.let { renderer.offerResume(it) }
         return root
     }
 
@@ -148,8 +151,10 @@ private object CarIcons {
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
-            strokeWidth = size * 0.11f
+            // Jedna siatka dla wszystkich ikon: pole robocze 0,2–0,8, linia 0,10, końce i złącza zaokrąglone
+            strokeWidth = size * 0.10f
             strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
             style = Paint.Style.STROKE
         }
         val s = size.toFloat()
@@ -163,6 +168,13 @@ private object CarIcons {
                 c.drawRect(s * 0.22f, s * 0.2f, s * 0.6f, s * 0.8f, p)
                 c.drawLine(s * 0.6f, s * 0.35f, s * 0.8f, s * 0.45f, p)
                 c.drawLine(s * 0.8f, s * 0.45f, s * 0.8f, s * 0.75f, p)
+            }
+            "places" -> {   // pinezka: miejsca po drodze (paliwo, kawa, parking, WC, sklep)
+                c.drawCircle(s / 2, s * 0.4f, s * 0.19f, p)
+                c.drawLine(s * 0.36f, s * 0.54f, s / 2, s * 0.8f, p)
+                c.drawLine(s * 0.64f, s * 0.54f, s / 2, s * 0.8f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(s / 2, s * 0.4f, s * 0.06f, p)
             }
             "mute", "unmute" -> {
                 c.drawRect(s * 0.2f, s * 0.4f, s * 0.35f, s * 0.6f, p)
@@ -191,20 +203,42 @@ private object CarIcons {
                 c.drawRect(s * 0.18f, s * 0.38f, s * 0.82f, s * 0.78f, p)
                 c.drawRect(s * 0.38f, s * 0.22f, s * 0.62f, s * 0.38f, p)
             }
-            "loop" -> {   // okrąg ze strzałką
-                c.drawArc(android.graphics.RectF(s * 0.22f, s * 0.22f, s * 0.78f, s * 0.78f), 40f, 280f, false, p)
-                c.drawLine(s * 0.72f, s * 0.32f, s * 0.56f, s * 0.3f, p)
-                c.drawLine(s * 0.72f, s * 0.32f, s * 0.75f, s * 0.48f, p)
+            "loop" -> {   // dwie strzałki w kółku (powtórz / pętla), nie litera „C”
+                val cx = s / 2
+                val cy = s / 2
+                val r = s * 0.28f   // zewnętrzny zasięg ok. 0,8 jak reszta ikon (łuk + grot)
+                val box = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+                for (start in floatArrayOf(200f, 20f)) {
+                    c.drawArc(box, start, 120f, false, p)
+                    // grot na końcu łuku: styczna zgodna z kierunkiem rysowania (zgodnie z ruchem wskazówek)
+                    val end = Math.toRadians((start + 120f).toDouble())
+                    val px = cx + r * Math.cos(end).toFloat()
+                    val py = cy + r * Math.sin(end).toFloat()
+                    val tx = -Math.sin(end).toFloat()
+                    val ty = Math.cos(end).toFloat()
+                    val nx = Math.cos(end).toFloat()
+                    val ny = Math.sin(end).toFloat()
+                    val len = s * 0.15f
+                    c.drawLine(px, py, px - tx * len + nx * len * 0.7f, py - ty * len + ny * len * 0.7f, p)
+                    c.drawLine(px, py, px - tx * len - nx * len * 0.7f, py - ty * len - ny * len * 0.7f, p)
+                }
             }
             "blank" -> {   // prawie niewidoczna kropka: pusta bitmapa bywa odrzucana przez host
                 p.style = Paint.Style.FILL
                 p.color = android.graphics.Color.argb(24, 255, 255, 255)
                 c.drawCircle(s / 2, s / 2, s * 0.03f, p)
             }
-            else -> { // cała trasa
-                p.strokeWidth = size * 0.08f
-                c.drawRect(s * 0.2f, s * 0.2f, s * 0.8f, s * 0.8f, p)
-                c.drawLine(s * 0.32f, s * 0.68f, s * 0.68f, s * 0.32f, p)
+            else -> { // cała trasa: kręta ścieżka z początkiem (kółko) i metą (pełna kropka)
+                val path = android.graphics.Path().apply {
+                    moveTo(s * 0.27f, s * 0.62f)
+                    cubicTo(s * 0.27f, s * 0.38f, s * 0.73f, s * 0.62f, s * 0.73f, s * 0.38f)
+                }
+                c.drawPath(path, p)
+                // Początek: puste kółko (obrys cieńszy), meta: pełna kropka, więc da się je odróżnić
+                p.strokeWidth = size * 0.06f
+                c.drawCircle(s * 0.27f, s * 0.74f, s * 0.10f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(s * 0.73f, s * 0.27f, s * 0.10f, p)
             }
         }
         CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
@@ -275,8 +309,8 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
         if (s.navigating) {
             // Tylko ikony: mniejsze przyciski na ekranie
             strip.addAction(
-                Action.Builder().setIcon(CarIcons.get("fuel"))
-                    .setOnClickListener { screenManager.push(CarFuelScreen(carContext)) }.build()
+                Action.Builder().setIcon(CarIcons.get("places"))
+                    .setOnClickListener { screenManager.push(CarPoiCategoryScreen(carContext)) }.build()
             )
             strip.addAction(
                 Action.Builder().setIcon(CarIcons.get(if (s.voiceOn) "mute" else "unmute"))
@@ -285,7 +319,7 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
             strip.addAction(
                 // Zakończenie jazdy jednym stuknięciem w aucie łatwo przypadkiem trafić: pytamy o potwierdzenie
                 Action.Builder().setIcon(CarIcons.get("close"))
-                    .setOnClickListener { screenManager.push(CarConfirmStopScreen(carContext)) }.build()
+                    .setOnClickListener { renderer.showStopPrompt() }.build()
             )
         } else {
             // Szybki wybór: Dom, Praca i Pętla jednym stuknięciem (pasek pomieści najwyżej 4 przyciski).
@@ -392,6 +426,18 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
                 .build()
         )
 
+        // Ukryta pozycja na końcu listy: rozmiar ekranu, API, fps i dotyk (dane do strojenia pod konkretne radio)
+        val rowsSoFar = 5 + (if (resume != null) 1 else 0)
+        if (rowsSoFar < listLimit(carContext)) {
+            list.addItem(
+                Row.Builder().setTitle("Diagnostyka")
+                    .addText("Rozmiar ekranu, API, klatki, dotyk")
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CarDiagnosticsScreen(carContext, renderer)) }
+                    .build()
+            )
+        }
+
         return ListTemplate.Builder()
             .setTitle("Dokąd jedziemy?")
             .setHeaderAction(Action.BACK)
@@ -408,6 +454,50 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
             row.setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
         }
         return row.build()
+    }
+}
+
+/**
+ * Ekran diagnostyczny: rozmiar powierzchni i obszaru widocznego, poziom API, klatki mapy, dotyk oraz próba odczytu danych
+ * pojazdu. Odświeża się co 2 s. Dane pojazdu wymagają uprawnień, których nie deklarujemy, więc często pokażą „brak”,
+ * ale i to jest informacją o danym zestawie.
+ */
+class CarDiagnosticsScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
+    private var vehicle = "sprawdzam…"
+
+    init {
+        vehicle = try {
+            val hw = carContext.getCarService(CarContext.HARDWARE_SERVICE) as androidx.car.app.hardware.CarHardwareManager
+            hw.carInfo.fetchModel(androidx.core.content.ContextCompat.getMainExecutor(carContext)) { model ->
+                val name = model.name.value
+                val year = model.year.value
+                vehicle = "${model.manufacturer.value ?: "?"} ${name ?: "?"} ${year ?: ""}".trim()
+                invalidate()
+            }
+            "sprawdzam…"
+        } catch (e: Exception) {
+            "niedostępne (${e.javaClass.simpleName})"
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) { delay(2_000); invalidate() }
+            }
+        }
+    }
+
+    override fun build(): Template {
+        val list = ItemList.Builder()
+        val rows = listOf("Dane pojazdu" to vehicle) + renderer.diagnostics()
+        val limit = listLimit(carContext)
+        // Host ogranicza liczbę wierszy: nadmiar łączymy w ostatni, żeby nic nie zginęło
+        val shown = if (rows.size <= limit) rows else rows.take(limit - 1) +
+            listOf(rows.drop(limit - 1).joinToString("; ") { "${it.first}: ${it.second}" }.let { "Pozostałe" to it })
+        shown.forEach { (name, value) -> list.addItem(Row.Builder().setTitle(name).addText(value).build()) }
+        return ListTemplate.Builder()
+            .setTitle("Diagnostyka")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
     }
 }
 
@@ -610,8 +700,7 @@ class CarRoutePreviewScreen(
     /** Wyznacza trasy: najpierw profil domyślny (jedno zapytanie, szybki pierwszy widok), potem pozostałe razem. */
     private suspend fun loadRoutes() {
         if (!Net.isOnline(carContext)) {
-            error = "Brak połączenia z internetem. Sprawdź zasięg w telefonie."
-            invalidate()
+            fail("Brak połączenia z internetem. Sprawdź zasięg w telefonie.")
             return
         }
         var here = NavSession.state.value.location
@@ -622,8 +711,7 @@ class CarRoutePreviewScreen(
             here = withTimeoutOrNull(GPS_WAIT_MS) { NavSession.state.first { it.location != null }.location }
             waitingForGps = false
             if (here == null) {
-                error = "Brak sygnału GPS. Wyjedź na otwartą przestrzeń i spróbuj ponownie."
-                invalidate()
+                fail("Brak sygnału GPS. Wyjedź na otwartą przestrzeń i spróbuj ponownie.")
                 return
             }
         }
@@ -656,22 +744,24 @@ class CarRoutePreviewScreen(
         val others = coroutineScope { rest.map { p -> p to async { fetch(p) } }.map { (p, d) -> p to d.await() } }
         others.forEach { (p, r) -> if (r != null) found[p] = r }
         if (found.isEmpty()) {
-            error = firstError?.let { userErrorText(it, "Nie udało się wyznaczyć trasy") } ?: "Nie udało się wyznaczyć trasy"
-            invalidate()
+            fail(firstError?.let { userErrorText(it, "Nie udało się wyznaczyć trasy") } ?: "Nie udało się wyznaczyć trasy")
         } else if (others.any { it.second != null }) {
             publish()   // jedno dodatkowe odświeżenie na wszystkie pozostałe warianty (limity odświeżeń hosta)
         }
     }
 
+    /**
+     * Błąd podglądu: krótki komunikat u dołu (toast) i powrót na mapę, zamiast pełnoekranowej listy z tekstem,
+     * która zasłaniała całą mapę. Oczekiwanie na GPS pokazuje zwykły stan ładowania z widoczną mapą.
+     */
+    private fun fail(message: String) {
+        error = message
+        if (lifecycle.currentState == Lifecycle.State.DESTROYED) return
+        CarToast.makeText(carContext, message, CarToast.LENGTH_LONG).show()
+        screenManager.pop()
+    }
+
     override fun build(): Template {
-        val err = error ?: if (waitingForGps) "Czekam na sygnał GPS…" else null
-        if (err != null) {
-            return ListTemplate.Builder()
-                .setTitle(place.name)
-                .setHeaderAction(Action.BACK)
-                .setSingleList(ItemList.Builder().setNoItemsMessage(err).build())
-                .build()
-        }
         val builder = RoutePreviewNavigationTemplate.Builder()
             .setTitle(place.name)
             .setHeaderAction(Action.BACK)
@@ -716,33 +806,93 @@ class CarRoutePreviewScreen(
 private const val GPS_WAIT_MS = 90_000L
 
 // =====================================================================
-// Potwierdzenie zakończenia nawigacji (przycisk X na pasku)
-// =====================================================================
-
-class CarConfirmStopScreen(carContext: CarContext) : SafeScreen(carContext) {
-
-    override fun build(): Template =
-        MessageTemplate.Builder("Zakończyć nawigację?")
-            .setTitle("MapZ")
-            .setHeaderAction(Action.BACK)
-            .addAction(
-                Action.Builder().setTitle("Zakończ")
-                    .setBackgroundColor(CarColor.RED)
-                    .setOnClickListener {
-                        NavSession.stop()
-                        screenManager.popToRoot()
-                    }.build()
-            )
-            .addAction(
-                Action.Builder().setTitle("Wróć")
-                    .setOnClickListener { screenManager.pop() }.build()
-            )
-            .build()
-}
-
-// =====================================================================
 // Stacje paliw po drodze (jak w ANWB Onderweg): dodaj jednym stuknięciem
 // =====================================================================
+
+/** Kategorie miejsc przy trasie: Paliwo (dotychczasowy ekran stacji) i kawa, jedzenie, parking moto, WC, sklep. */
+class CarPoiCategoryScreen(carContext: CarContext) : SafeScreen(carContext) {
+
+    override fun build(): Template {
+        val list = ItemList.Builder()
+        list.addItem(
+            Row.Builder().setTitle("Paliwo").setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarFuelScreen(carContext)) }.build()
+        )
+        listOf(PoiCategory.CAFE, PoiCategory.FOOD, PoiCategory.MOTO_PARKING, PoiCategory.TOILET, PoiCategory.SHOP)
+            .take(listLimit(carContext) - 1)
+            .forEach { cat ->
+                list.addItem(
+                    Row.Builder().setTitle(cat.label).setBrowsable(true)
+                        .setOnClickListener { screenManager.push(CarPoiResultsScreen(carContext, cat)) }.build()
+                )
+            }
+        return ListTemplate.Builder()
+            .setTitle("Po drodze")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
+    }
+}
+
+/** Miejsca z kategorii przy trasie przed pojazdem; stuknięcie dodaje je jako przystanek (bez dotykania telefonu). */
+class CarPoiResultsScreen(carContext: CarContext, private val category: PoiCategory) : SafeScreen(carContext) {
+
+    private var loading = true
+    private var error: String? = null
+    private var items: List<RoutePoi> = emptyList()
+
+    init {
+        val st = NavSession.state.value
+        val route = st.route
+        if (route == null) {
+            loading = false
+            error = "Brak trasy"
+        } else {
+            val along = st.progress?.alongM ?: 0.0
+            lifecycleScope.launch {
+                try {
+                    items = RoutePoiSearch.ahead(route, along, category)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    error = "Serwery map nie odpowiadają. Spróbuj ponownie za chwilę."
+                }
+                loading = false
+                invalidate()
+            }
+        }
+    }
+
+    private fun mark(): String = when (category) {
+        PoiCategory.CAFE -> "☕ "
+        PoiCategory.FOOD -> "🍴 "
+        PoiCategory.MOTO_PARKING -> "🅿 "
+        PoiCategory.TOILET -> "🚻 "
+        PoiCategory.SHOP -> "🛒 "
+        else -> ""
+    }
+
+    override fun build(): Template {
+        val builder = PlaceListNavigationTemplate.Builder()
+            .setTitle(category.label + " po drodze")
+            .setHeaderAction(Action.BACK)
+        if (loading) return builder.setLoading(true).build()
+        val list = ItemList.Builder().setNoItemsMessage(error ?: "Brak miejsc przy trasie w najbliższych 30 km")
+        items.take(listLimit(carContext)).forEach { poi ->
+            list.addItem(
+                Row.Builder()
+                    .setTitle(poi.place.name)
+                    .addText(distanceText("za ", poi.aheadM, ""))
+                    .setOnClickListener {
+                        NavSession.addStop(poi.place.point, mark() + poi.place.name)
+                        screenManager.popToRoot()
+                    }
+                    .build()
+            )
+        }
+        return builder.setItemList(list.build()).build()
+    }
+}
 
 class CarFuelScreen(carContext: CarContext) : SafeScreen(carContext) {
 

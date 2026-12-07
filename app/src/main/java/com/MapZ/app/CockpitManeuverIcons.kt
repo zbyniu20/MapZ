@@ -58,9 +58,10 @@ object CockpitManeuverIcons {
      * większe numery to rondo z więcej ramionami, np. 4. zjazd = 288°).
      */
     private fun roundaboutShape(exit: Int): Shape {
-        val cx = 0.5f; val cy = 0.58f; val r = 0.16f
+        // Duży pierścień (r = 0,24): przy mniejszym grubość linii zamieniała objazd w „esowatą” falkę, a numer zjazdu nie miał miejsca
+        val cx = 0.5f; val cy = 0.55f; val r = 0.24f
         val target = Roundabout.iconAngleDeg(exit)
-        val sb = StringBuilder("M 0.5 0.95 L 0.5 0.74")
+        val sb = StringBuilder("M 0.5 0.97 L 0.5 ").append(cy + r)
         var a = 90.0
         while (a > target) {
             a = (a - 12.0).coerceAtLeast(target)
@@ -68,7 +69,7 @@ object CockpitManeuverIcons {
             sb.append(" L ").append(cx + r * Math.cos(rad).toFloat()).append(' ').append(cy + r * Math.sin(rad).toFloat())
         }
         val rad = Math.toRadians(target)
-        sb.append(" L ").append(cx + (r + 0.15f) * Math.cos(rad).toFloat()).append(' ').append(cy + (r + 0.15f) * Math.sin(rad).toFloat())
+        sb.append(" L ").append(cx + (r + 0.08f) * Math.cos(rad).toFloat()).append(' ').append(cy + (r + 0.08f) * Math.sin(rad).toFloat())
         return Shape(sb.toString(), listOf(), floatArrayOf(cx, cy, r))
     }
 
@@ -128,10 +129,23 @@ object CockpitManeuverIcons {
             Sign.FINISH -> drawFinish(c, s, color, route)
             Sign.VIA_REACHED -> drawVia(c, s, color, route)
             else -> {
-                val shape = (if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) roundaboutShape(kind - ROUND_KIND) else if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
+                // Rondo zawsze z pełnym pierścieniem i łukiem do zjazdu (ogólne rondo = zjazd na wprost), nie esowata strzałka
+                val roundExitNo = if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) kind - ROUND_KIND else 0
+                val shape = (if (sign == Sign.ROUNDABOUT && kind < 1) roundaboutShape(2)
+                    else if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) roundaboutShape(roundExitNo)
+                    else if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
                 shape.ring?.let { r ->
-                    val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f }
+                    // Pierścień wyraźniejszy niż drogi w tle (ok. 45% zamiast 20%): ma się czytać jako rondo
+                    val ringPaint = Paint(context).apply { strokeWidth = width * 0.8f; alpha = 115 }
                     c.drawCircle(r[0] * s, r[1] * s, r[2] * s, ringPaint)
+                    // Numer zjazdu w środku ronda
+                    if (roundExitNo > 0) {
+                        val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            this.color = color; textAlign = Paint.Align.CENTER; textSize = s * 0.2f
+                            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                        }
+                        c.drawText(roundExitNo.toString(), r[0] * s, r[1] * s - (txt.ascent() + txt.descent()) / 2f, txt)
+                    }
                 }
                 // Zwykłe skręty (lewo, prawo, lekko, ostro) są czystą strzałką bez dróg w tle: tylko by zaśmiecały ikonę.
                 // Drogi w tle zostają tam, gdzie samo rozwidlenie jest informacją: „trzymaj się lewej/prawej” i zjazdy/wjazdy.

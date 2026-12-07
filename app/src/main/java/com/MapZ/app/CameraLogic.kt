@@ -92,7 +92,15 @@ object PhoneZoom {
 
     /** Zoom podczas ruchu swobodnego (bez trasy): ta sama tabela co w nawigacji, bez manewrów. */
     fun freeDrive(speedKmh: Int?): Double =
-        (roadClassZoom(speedKmh, null, Double.MAX_VALUE) + NavTuning.PHONE_ZOOM_OFFSET).coerceIn(13.0, 20.5)
+        (roadClassZoom(speedKmh, null, Double.MAX_VALUE) + NavTuning.PHONE_ZOOM_OFFSET - freeDriveWiden(speedKmh)).coerceIn(13.0, 20.5)
+
+    /** Dodatkowe oddalenie w jeździe bez trasy: od 60 km/h rośnie do 0,8 poziomu przy 130 km/h (więcej drogi przed pojazdem). */
+    fun freeDriveWiden(speedKmh: Int?): Double =
+        (((speedKmh ?: 0) - 60).coerceIn(0, 70) / 70.0) * 0.8
+
+    /** Część wysokości mapy, o którą przesuwamy pojazd w dół w jeździe bez trasy: od 20 km/h do 0,28 przy 80 km/h. */
+    fun freeDriveVehicleShift(speedKmh: Int?): Double =
+        (((speedKmh ?: 0) - 20).coerceIn(0, 60) / 60.0) * 0.28
 }
 
 /**

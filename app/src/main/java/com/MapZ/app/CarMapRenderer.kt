@@ -44,6 +44,12 @@ import java.util.concurrent.Executors
 
 /** Skala mapy w aucie: ekran 1280×720 ma ok. 3,5× mniej pikseli na cal niż telefon, więc linie i ikony rysujemy 2× większe. */
 private const val CAR_PIXEL_RATIO = 2f
+private const val CAR_LITE_FPS = 20                 // limit klatek w trybie uproszczonym
+private const val CAR_LITE_ENTER_FPS = 16.0         // poniżej tylu klatek/s w jeździe włączamy tryb uproszczony
+
+/** Profil jakości z rozmiaru powierzchni: bardzo duże ekrany (ponad ok. 1,4 mln px) renderujemy w 1,5 zamiast 2 piksela na punkt. */
+internal fun carPixelRatioFor(width: Int, height: Int): Float =
+    if (width.toLong() * height > 1_400_000L) 1.5f else CAR_PIXEL_RATIO
 /** Ekran samochodu pokazuje 30 klatek/s: mapa nie rysuje więcej, więc nie męczy układu graficznego telefonu. */
 private const val CAR_MAX_FPS = 30
 private const val CAR_FRAME_NS = 31_000_000L
@@ -89,10 +95,27 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var warnView: TextView? = null
     private var edgeGlow: EdgeGlowView? = null
     private var idlePanel: CarIdlePanel? = null
+
+    // Jazda bez trasy: nazwa drogi i miejscowości z kafli mapy pod pojazdem, limit z /match serwera (patrz FreeDriveInfo.kt)
+    private var freeInfo = FreeDriveInfo()
+    private var freeQueryAt = 0L
+    private val limitSource = FreeDriveLimitSource(
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    )
     private var altCard: CarAltOfferCard? = null
     private var statusBanner: CarStatusBanner? = null
     private val messageFader = MessageFader()
     private val statusRefresh = Runnable { lastState?.let { updateOverlay(it) } }
+    // Jazda bez trasy: stojący pojazd nie wywołuje aktualizacji stanu, a kafle mapy doładowują się chwilę po ustawieniu kamery,
+    // więc nazwę drogi i miejscowości odświeżamy co 2 s, dopóki nie ma trasy
+    private val freeTick = object : Runnable {
+        override fun run() {
+            val s = lastState ?: return
+            if (s.navigating) return
+            refreshFreeDrive(s)
+            handler.postDelayed(this, 2000L)
+        }
+    }
 
     // Motyw (dzień/noc według słońca albo zmiana w ustawieniach) sprawdzamy też bez zmiany stanu nawigacji, np. na postoju
     private val themeCheck = Runnable {
@@ -160,7 +183,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
     // Płytki fotoradarów i latarnia: przeliczane tylko, gdy kamera naprawdę się ruszyła (>1 px), obróciła albo zmieniła zoom
-    private val motionGate = FrameMotionGate(CAR_PIXEL_RATIO.toDouble())
+    private var motionGate = FrameMotionGate(CAR_PIXEL_RATIO.toDouble())
     private var overlayDirty = true
     // Obrazy kafelków stacji dodane do bieżącego stylu (żeby usuwać nieużywane i nie rosnąć w nieskończoność)
     private val fuelImages = HashSet<String>()
@@ -187,8 +210,48 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         placeOverlay()
     }
 
+    /** Ta sama karta służy do potwierdzenia końca nawigacji (zamiast pełnoekranowego okna, które zasłaniało mapę). */
+    private var stopPromptActive = false
+
+    // Przerwana jazda: pytanie „Kontynuować do…?” też jako mała karta w rogu (zamiast pełnoekranowego okna hosta).
+    // Oferta czeka, aż powstanie powierzchnia mapy, i wraca po jej ponownym utworzeniu, dopóki nie padnie odpowiedź.
+    private var resumeOffer: ActiveNav? = null
+    private var resumePromptActive = false
+
+    fun offerResume(a: ActiveNav) {
+        resumeOffer = a
+        if (stationPrompt != null) showResumePrompt()
+    }
+
+    private fun showResumePrompt() {
+        val p = stationPrompt ?: return
+        val a = resumeOffer ?: return
+        resumePromptActive = true
+        stopPromptActive = false
+        promptStation = null
+        val dest = a.remaining.lastOrNull()?.label?.takeIf { it.isNotBlank() } ?: "celu"
+        p.show(dest, !carNight(), "Kontynuować do:", "KONTYNUUJ", "NIE")
+        handler.removeCallbacks(hidePrompt)
+        handler.postDelayed(hidePrompt, 30_000L)
+        placeOverlay()
+    }
+
+    fun showStopPrompt() {
+        resumePromptActive = false
+        val p = stationPrompt ?: return
+        stopPromptActive = true
+        promptStation = null
+        val dest = NavSession.state.value.waypoints.lastOrNull()?.label?.takeIf { it.isNotBlank() } ?: "Cel"
+        p.show(dest, !carNight(), "Zakończyć nawigację?", "ZAKOŃCZ", "WRÓĆ")
+        handler.removeCallbacks(hidePrompt)
+        handler.postDelayed(hidePrompt, 12_000L)
+        placeOverlay()
+    }
+
     private fun dismissStationPrompt() {
         handler.removeCallbacks(hidePrompt)
+        stopPromptActive = false
+        resumePromptActive = false
         promptStation = null
         stationPrompt?.hide()
     }
@@ -246,18 +309,88 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     /** Stuknięcie w kafelek stacji na mapie auta: ekran decyduje, czy zapytać o dodanie jej do trasy. */
     var onFuelTap: ((FuelStation) -> Unit)? = null
 
+    // Diagnostyka (ekran „Diagnostyka” w wyborze celu): licznik klatek mapy i dotyków, liczone bez wpływu na rysowanie
+    private var diagFrames = 0
+    private var diagWindowStartMs = 0L
+    private var diagFps = 0.0
+    private var diagClicks = 0
+    private var diagScrolls = 0
+    private var diagScales = 0
+    private var diagLastTouch = "brak"
+
+    private fun diagFrameRendered() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (diagWindowStartMs == 0L) diagWindowStartMs = now
+        diagFrames++
+        val dt = now - diagWindowStartMs
+        if (dt >= 2_000L) {
+            diagFps = diagFrames * 1000.0 / dt
+            diagFrames = 0
+            diagWindowStartMs = now
+            checkLiteMode()
+        }
+    }
+
+    // Tryb uproszczony: na słabym radiu wyłączamy budynki 3D i poświatę oraz obniżamy limit klatek. Włącza się po dwóch
+    // kolejnych oknach z za małą liczbą klatek, i to tylko w ruchu (przy stojącym pojeździe mapa rysuje się rzadko).
+    // Zostaje do końca sesji, żeby nie migotać tam i z powrotem.
+    private var liteMode = false
+    private var lowFpsWindows = 0
+
+    private fun checkLiteMode() {
+        if (liteMode) return
+        val moving = (lastState?.speedKmh ?: 0) >= 15
+        lowFpsWindows = if (moving && diagFps < CAR_LITE_ENTER_FPS) lowFpsWindows + 1 else 0
+        if (lowFpsWindows >= 2) {
+            liteMode = true
+            mapView?.setMaximumFps(CAR_LITE_FPS)
+            style?.let { MapStyleTweaks.setBuildings(it, false) }
+            edgeGlow?.setActive(false)
+        }
+    }
+
+    /** Dane o powierzchni i hoście do ekranu diagnostycznego: wiersze „nazwa” do „wartość”. */
+    fun diagnostics(): List<Pair<String, String>> {
+        val area = visibleArea
+        val m = carContext.resources.displayMetrics
+        return listOf(
+            "Powierzchnia" to if (surfaceWidth > 0) "$surfaceWidth × $surfaceHeight px" else "brak (mapa nie działa)",
+            "Obszar widoczny" to if (area != null) "${area.left},${area.top} – ${area.right},${area.bottom} (${area.width()} × ${area.height()})" else "brak",
+            "Gęstość zgłoszona / użyta" to "%.2f / %.2f".format(m.density, carScale),
+            "Poziom API biblioteki auta" to "${carContext.carAppApiLevel}",
+            "Android telefonu" to "API ${android.os.Build.VERSION.SDK_INT}",
+            "Klatki mapy" to "%.0f fps (limit %d), pixelRatio %.1f".format(diagFps, if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS, carPixelRatioFor(surfaceWidth, surfaceHeight)),
+            "Tryb uproszczony" to if (liteMode) "włączony (słabe radio)" else "wyłączony",
+            "Dotyk" to "stuknięcia $diagClicks, przesunięcia $diagScrolls, szczypanie $diagScales (ostatni: $diagLastTouch)"
+        )
+    }
+
     private val surfaceCallback = object : SurfaceCallback {
         override fun onClick(x: Float, y: Float) {
             try {
+                diagClicks++; diagLastTouch = "stuknięcie ${x.toInt()},${y.toInt()}"
                 onUserTouch()
                 // Otwarte powiadomienie ze stacją: przyciski Dodaj / Anuluj, stuknięcie obok je zamyka
                 val prompt = stationPrompt
                 if (prompt != null && prompt.visible) {
                     when (prompt.hit(x, y)) {
-                        1 -> { promptStation?.let { NavSession.addStop(it.point, "⛽ " + it.name) }; dismissStationPrompt(); return }
-                        2 -> { dismissStationPrompt(); return }
+                        1 -> {
+                            if (resumePromptActive) {
+                                val a = resumeOffer
+                                resumeOffer = null
+                                dismissStationPrompt()
+                                if (a != null) { NavSession.resume(a); onNavigationStarted() }
+                            } else if (stopPromptActive) { dismissStationPrompt(); NavSession.stop() }
+                            else { promptStation?.let { NavSession.addStop(it.point, "⛽ " + it.name) }; dismissStationPrompt() }
+                            return
+                        }
+                        2 -> {
+                            if (resumePromptActive) { resumeOffer = null; NavSession.dismissResume() }
+                            dismissStationPrompt()
+                            return
+                        }
                         0 -> return
-                        else -> dismissStationPrompt()
+                        else -> if (!resumePromptActive) dismissStationPrompt()   // pytanie o wznowienie znika tylko po odpowiedzi
                     }
                 }
                 // Karta „Szybsza trasa”: Zmień / Ignoruj (stuknięcie obok niej nic nie zmienia, propozycja wygaśnie sama)
@@ -300,7 +433,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Gesty (Android Auto z ekranem dotykowym i tryb przesuwania z przycisku PAN): ręczna kamera wyłącza śledzenie,
         // a po ok. 12 s bez dotyku kamera wraca do jazdy jak po „całej trasie”
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            try { onUserTouch(); panBy(distanceX, distanceY) } catch (e: Exception) { }
+            try { diagScrolls++; diagLastTouch = "przesunięcie"; onUserTouch(); panBy(distanceX, distanceY) } catch (e: Exception) { }
         }
 
         override fun onFling(velocityX: Float, velocityY: Float) {
@@ -308,7 +441,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
 
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-            try { onUserTouch(); scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
+            try { diagScales++; diagLastTouch = "szczypanie"; onUserTouch(); scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
@@ -526,8 +659,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val pres = Presentation(carContext, display.display)
         val ctx = pres.context
         val root = FrameLayout(ctx)
-        val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(CAR_PIXEL_RATIO))
-        mv.setMaximumFps(CAR_MAX_FPS)
+        val pixelRatio = carPixelRatioFor(container.width, container.height)
+        motionGate = FrameMotionGate(pixelRatio.toDouble())
+        val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(pixelRatio))
+        mv.setMaximumFps(if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS)
+        mv.addOnDidFinishRenderingFrameListener { _, _, _ -> diagFrameRendered() }
         mv.onCreate(null)
         root.addView(mv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
@@ -555,6 +691,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         root.addView(prompt.view)
         (prompt.view.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.END
         stationPrompt = prompt
+        if (resumeOffer != null) handler.post { showResumePrompt() }
         val idle = CarIdlePanel(ctx, density)
         root.addView(idle.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START))
@@ -740,7 +877,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     /** Wygląd pojazdu i trasy jak na telefonie (Cockpit albo klasyczny, zależnie od ustawień). */
     private fun applyLook(st: Style) {
-        st.addImage("me-puck", if (classic) ManeuverIcons.navChevron(96, true) else CockpitMarker.puck(96))
+        val vehicle = settings().vehicleIcon
+        st.addImage("me-puck", when {
+            vehicle != "arrow" -> CockpitMarker.vehicle(vehicle, 96)
+            classic -> ManeuverIcons.navChevron(96, true)
+            else -> CockpitMarker.puck(96)
+        })
         // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
         val haloHex = if (classic) "#1E6FE8" else MapLayers.brandHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
@@ -761,7 +903,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 PropertyFactory.lineWidth(routeWidth(10f))
             )
             st.getLayer("route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#020406" else "#14171B"),
+                PropertyFactory.lineColor(if (dark) "#020406" else "#FFFFFF"),
                 PropertyFactory.lineWidth(routeWidth(17f))
             )
             st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0.18f))
@@ -965,12 +1107,17 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                     speedMps = (state.speedKmh ?: 0) / 3.6)
             )
         } else {
-            // Bez nawigacji jak w Mapach Google: mapa zostaje na północ, a strzałka obraca się z kierunkiem jazdy.
-            // Przy postoju (szum GPS) zostaje ostatni pewny kierunek.
+            // Bez trasy kadr jak w nawigacji: mapa obraca się z kierunkiem jazdy, pochylenie zależy od prędkości, pojazd leży nisko
+            // (górny margines jak w nawigacji = więcej drogi przed nim), a zoom idzie z tej samej tabeli dróg co w nawigacji,
+            // dodatkowo oddalany od 60 km/h (jak w jeździe swobodnej na telefonie). Przy postoju (szum GPS) zostaje ostatni
+            // pewny kierunek.
             if ((state.speedKmh ?: 0) >= 5) idleHeading = state.bearing
+            val zoom = (roadClassZoom(state.speedKmh, null, Double.MAX_VALUE) + CAR_ZOOM_OFFSET - PhoneZoom.freeDriveWiden(state.speedKmh) +
+                zoomOffset).coerceIn(12.5, 20.5)
+            val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
             follower.setTarget(
-                FollowFrame(loc.lat, loc.lon, idleHeading, 15.0 + zoomOffset, 0.0, left, top, right, bottom, moveCamera,
-                    speedMps = (state.speedKmh ?: 0) / 3.6, northUp = true)
+                FollowFrame(loc.lat, loc.lon, idleHeading, zoom, navTilt(state.speedKmh, Double.MAX_VALUE), left, top + extraTop, right, bottom,
+                    moveCamera, speedMps = (state.speedKmh ?: 0) / 3.6)
             )
         }
     }
@@ -1125,7 +1272,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             st.getSourceAs<GeoJsonSource>(MapLayers.ME_SOURCE)?.setGeoJson(
                 Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also { it.addNumberProperty("b", f.bearing) }
             )
-            MapStyleTweaks.setBuildings(st, f.tilt > 1.0)
+            MapStyleTweaks.setBuildings(st, f.tilt > 1.0 && !liteMode)
         }
         val m = map ?: return
         if (f.moveCamera) {
@@ -1235,6 +1382,36 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         src.setGeoJson(FeatureCollection.fromFeatures(feats))
     }
 
+    /** Droga i miejscowość z cech kafli pod pojazdem (co ok. 1,5 s) oraz limit z serwera; zmiana odświeża panel. */
+    private fun refreshFreeDrive(state: NavSession.State) {
+        val loc = state.location ?: return
+        val nowUp = android.os.SystemClock.uptimeMillis()
+        var next = freeInfo
+        val density = mapView?.resources?.displayMetrics?.density ?: 1f
+        val limitChanged = limitSource.onLocation(loc, state.speedKmh, state.online, nowUp) { onLimitChanged() }
+        if (limitChanged || next.limitKmh != limitSource.limitKmh) next = next.copy(limitKmh = limitSource.limitKmh)
+        val m = map
+        if (m != null && style != null && nowUp - freeQueryAt >= 1500L) {
+            freeQueryAt = nowUp
+            try {
+                val read = readFreeDriveMap(m, loc, density, mapView?.width?.toFloat() ?: 0f, mapView?.height?.toFloat() ?: 0f)
+                // Gdy w kadrze nie ma żadnej nazwy, zostaje ostatnia znana (zamiast migania panelu)
+                next = next.copy(road = read.road, place = read.place ?: next.place)
+            } catch (e: Exception) {
+                // chwilowy błąd zapytania do mapy: panel zostaje ze starymi wartościami
+            }
+        }
+        if (next != freeInfo) {
+            freeInfo = next
+            handler.post { lastState?.let { idlePanel?.update(it, !carNight(), freeInfo) } }
+        }
+    }
+
+    private fun onLimitChanged() {
+        freeInfo = freeInfo.copy(limitKmh = limitSource.limitKmh)
+        lastState?.let { idlePanel?.update(it, !carNight(), freeInfo) }
+    }
+
     private fun updateOverlay(state: NavSession.State) {
         val limit = state.progress?.speedLimitKmh
         val speed = state.speedKmh
@@ -1258,7 +1435,15 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // W podglądzie tras panel z wariantami zajmuje lewą stronę, więc karta „Dokąd jedziemy?” wystawałaby zza niego
         topCard?.view?.visibility = if (previewRoutes.isEmpty()) View.VISIBLE else View.GONE
         tripPanel?.update(state, light)
-        idlePanel?.update(state, light)
+        if (state.navigating) {
+            if (freeInfo != FreeDriveInfo()) { freeInfo = FreeDriveInfo(); limitSource.reset() }
+            handler.removeCallbacks(freeTick)
+        } else {
+            refreshFreeDrive(state)
+            handler.removeCallbacks(freeTick)
+            handler.postDelayed(freeTick, 2000L)
+        }
+        idlePanel?.update(state, light, freeInfo)
         curveCard?.update(state, light)
         // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
         warnView?.let {
@@ -1267,7 +1452,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             it.visibility = if (show) View.VISIBLE else View.GONE
             it.text = "Jedziesz zdecydowanie za szybko"
             edgeGlow?.strength = if (light) 0.6f else 1f
-            edgeGlow?.setActive(show)
+            edgeGlow?.setActive(show && !liteMode)
             // Karta manewru zmienia wysokość (dłuższe nazwy ulic), więc baner ustawiamy pod nią po jej pomiarze
             if (show) it.post { placeOverlay() }
         }
@@ -1327,6 +1512,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         edgeGlow = null
         stationPrompt = null
         idlePanel = null
+        handler.removeCallbacks(freeTick)
+        limitSource.reset()
+        freeInfo = FreeDriveInfo()
         altCard = null
         statusBanner = null
         beaconLatLng = null

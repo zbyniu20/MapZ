@@ -196,7 +196,9 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
         "nw[\"craft\"=\"motorcycle_repair\"]",
         "nw[\"service:vehicle:motorcycle\"=\"yes\"]",
         "nw[\"shop\"=\"car_repair\"][\"motorcycle\"=\"yes\"]"
-    ), 25000, listOf("shop:motorcycle", "shop:motorcycle_repair", "craft:motorcycle_repair"));
+    ), 25000, listOf("shop:motorcycle", "shop:motorcycle_repair", "craft:motorcycle_repair")),
+    TOILET("Toalety", AppIcon.Toilet, listOf("nw[\"amenity\"=\"toilets\"]"), 5000, listOf("amenity:toilets")),
+    SHOP("Sklepy", AppIcon.Shop, listOf("nw[\"shop\"~\"^(convenience|supermarket)$\"]"), 5000, listOf("shop:convenience", "shop:supermarket"));
 
     /** Czy miejsce z kafelków mapy (warstwa „poi”: class / subclass) należy do tej kategorii. */
     fun matchesTile(cls: String, sub: String): Boolean = when (this) {
@@ -206,6 +208,8 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
         CAFE -> cls == "cafe" || sub == "cafe"
         MOTO_PARKING -> sub == "motorcycle_parking" || cls == "motorcycle_parking"
         GARAGE -> "motorcycle" in sub || "motorcycle" in cls
+        TOILET -> sub == "toilets" || cls == "toilets"
+        SHOP -> sub in setOf("convenience", "supermarket") || cls in setOf("convenience", "supermarket")
     }
 }
 

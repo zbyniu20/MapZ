@@ -79,7 +79,8 @@ data class NavProgress(
     val distanceToCurveM: Double = 0.0,
     val stopDistanceM: Double? = null,        // odległość do najbliższego przystanku pośredniego (np. dodanej stacji)
     val stopTimeMs: Long = 0L,                // szacowany czas do tego przystanku
-    val stopPointIndex: Int = -1              // numer punktu trasy, w którym jest ten przystanek
+    val stopPointIndex: Int = -1,             // numer punktu trasy, w którym jest ten przystanek
+    val nextTimeMs: Long = 0L                 // czas do następnego manewru wg czasów z trasy; 0 = nieznany
 )
 
 // Kody manewrów GraphHoppera
@@ -436,7 +437,10 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
             distanceToCurveM = if (curve == null) 0.0 else max(0.0, curve.startAlongM - along),
             stopDistanceM = viaDist,
             stopTimeMs = viaTime,
-            stopPointIndex = via?.startIndex ?: -1
+            stopPointIndex = via?.startIndex ?: -1,
+            nextTimeMs = if (next != null && totalM > 0 && next.startIndex < cum.size) {
+                (elapsedTimeAt(cum[next.startIndex]) - elapsedTimeAt(along)).coerceAtLeast(0L)
+            } else 0L
         )
     }
 
