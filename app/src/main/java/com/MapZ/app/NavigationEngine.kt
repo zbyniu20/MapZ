@@ -171,7 +171,7 @@ object Geo {
 class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
 
     private companion object {
-        const val THEN_MAX_GAP_M = 1500.0   // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym
+        const val THEN_MAX_GAP_M = 400.0    // „Potem…” pokazujemy, gdy kolejny manewr jest najwyżej tyle za następnym (poza tym ukryte)
         const val LIMIT_LOOKAHEAD_M = 20.0   // o tyle metrów przed granicą odcinka zmienia się pokazywane ograniczenie
         const val WRONG_WAY_DEG = 100.0     // odcinek skręcony o więcej niż tyle stopni względem kierunku jazdy uznajemy za „w złą stronę”
         const val MAX_AVG_MS = 110.0 / 3.6  // górna granica średniej prędkości do szacowania czasu (m/s)

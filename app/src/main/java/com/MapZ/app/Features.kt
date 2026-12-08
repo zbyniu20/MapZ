@@ -198,10 +198,25 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
         "nw[\"shop\"=\"car_repair\"][\"motorcycle\"=\"yes\"]"
     ), 25000, listOf("shop:motorcycle", "shop:motorcycle_repair", "craft:motorcycle_repair")),
     TOILET("Toalety", AppIcon.Toilet, listOf("nw[\"amenity\"=\"toilets\"]"), 5000, listOf("amenity:toilets")),
-    SHOP("Sklepy", AppIcon.Shop, listOf("nw[\"shop\"~\"^(convenience|supermarket)$\"]"), 5000, listOf("shop:convenience", "shop:supermarket"));
+    SHOP("Sklepy", AppIcon.Shop, listOf("nw[\"shop\"~\"^(convenience|supermarket)$\"]"), 5000, listOf("shop:convenience", "shop:supermarket")),
+    PHARMACY("Apteki", AppIcon.Shop, listOf("nw[\"amenity\"=\"pharmacy\"]"), 5000, listOf("amenity:pharmacy")),
+    ATM("Bankomaty", AppIcon.Shop, listOf("nw[\"amenity\"=\"atm\"]"), 5000, listOf("amenity:atm")),
+    LODGING("Noclegi", AppIcon.Parking, listOf("nw[\"tourism\"~\"^(hotel|motel|hostel|guest_house)$\"]"), 15000,
+        listOf("tourism:hotel", "tourism:motel", "tourism:hostel", "tourism:guest_house")),
+    VIEWPOINT("Widoki", AppIcon.Locate, listOf("nw[\"tourism\"=\"viewpoint\"]"), 20000, listOf("tourism:viewpoint"));
+
+    /** Znak na okrągłej plakietce na mapie (stałe ikony kategorii). */
+    val glyph: String get() = when (this) {
+        FUEL -> "⛽"; FOOD -> "🍴"; CAFE -> "☕"; MOTO_PARKING -> "🅿"; GARAGE -> "🔧"
+        TOILET -> "🚻"; SHOP -> "🛒"; PHARMACY -> "💊"; ATM -> "🏧"; LODGING -> "🛏"; VIEWPOINT -> "🏞"
+    }
 
     /** Czy miejsce z kafelków mapy (warstwa „poi”: class / subclass) należy do tej kategorii. */
     fun matchesTile(cls: String, sub: String): Boolean = when (this) {
+        PHARMACY -> cls == "pharmacy" || sub == "pharmacy"
+        ATM -> cls == "atm" || sub == "atm"
+        LODGING -> sub in setOf("hotel", "motel", "hostel", "guest_house") || cls in setOf("lodging", "hotel", "motel", "hostel", "guest_house")
+        VIEWPOINT -> sub == "viewpoint" || cls == "viewpoint"
         // Klasa „fuel” w kafelkach obejmuje też ładowarki EV (podklasa charging_station): dla motocykla je pomijamy
         FUEL -> (cls == "fuel" || sub == "fuel") && sub != "charging_station"
         FOOD -> cls in setOf("restaurant", "fast_food") || sub in setOf("restaurant", "fast_food", "food_court")
@@ -210,6 +225,17 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
         GARAGE -> "motorcycle" in sub || "motorcycle" in cls
         TOILET -> sub == "toilets" || cls == "toilets"
         SHOP -> sub in setOf("convenience", "supermarket") || cls in setOf("convenience", "supermarket")
+    }
+
+    companion object {
+        /** Zapis wybranych kategorii w ustawieniach: nazwy rozdzielone przecinkami (nieznane pomijane). */
+        fun encode(set: Set<PoiCategory>): String = values().filter { it in set }.joinToString(",") { it.name }
+        fun parseSet(text: String): Set<PoiCategory> =
+            text.split(',').mapNotNull { n -> values().firstOrNull { it.name == n.trim() } }.toSet()
+
+        /** Pierwsza z wybranych kategorii, do której należy miejsce z kafelka (null, gdy do żadnej). */
+        fun classify(cls: String, sub: String, among: Set<PoiCategory>): PoiCategory? =
+            values().firstOrNull { it in among && it.matchesTile(cls, sub) }
     }
 }
 
@@ -238,6 +264,38 @@ object PoiSearch {
             }
         }
         return dedupe(found, center).take(25)
+    }
+
+    /** Miejsce z kafelków mapy należące do wybranej, stale pokazywanej kategorii. */
+    data class PinnedPoi(val name: String, val point: GeoPoint, val category: PoiCategory)
+
+    /**
+     * Miejsca wybranych kategorii widoczne w kadrze, z kafelków, które telefon już ma (bez internetu).
+     * Służy do stałych ikon na mapie. Wywoływać na wątku głównym.
+     */
+    fun pinnedInView(style: Style, bounds: org.maplibre.android.geometry.LatLngBounds, among: Set<PoiCategory>, limit: Int = 80): List<PinnedPoi> {
+        if (among.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        val out = mutableListOf<PinnedPoi>()
+        for (src in style.sources) {
+            if (src !is VectorSource) continue
+            val features = try { src.querySourceFeatures(arrayOf("poi"), null) } catch (e: Exception) { emptyList() }
+            for (f in features) {
+                val cls = if (f.hasProperty("class")) f.getStringProperty("class") ?: "" else ""
+                val sub = if (f.hasProperty("subclass")) f.getStringProperty("subclass") ?: "" else ""
+                val cat = PoiCategory.classify(cls, sub, among) ?: continue
+                val g = f.geometry() as? Point ?: continue
+                if (!bounds.contains(org.maplibre.android.geometry.LatLng(g.latitude(), g.longitude()))) continue
+                val key = "${cat.name}:${(g.latitude() * 20000).toLong()}:${(g.longitude() * 20000).toLong()}"
+                if (!seen.add(key)) continue
+                val name = listOf("name", "name:latin", "name_en").firstNotNullOfOrNull { k ->
+                    if (f.hasProperty(k)) f.getStringProperty(k)?.takeIf { it.isNotBlank() } else null
+                } ?: cat.label
+                out.add(PinnedPoi(name, GeoPoint(g.latitude(), g.longitude()), cat))
+                if (out.size >= limit) return out
+            }
+        }
+        return out
     }
 
     /**
@@ -486,15 +544,8 @@ object LaneAssist {
      * Wołać z wątku IO. Pasy na drodze dojazdowej do manewru: [at] to punkt ok. 45 m przed manewrem,
      * [bearing] kierunek jazdy w tym miejscu. Zwraca null, gdy OSM nie ma danych o pasach.
      */
-    suspend fun lanesFor(at: GeoPoint, bearing: Double, sign: Int): List<Lane>? {
-        val wanted = when (sign) {
-            Sign.LEFT, Sign.SHARP_LEFT -> setOf("left", "sharp_left")
-            Sign.SLIGHT_LEFT, Sign.KEEP_LEFT -> setOf("slight_left", "left")
-            Sign.RIGHT, Sign.SHARP_RIGHT -> setOf("right", "sharp_right")
-            Sign.SLIGHT_RIGHT, Sign.KEEP_RIGHT -> setOf("slight_right", "right")
-            Sign.CONTINUE -> setOf("through", "none", "")
-            else -> return null
-        }
+    suspend fun lanesFor(at: GeoPoint, bearing: Double, sign: Int, roundDir: Int = 0): List<Lane>? {
+        val wanted = wantedFor(sign, roundDir) ?: return null
         val q = String.format(
             Locale.US,
             "[out:json][timeout:10];way(around:20,%.6f,%.6f)[highway][~\"^turn:lanes\"~\".\"];out tags geom;",
@@ -533,7 +584,30 @@ object LaneAssist {
             if (lanes.isBlank()) continue
             if (d < bestDist) { bestDist = d; bestLanes = lanes }
         }
-        val str = bestLanes ?: return null
+        return lanesFromTags(bestLanes ?: return null, wanted)
+    }
+
+    /**
+     * Które znaczniki pasów (OSM turn:lanes) prowadzą w kierunku manewru. Rondo ([Sign.ROUNDABOUT]) wymaga kierunku
+     * zjazdu [roundDir] ([Roundabout.DIR_RIGHT] itd., z geometrii trasy); bez niego null, czyli bez pasów.
+     */
+    fun wantedFor(sign: Int, roundDir: Int = 0): Set<String>? = when (sign) {
+        Sign.LEFT, Sign.SHARP_LEFT -> setOf("left", "sharp_left")
+        Sign.SLIGHT_LEFT, Sign.KEEP_LEFT -> setOf("slight_left", "left")
+        Sign.RIGHT, Sign.SHARP_RIGHT -> setOf("right", "sharp_right")
+        Sign.SLIGHT_RIGHT, Sign.KEEP_RIGHT -> setOf("slight_right", "right")
+        Sign.CONTINUE -> setOf("through", "none", "")
+        Sign.ROUNDABOUT -> when (roundDir) {
+            Roundabout.DIR_RIGHT -> setOf("right", "slight_right", "sharp_right")
+            Roundabout.DIR_STRAIGHT -> setOf("through", "none", "")
+            Roundabout.DIR_LEFT -> setOf("left", "slight_left", "sharp_left")
+            else -> null
+        }
+        else -> null
+    }
+
+    /** Pasy z tekstu turn:lanes („right;through|through;left”), z zaznaczonymi pasami zgodnymi z [wanted]. Null, gdy dane nie pasują. */
+    fun lanesFromTags(str: String, wanted: Set<String>): List<Lane>? {
         val parsed = str.split("|").map { lane -> lane.split(";").map { it.trim() } }
         if (parsed.size < 2) return null
         val result = parsed.map { tokens -> Lane(glyph(tokens), tokens.any { it in wanted }) }

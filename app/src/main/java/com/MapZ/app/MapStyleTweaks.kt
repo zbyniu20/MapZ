@@ -41,10 +41,11 @@ object MapStyleTweaks {
         background = "#EDEFF1",
         water = "#CFE0EA", waterway = "#BFD6E3",
         landcover = "#DCE6D6", building = "#E3E4E6",
-        // Wyraźna hierarchia: główne drogi w tonie żółci akcentu z mocną obwódką, średnie białe, lokalne szare
-        major = "#FFD66B", mid = "#FFFFFF", minor = "#EBEDEF",
-        casing = "#B7BCC4", casingMajor = "#B98B24", faint = "#D9DCE0",
-        label = "#2F353C", halo = "#FFFFFF", waterLabel = "#4F7390"
+        // Wyraźna hierarchia w neutralnych odcieniach (bursztyn zostaje dla trasy, znacznika i interfejsu):
+        // główne drogi ciepła biel z mocną szarą obwódką, średnie białe, lokalne szare
+        major = "#F7F5EF", mid = "#FFFFFF", minor = "#EBEDEF",
+        casing = "#B7BCC4", casingMajor = "#8E96A3", faint = "#D9DCE0",
+        label = "#2F353C", halo = "#FFFFFF", waterLabel = "#6C8AA3"
     )
 
     // Noc: chłodny grafit w odcieniu paneli Cockpit (#15181D), żeby mapa i panele były jedną całością.
@@ -54,30 +55,66 @@ object MapStyleTweaks {
         background = "#1C2129",
         water = "#0E1722", waterway = "#132131",
         landcover = "#1E2D2B", building = "#3C4656",
-        // Drogi i budynki jaśniejsze niż wcześniej (#A68A55 / #617088 / #454F5F / #272E38): w nocy zlewały się z tłem
-        major = "#CDAA62", mid = "#8294B1", minor = "#5C6779",
-        casing = "#12161C", casingMajor = "#0B0E12", faint = "#434D5C",
-        label = "#C9D1DD", halo = "#1C2129", waterLabel = "#6F8BA8"
+        // Drogi neutralne (bez bursztynu, żeby znacznik i trasa miały kolor tylko dla siebie), lokalne wyraźnie jaśniejsze od tła
+        major = "#AEB7C4", mid = "#8EA0BC", minor = "#76839A",
+        casing = "#12161C", casingMajor = "#0B0E12", faint = "#5A667A",
+        label = "#C9D1DD", halo = "#1C2129", waterLabel = "#56708A"
     )
 
-    // Klasyczny wygląd (jak Mapy Google)
-    private val DAY_GM = Palette(
-        background = "#F2F3F5",
-        water = "#9CD5F5", waterway = "#8ACAF0",
-        landcover = "#CDEBC8", building = "#E4E6EA",
-        major = "#9AA5BA", mid = "#AEB8C9", minor = "#C2C9D6",
-        casing = "#8C97AB", casingMajor = "#7A869C", faint = "#D3D8E1",
-        label = "#3C4043", halo = "#FFFFFF", waterLabel = "#1967D2"
+    /**
+     * Noc na ekranie auta: ciemniejsza i mniej nasycona niż na telefonie, żeby mapa nie rozświetlała kabiny.
+     * Układ jasności dróg ten sam (główne jaśniejsze od lokalnych), tylko niżej o ok. 20%.
+     */
+    private val NIGHT_CAR = Palette(
+        background = "#12161C",
+        water = "#090F18", waterway = "#0E1826",
+        landcover = "#161F1E", building = "#2A323E",
+        major = "#8E97A4", mid = "#707F96", minor = "#5B667A",
+        casing = "#0C0F13", casingMajor = "#080A0D", faint = "#434D5C",
+        label = "#B5BDC9", halo = "#12161C", waterLabel = "#44586E"
     )
 
-    private val NIGHT_GM = Palette(
-        background = "#243A5C",
-        water = "#123067", waterway = "#173874",
-        landcover = "#16566A", building = "#33497A",
-        major = "#9DA9E0", mid = "#8793CC", minor = "#717EB8",
-        casing = "#344573", casingMajor = "#26335A", faint = "#5C679C",
-        label = "#F1F3F6", halo = "#243A5C", waterLabel = "#9EC3FA"
-    )
+    private var declutterStyle: Style? = null
+    private val origFilters = HashMap<String, Expression?>()
+
+    /**
+     * Mniej drobiazgów na ekranie auta: ikony POI ze stylu zostają tylko dla parkingów (zawsze), a w nawigacji (on) nazwy
+     * ulic zostają tylko dla dróg głównych (autostrady, krajowe, wojewódzkie, powiatowe). W zabudowie nazwy osiedlowych uliczek
+     * zakrywały trasę. Wyłączenie przywraca oryginalne filtry stylu.
+     */
+    fun setNavigationDeclutter(style: Style, on: Boolean) {
+        try {
+            if (declutterStyle !== style) { declutterStyle = style; origFilters.clear() }
+            for (layer in style.layers) {
+                if (layer !is SymbolLayer) continue
+                when (layer.sourceLayer) {
+                    // Ikony POI ze stylu bazowego znikają zawsze (na ekranie auta zostają tylko parkingi); stacje mają własne warstwy aplikacji
+                    "poi" -> {
+                        val orig = origFilters.getOrPut(layer.id) { layer.filter }
+                        val parking = Expression.eq(Expression.get("class"), Expression.literal("parking"))
+                        layer.setFilter(if (orig != null) Expression.all(orig, parking) else parking)
+                    }
+                    "transportation_name" -> {
+                        if (layer.id.contains("shield")) continue
+                        val orig = origFilters.getOrPut(layer.id) { layer.filter }
+                        if (!on) {
+                            if (orig != null) layer.setFilter(orig) else layer.setFilter(Expression.literal(true))
+                        } else {
+                            val major = Expression.match(
+                                Expression.get("class"), Expression.literal(false),
+                                Expression.stop("motorway", Expression.literal(true)),
+                                Expression.stop("trunk", Expression.literal(true)),
+                                Expression.stop("primary", Expression.literal(true)),
+                                Expression.stop("secondary", Expression.literal(true)),
+                                Expression.stop("tertiary", Expression.literal(true))
+                            )
+                            layer.setFilter(if (orig != null) Expression.all(orig, major) else major)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) { }
+    }
 
     /** Najniższy budynek 3D w metrach: poniżej (domki, szopy) płaska mapa, bez „rozrzuconych kresek”. */
     private const val MIN_BUILDING_HEIGHT_M = 8.0
@@ -129,8 +166,8 @@ object MapStyleTweaks {
         } catch (e: Exception) { }
     }
 
-    fun apply(style: Style, styleName: String, classic: Boolean = false) {
-        val p = if (classic) { if (styleName == "dark") NIGHT_GM else DAY_GM } else { if (styleName == "dark") NIGHT else DAY }
+    fun apply(style: Style, styleName: String, car: Boolean = false) {
+        val p = if (styleName == "dark") (if (car) NIGHT_CAR else NIGHT) else DAY
         // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
         lastStyle = style
         buildingsOn = false
@@ -211,10 +248,17 @@ object MapStyleTweaks {
                             PropertyFactory.textHaloColor(p.halo),
                             PropertyFactory.textHaloWidth(1.6f)
                         )
+                        // Nazwy wód ciszej niż nazwy dróg: mniejsze, półprzezroczyste, cienka obwódka, z odstępem od innych etykiet
                         "water_name" -> layer.setProperties(
                             PropertyFactory.textColor(p.waterLabel),
+                            PropertyFactory.textOpacity(0.75f),
                             PropertyFactory.textHaloColor(p.halo),
-                            PropertyFactory.textHaloWidth(1.4f)
+                            PropertyFactory.textHaloWidth(0.8f),
+                            PropertyFactory.textSize(Expression.interpolate(
+                                Expression.linear(), Expression.zoom(),
+                                Expression.stop(11, 8f), Expression.stop(15, 9.5f), Expression.stop(18, 11f))),
+                            PropertyFactory.textAllowOverlap(false),
+                            PropertyFactory.textPadding(10f)
                         )
                         "poi" -> layer.setProperties(
                             PropertyFactory.textColor(p.label),

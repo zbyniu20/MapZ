@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Dodatki ekranu nawigacji wspólne dla obu wyglądów (GmNav i ClassicNav): kompas północ/kierunek jazdy,
+ * Dodatki ekranu nawigacji wspólne dla ekran nawigacji (GmNav): kompas północ/kierunek jazdy,
  * baner „Brak GPS” / „Brak sieci”, przycisk „Pomiń” przy najbliższym przystanku i czas dojazdu z NavSession.
  * Osobna paczka parametrów, żeby nie rozdymać podpisów obu ekranów.
  */
@@ -36,7 +36,9 @@ data class NavExtras(
     /** Czas do celu z korkami (State.etaMs): jedno źródło, korków nie doliczamy drugi raz. */
     val etaMs: Long? = null,
     /** Pominięcie najbliższego przystanku pośredniego; null = brak przystanku. */
-    val onSkipStop: (() -> Unit)? = null
+    val onSkipStop: (() -> Unit)? = null,
+    /** Dodatkowa linijka panelu jazdy z pól wybranych w Ustawieniach (godzina, bateria, GPS, czas jazdy); null = brak. */
+    val infoLine: String? = null
 )
 
 /** Pasek „Brak GPS” / „Brak sieci” (jedna lub dwie małe pastylki). Nic nie rysuje, gdy wszystko działa. */
@@ -65,16 +67,18 @@ private fun StatusPill(text: String, color: Color) {
 fun NorthToggleButton(extras: NavExtras, size: Int, buttonColor: Color, iconColor: Color) {
     val desc = if (extras.northUp) "Mapa: północ u góry. Stuknij, aby obracać mapę z kierunkiem jazdy"
     else "Mapa obraca się z kierunkiem jazdy. Stuknij, aby ustawić północ u góry"
-    Surface(
-        onClick = extras.onToggleNorth,
-        shape = cockpitRoundShape(size.toFloat()),
-        color = buttonColor,
-        shadowElevation = 6.dp,
-        modifier = Modifier.size(size.dp).semantics { contentDescription = desc }
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(if (extras.northUp) "N" else "↑", color = if (extras.northUp) Cockpit.Accent else iconColor,
-                fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    HintBox(if (extras.northUp) "Północ u góry (stuknij: obracaj z jazdą)" else "Mapa obraca się z jazdą (stuknij: północ u góry)") {
+        Surface(
+            onClick = extras.onToggleNorth,
+            shape = cockpitRoundShape(size.toFloat()),
+            color = buttonColor,
+            shadowElevation = 6.dp,
+            modifier = Modifier.size(size.dp).semantics { contentDescription = desc }
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(if (extras.northUp) "N" else "↑", color = if (extras.northUp) Cockpit.Accent else iconColor,
+                    fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

@@ -55,6 +55,14 @@ class AnnouncementPlannerTest {
         assertEquals("Skręć w prawo", AnnouncementPlanner().check(far))
     }
 
+    @Test fun roundaboutDirection_isSpokenWithoutServerNumber() {
+        // Serwer podał 1. zjazd, ale trasa idzie prosto: karta i głos mówią o kierunku, nie o numerze
+        val text = Roundabout.lead(1, Roundabout.DIR_STRAIGHT) + " na Dorpsstraat"
+        val round = Instruction(text, Sign.ROUNDABOUT, 300.0, 15)
+        assertEquals("Za 150 metrów na rondzie jedź prosto", AnnouncementPlanner().check(progress(round, 150.0)))
+        assertEquals("Na rondzie wybierz 2. zjazd na Dorpsstraat", Roundabout.lead(2, Roundabout.DIR_STRAIGHT) + " na Dorpsstraat")
+    }
+
     @Test fun roundaboutExit_isSpokenAsOrdinalWord() {
         val round = Instruction("Na rondzie wybierz 2. zjazd na Dorpsstraat", Sign.ROUNDABOUT, 300.0, 15)
         assertEquals("Za 150 metrów na rondzie wybierz drugi zjazd", AnnouncementPlanner().check(progress(round, 150.0)))

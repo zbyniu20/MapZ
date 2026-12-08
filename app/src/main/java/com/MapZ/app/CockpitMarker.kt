@@ -158,6 +158,8 @@ object CockpitMarker {
             color = lime(0x77); style = Paint.Style.STROKE; strokeWidth = 12f; maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
         })
         val darkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark }
+        // Jasny obrys pod ciemnym konturem, jak w strzałce: sylwetka czytelna na każdej drodze
+        c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 11f; strokeJoin = Paint.Join.ROUND })
         for ((r, rad) in under) c.drawRoundRect(r, rad, rad, darkPaint)
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -197,7 +199,12 @@ object CockpitMarker {
             style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
             maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
         })
-        // Tylko cienki ciemny kontur dla kontrastu na mapie (bez białej/srebrnej obwódki)
+        // Jasny obrys na zewnątrz ciemnego konturu: znacznik odcina się od każdej drogi i tła
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xF2FFFFFF.toInt(); pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 12f; strokeJoin = Paint.Join.ROUND
+        })
+        // Cienki ciemny kontur między jasnym obrysem a wypełnieniem
         c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF0F1216.toInt(); pathEffect = round
             style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND
@@ -328,6 +335,24 @@ object CockpitMarker {
             g.moveTo(44f, 70f); g.lineTo(44f, 56f); g.lineTo(56f, 56f); g.lineTo(56f, 70f)
         }
         c.drawPath(g, line)
+        return bmp
+    }
+
+    /**
+     * Plakietka stałej ikony kategorii POI na mapie: grafitowa tarcza z jasną obwódką i znakiem [glyph] (emoji) pośrodku.
+     * Kwadrat [sizePx] × [sizePx], kotwica pośrodku.
+     */
+    fun poiBadge(sizePx: Int, glyph: String): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(sizePx / 100f, sizePx / 100f)
+        c.drawCircle(50f, 54f, 42f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xA0000000.toInt(); maskFilter = BlurMaskFilter(5f, BlurMaskFilter.Blur.NORMAL)
+        })
+        c.drawCircle(50f, 50f, 44f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() })
+        c.drawCircle(50f, 50f, 38f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1C1F24.toInt() })
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 46f }
+        c.drawText(glyph, 50f, 50f - (tp.fontMetrics.ascent + tp.fontMetrics.descent) / 2f, tp)
         return bmp
     }
 

@@ -247,7 +247,7 @@ fun CockpitBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(46.dp)
-            .background(CockpitRaised, androidx.compose.foundation.shape.CircleShape)
+            .background(CockpitRaised, cockpitRoundShape(46f))
     ) { androidx.compose.material3.Icon(icon, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(24.dp)) }
 }
 

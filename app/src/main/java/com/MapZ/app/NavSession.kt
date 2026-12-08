@@ -307,7 +307,8 @@ object NavSession {
 
     private var gpsFixMs = 0L
     private const val WEAK_FIX_M = 80f   // odczyty gorsze niż tyle pomijamy, gdy dopiero co mieliśmy dobry
-    private var altSmoothed: Double? = null
+    private var altSmoothed: Double? = null   // ostatnia wysokość z filtra (do nagrań)
+    private val altFilter = AltitudeFilter()
 
     /** Wspólna obsługa odczytu pozycji (z systemowego GPS-u albo z Fused Location Provider). */
     private fun onFix(location: Location) {
@@ -411,16 +412,24 @@ object NavSession {
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
 
-    /** Wysokość nad poziomem morza (wygładzona, bo GPS podaje ją z wahaniami). */
+    /**
+     * Wysokość nad poziomem morza do pola „Wys.” ([AltitudeFilter]): z barometru zakotwiczonego dokładnym GNSS-em,
+     * a bez barometru z GNSS bez słabych odczytów (przy braku wiarygodnego odczytu pole znika).
+     */
     private fun handleAltitude(location: Location) {
+        val tMs = android.os.SystemClock.elapsedRealtime()
+        val speedMs = if (location.hasSpeed()) location.speed.toDouble() else lastSpeedMs
         if (android.os.Build.VERSION.SDK_INT >= 34 && location.hasMslAltitude()) {
-            applyAltitude(location.mslAltitudeMeters)
+            altFilter.onGnss(location.mslAltitudeMeters, verticalAccuracy(location), speedMs, tMs)
+            publishAltitude(tMs)
             return
         }
-        if (!location.hasAltitude()) return
-        val nowMs = System.currentTimeMillis()
-        if (nowMs - lastAltMs < ALTITUDE_SAMPLE_MS) return   // wysokość zmienia się wolno: nie przeliczamy jej przy każdym odczycie
-        lastAltMs = nowMs
+        if (!location.hasAltitude() || tMs - lastAltMs < ALTITUDE_SAMPLE_MS) {
+            publishAltitude(tMs)   // wysokość zmienia się wolno: nie przeliczamy jej przy każdym odczycie, ale barometr i ukrywanie działają dalej
+            return
+        }
+        lastAltMs = tMs
+        val acc = verticalAccuracy(location)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             // GPS podaje wysokość nad elipsoidą; Android przelicza ją na wysokość nad poziomem morza
             val copy = Location(location)
@@ -431,7 +440,10 @@ object NavSession {
                     converter.addMslAltitudeToLocation(app, copy)
                     if (copy.hasMslAltitude()) {
                         val m = copy.mslAltitudeMeters
-                        withContext(Dispatchers.Main) { applyAltitude(m) }
+                        withContext(Dispatchers.Main) {
+                            altFilter.onGnss(m, acc, speedMs, tMs)
+                            publishAltitude(android.os.SystemClock.elapsedRealtime())
+                        }
                     }
                 } catch (e: Exception) {
                     // brak danych do przeliczenia: wysokość się nie zmienia
@@ -439,15 +451,51 @@ object NavSession {
             }
         } else {
             // Starsze Androidy: przybliżona poprawka dla Holandii (ok. 43 m różnicy elipsoida–morze)
-            applyAltitude(location.altitude - 43.0)
+            altFilter.onGnss(location.altitude - 43.0, acc, speedMs, tMs)
+            publishAltitude(tMs)
         }
     }
 
-    private fun applyAltitude(m: Double) {
-        val prev = altSmoothed
-        val next = if (prev == null) m else prev + (m - prev) * 0.3
-        altSmoothed = next
-        update { it.copy(altitudeM = next) }
+    /** Niedokładność pionowa odczytu w metrach (null = urządzenie jej nie podaje). */
+    private fun verticalAccuracy(location: Location): Float? = when {
+        android.os.Build.VERSION.SDK_INT >= 34 && location.hasMslAltitudeAccuracy() -> location.mslAltitudeAccuracyMeters
+        location.hasVerticalAccuracy() -> location.verticalAccuracyMeters
+        else -> null
+    }
+
+    /** Wysokość z filtra do stanu; tylko gdy zmienia się to, co widać (pełne metry), żeby nie budzić interfejsu bez potrzeby. */
+    private fun publishAltitude(tMs: Long) {
+        val v = altFilter.current(tMs)
+        altSmoothed = v
+        if (v?.let { Math.round(it) } != _state.value.altitudeM?.let { Math.round(it) }) update { it.copy(altitudeM = v) }
+    }
+
+    // --- Barometr (ciśnienie): zmiany wysokości bez szumu GNSS; nie wszystkie telefony go mają ---
+    private val pressureListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(event: android.hardware.SensorEvent) {
+            altFilter.onPressure(event.values[0].toDouble(), android.os.SystemClock.elapsedRealtime())
+        }
+        override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
+    }
+    private var baroOn = false
+
+    private fun startBarometer() {
+        if (baroOn) return
+        try {
+            val sm = app.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager ?: return
+            val sensor = sm.getDefaultSensor(android.hardware.Sensor.TYPE_PRESSURE) ?: return   // bez barometru zostaje sam GNSS
+            baroOn = sm.registerListener(pressureListener, sensor, 1_000_000)   // odczyt co ok. 1 s
+        } catch (e: Exception) {
+            baroOn = false
+        }
+    }
+
+    private fun stopBarometer() {
+        if (!baroOn) return
+        try {
+            (app.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager)?.unregisterListener(pressureListener)
+        } catch (e: Exception) { }
+        baroOn = false
     }
 
     // =================================================================
@@ -530,6 +578,7 @@ object NavSession {
                     }
                     gpsOn = true
                     gpsIntervalMs = wanted
+                    startBarometer()
                 } catch (e: Exception) {
                     update { it.copy(message = userErrorText(e, "GPS niedostępny")) }
                 }
@@ -538,6 +587,7 @@ object NavSession {
             manager.removeUpdates(listener)
             manager.removeUpdates(netListener)
             stopFused()
+            stopBarometer()
             gpsOn = false
         }
     }
@@ -572,7 +622,7 @@ object NavSession {
         RouteApi.serverKey = s.serverKey
         wetRoad = s.wetRoad
         if (!s.showTraffic) update { it.copy(incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0) }
-        update { it.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate) }
+        update { it.copy(voiceOn = s.voiceOn, voiceMode = s.voiceMode, simulate = s.simulate || testRide) }
         if (!s.showFuel) update { it.copy(fuel = emptyList()) }
         if (!s.cameraWarnings) update { it.copy(cameras = emptyList()) }
     }
@@ -628,17 +678,58 @@ object NavSession {
         viaAlongs.clear()
     }
 
+    /** Trwa jazda testowa z menu „Tryb testowy ekranu auta” (symulacja niezależna od ustawienia „Tryb testowy”). */
+    @Volatile private var testRide = false
+
+    /**
+     * Jazda testowa ekranu auta: syntetyczna pętla ok. 6 km od [from] (albo od stałego punktu w Holandii, gdy nie ma GPS),
+     * bez serwera tras. Są dwa zakręty i odcinki z limitami 50 oraz 90 km/h, więc suwak prędkości wywołuje ostrzeżenie o
+     * przekroczeniu, a zakręty testują kartę manewru i latarnię. Symulacja jedzie po trasie z prędkością z [setSimSpeed].
+     */
+    fun startTestRide(from: GeoPoint?) {
+        val o = from ?: GeoPoint(52.722114, 4.856203)
+        val mLat = 1.0 / 111_320.0
+        val mLon = 1.0 / (111_320.0 * Math.cos(Math.toRadians(o.lat)))
+        fun pt(eastM: Double, northM: Double) = GeoPoint(o.lat + northM * mLat, o.lon + eastM * mLon)
+        // Odcinki: wschód 2 km, łuk w lewo na północ 2 km, łuk w prawo na wschód 2 km; punkty co 50 m
+        val corners = listOf(0.0 to 0.0, 2000.0 to 0.0, 2000.0 to 2000.0, 4000.0 to 2000.0)
+        val pts = ArrayList<GeoPoint>()
+        for (i in 0 until corners.size - 1) {
+            val (x0, y0) = corners[i]; val (x1, y1) = corners[i + 1]
+            val n = (Math.hypot(x1 - x0, y1 - y0) / 50.0).toInt()
+            for (k in 0 until n) pts.add(pt(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n))
+        }
+        pts.add(pt(corners.last().first, corners.last().second))
+        val perLeg = pts.size / 3
+        val route = RouteResult(
+            points = pts, distanceM = 6000.0, timeMs = 6000_000L / 20,
+            instructions = listOf(
+                Instruction("Jazda testowa › na wschód", Sign.CONTINUE, 2000.0, 0),
+                Instruction("Skręć w lewo na Testowa Północ", Sign.LEFT, 2000.0, perLeg),
+                Instruction("Skręć w prawo na Testowa Wschód", Sign.RIGHT, 2000.0, perLeg * 2),
+                Instruction("Cel: koniec jazdy testowej", Sign.FINISH, 0.0, pts.lastIndex)
+            ),
+            speedLimits = listOf(
+                SpeedInterval(0, perLeg, 50),
+                SpeedInterval(perLeg, pts.size, 90)
+            )
+        )
+        start(route, listOf(Waypoint(pts.first(), "Start testu"), Waypoint(pts.last(), "Koniec testu")), "auto", forceSimulate = true)
+    }
+
     /** Start nawigacji gotową trasą (z telefonu albo z podglądu tras w samochodzie). */
-    fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String, manualStart: Boolean = false) {
+    fun start(route: RouteResult, waypoints: List<Waypoint>, profile: String, manualStart: Boolean = false, forceSimulate: Boolean = false) {
         val s = storage.loadSettings().also { settingsCache = it }
+        val sim = s.simulate || forceSimulate
+        testRide = forceSimulate
         val loc = _state.value.location
-        if (!s.simulate && loc == null) {
+        if (!sim && loc == null) {
             update { it.copy(planning = false, message = "Czekam na sygnał GPS… Wyjdź na zewnątrz albo włącz tryb testowy.") }
             return
         }
 
         // Zapis w historii
-        if (waypoints.size >= 2) {
+        if (waypoints.size >= 2 && !forceSimulate) {
             storage.addRecentRoute(
                 SavedRoute(
                     name = "${waypoints.first().label} → ${waypoints.last().label}",
@@ -667,12 +758,12 @@ object NavSession {
         tripStartMs = System.currentTimeMillis()
         tripStartDistanceM = route.distanceM
         // Jeśli jesteś daleko od startu trasy, nawigacja najpierw doprowadzi Cię do startu
-        val farFromStart = !s.simulate && loc != null && waypoints.isNotEmpty() &&
+        val farFromStart = !sim && loc != null && waypoints.isNotEmpty() &&
                 Geo.distance(loc, waypoints.first().point) > 150
         val points = waypoints.map { it.point }
         // Trasa rysowana ręcznie: pierwszy punkt to start (nie cel dojazdu), więc zostaje poza listą pozostałych punktów
         manualRoute = manualStart && waypoints.size >= 2
-        manualStarted = !manualRoute || s.simulate      // w trybie testowym symulacja rusza od razu od startu trasy
+        manualStarted = !manualRoute || sim      // w trybie testowym symulacja rusza od razu od startu trasy
         lastApproachText = null
         remaining.addAll(if (farFromStart && !manualRoute) points else points.drop(1))
 
@@ -680,7 +771,7 @@ object NavSession {
             it.copy(
                 navigating = true, arrived = false, progress = null, route = route,
                 waypoints = waypoints, stopsAhead = remaining.dropLast(1).toList(), profile = profile, rerouting = false, planning = false,
-                message = null, simulate = s.simulate, voiceOn = s.voiceOn, voiceMode = s.voiceMode,
+                message = null, simulate = sim, voiceOn = s.voiceOn, voiceMode = s.voiceMode,
                 hazardText = null, hazardKind = null, sectionActive = false, cameras = emptyList(),
                 fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0,
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
@@ -688,8 +779,10 @@ object NavSession {
                 etaPaceAdjustMs = 0L, gpsStale = false, tripSummary = null
             )
         }
-        persistActive()
-        persistRoute(route)
+        if (!forceSimulate) {   // jazda testowa nie zostaje w historii ani do wznowienia
+            persistActive()
+            persistRoute(route)
+        }
         say("Nawigacja rozpoczęta")
         if (!androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) {
             update {
@@ -710,7 +803,7 @@ object NavSession {
             viaAlongs.clear()
             viaAlongs.addAll(via)
             loadExtras(route)
-            if (s.simulate) startSimulation() else stopSimulation()
+            if (sim) startSimulation() else stopSimulation()
         }
     }
 
@@ -1001,6 +1094,7 @@ object NavSession {
     }
 
     fun stop() {
+        testRide = false
         stopSimulation()
         storage.saveActiveNav(null)   // jazda zakończona przez użytkownika albo dojazd: nie ma czego wznawiać
         deleteRouteFile()
@@ -1078,6 +1172,24 @@ object NavSession {
     }
 
     /**
+     * Zmienia cel w czasie jazdy (np. miejsce stuknięte na mapie): przystanki przed celem zostają, ostatni punkt trasy
+     * zastępuje [point]. Jak [addStop]: zmiana dopiero po udanym przeliczeniu, a bez sieci jedziemy starą trasą.
+     */
+    fun changeDestination(point: GeoPoint, label: String) {
+        val st = _state.value
+        if (!st.navigating || remaining.isEmpty()) return
+        val from = st.location ?: return
+        if (manualRoute && !manualStarted) {
+            update { it.copy(message = "Cel zmienisz po dojechaniu do startu trasy") }
+            return
+        }
+        val newRemaining = remaining.dropLast(1) + point
+        val wps = st.waypoints.toMutableList()
+        if (wps.isEmpty()) wps.add(Waypoint(point, label)) else wps[wps.lastIndex] = Waypoint(point, label)
+        reroute(from, force = true, newRemaining = newRemaining, newWaypoints = wps, doneSpeech = "Zmieniono cel")
+    }
+
+    /**
      * Pomija najbliższy przystanek pośredni i przelicza trasę dalej (przycisk „Pomiń” na telefonie i w aucie).
      * Działa tylko, gdy jest jakiś przystanek przed celem; sam cel zostaje. Jak [addStop]: zmiana dopiero po udanym przeliczeniu.
      */
@@ -1106,7 +1218,8 @@ object NavSession {
         val st = _state.value
         val nowMs = System.currentTimeMillis()
         var next = st.copy(
-            location = p, bearing = bearing ?: st.bearing, speedKmh = speed, accuracyM = accuracyM,
+            // Szum GPS przy postoju (1-2 km/h) pokazywał „jedzie”: poniżej 3 km/h liczymy 0
+            location = p, bearing = bearing ?: st.bearing, speedKmh = speed?.let { if (it in 1..2) 0 else it }, accuracyM = accuracyM,
             bearingKnown = bearingKnownNow(nowMs, speed), gpsStale = synthetic
         )
 
@@ -1209,10 +1322,12 @@ object NavSession {
                     val qp = eng.pointAlong((at - 45.0).coerceAtLeast(0.0))
                     val qb = eng.bearingAlong((at - 45.0).coerceAtLeast(0.0))
                     val sign = laneMan.sign
+                    // Rondo: pasy dla kierunku zjazdu (z geometrii trasy, patrz Roundabout.lead), bez kierunku nic nie rysujemy
+                    val roundDir = if (sign == Sign.ROUNDABOUT) Roundabout.directionOfText(laneMan.text) else 0
                     // Zadanie jest śledzone, żeby stop() mogło je anulować (inaczej wynik starej trasy trafiałby do pamięci nowej)
                     laneJobs[key] = scope.launch {
                         try {
-                            laneCache[key] = withContext(Dispatchers.IO) { LaneAssist.lanesFor(qp, qb, sign) }
+                            laneCache[key] = withContext(Dispatchers.IO) { LaneAssist.lanesFor(qp, qb, sign, roundDir) }
                         } catch (e: CancellationException) {
                             laneLoading.remove(key)
                             throw e

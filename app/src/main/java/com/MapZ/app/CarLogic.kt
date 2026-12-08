@@ -123,7 +123,7 @@ internal object CarManeuverMap {
      * [exitNo] to numer zjazdu z ronda (0 = nieznany). Ruch prawostronny, więc rondo jedzie się przeciwnie do ruchu
      * wskazówek zegara (CCW). Typ „wjazd i zjazd” wymaga numeru zjazdu większego od zera, więc bez numeru dajemy sam wjazd.
      */
-    fun typeFor(sign: Int, exitNo: Int): Int {
+    fun typeFor(sign: Int, exitNo: Int, exitAngle: Int = 0): Int {
         return when (sign) {
             Sign.U_TURN_LEFT, Sign.U_TURN_UNKNOWN -> Maneuver.TYPE_U_TURN_LEFT
             Sign.U_TURN_RIGHT -> Maneuver.TYPE_U_TURN_RIGHT
@@ -137,10 +137,23 @@ internal object CarManeuverMap {
             Sign.SLIGHT_RIGHT -> Maneuver.TYPE_TURN_SLIGHT_RIGHT
             Sign.CONTINUE, Sign.VIA_REACHED -> STRAIGHT
             Sign.FINISH -> Maneuver.TYPE_DESTINATION
-            Sign.ROUNDABOUT ->
-                if (exitNo > 0) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW
-                else Maneuver.TYPE_ROUNDABOUT_ENTER_CCW
+            Sign.ROUNDABOUT -> when {
+                exitNo > 0 -> Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW
+                exitAngle > 0 -> Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW_WITH_ANGLE   // kierunek z geometrii, bez numeru
+                else -> Maneuver.TYPE_ROUNDABOUT_ENTER_CCW
+            }
             else -> UNKNOWN
+        }
+    }
+
+    /** Kąt zjazdu (stopnie od wjazdu, przeciwnie do ruchu wskazówek) dla polecenia z samym kierunkiem; 0, gdy ma numer zjazdu. */
+    fun roundaboutExitAngle(text: String?): Int {
+        val lead = text?.let { parseInstruction(it).lead } ?: return 0
+        return when (Roundabout.directionFromLead(lead)) {
+            Roundabout.DIR_RIGHT -> 90
+            Roundabout.DIR_STRAIGHT -> 180
+            Roundabout.DIR_LEFT -> 270
+            else -> 0
         }
     }
 

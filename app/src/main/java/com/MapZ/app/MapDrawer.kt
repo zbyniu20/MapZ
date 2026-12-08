@@ -158,8 +158,8 @@ private fun DrawerItem(label: String, icon: ImageVector, onClick: () -> Unit) {
     ) {
         Row(modifier = Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).background(Cockpit.PanelHigh)
-                    .border(1.dp, Cockpit.Line, CircleShape),
+                modifier = Modifier.size(40.dp).clip(cockpitRoundShape(40f)).background(Cockpit.PanelHigh)
+                    .border(1.dp, Cockpit.Line, cockpitRoundShape(40f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(22.dp))

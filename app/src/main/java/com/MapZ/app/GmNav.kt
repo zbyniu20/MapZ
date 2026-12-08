@@ -40,6 +40,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -143,6 +148,8 @@ fun rampKind(text: String?, sign: Int = Int.MIN_VALUE): Int {
     val lead = text?.let { parseInstruction(it).lead } ?: return 0
     // Rondo: numer zjazdu wybiera kształt ikony (w kind, od ROUND_KIND)
     if (sign == Sign.ROUNDABOUT) {
+        val dir = Roundabout.directionFromLead(lead)
+        if (dir != 0) return CockpitManeuverIcons.ROUND_DIR_KIND + dir   // sam kierunek z geometrii, bez numeru w ikonie
         val n = Regex("(\\d+)\\.").find(lead)?.groupValues?.get(1)?.toIntOrNull()
         return if (n != null) CockpitManeuverIcons.ROUND_KIND + n else 0
     }
@@ -251,11 +258,19 @@ private fun WarningBanners(
 @Composable
 fun rememberStopConfirm(arrived: Boolean, onStop: () -> Unit): Pair<Boolean, () -> Unit> {
     var armed by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     LaunchedEffect(armed) {
         if (armed) { delay(3000); armed = false }
     }
     return armed to {
-        if (arrived || armed) { armed = false; onStop() } else armed = true
+        // Krótkie drgnięcie przy uzbrojeniu, mocniejsze przy zakończeniu (czuć w rękawicach)
+        if (arrived || armed) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+            armed = false; onStop()
+        } else {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            armed = true
+        }
     }
 }
 
@@ -302,7 +317,12 @@ fun GmNavigationOverlay(
     trafficHindrance: Boolean = false,
     extras: NavExtras = NavExtras()
 ) {
-    val c = if (night) GmColors.Dark else GmColors.Light
+    // Przezroczystość paneli z Ustawień (dolny panel i karta manewru); rozmiar w poziomie niżej (sideW)
+    val panelPrefs = LocalPanelPrefs.current
+    val c = (if (night) GmColors.Dark else GmColors.Light).let {
+        if (panelPrefs.opacity >= 0.999f) it
+        else it.copy(sheet = it.sheet.copy(alpha = panelPrefs.opacity), card = it.card.copy(alpha = panelPrefs.opacity))
+    }
     val (stopArmed, requestStop) = rememberStopConfirm(arrived, onStop)
     val next = progress?.nextInstruction
     val limit = progress?.speedLimitKmh
@@ -356,12 +376,15 @@ fun GmNavigationOverlay(
             .enterMotion()
     ) {
         val land = maxWidth > maxHeight
-        val sideW = maxWidth * 0.46f   // poziomo: lewa kolumna (większe napisy), reszta to mapa
+        val sideW = maxWidth * panelPrefs.widthFraction   // poziomo: lewa kolumna (większe napisy), reszta to mapa
+        // Wycięcie aparatu (poziomo): panele i przyciski nie chowają się pod nim
+        val cutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
 
         // ---------- Góra: HUD skrętu, ostrzeżenia, seria zakrętów ----------
         Column(
             modifier = Modifier
                 .align(Alignment.TopStart)
+                .windowInsetsPadding(cutout)
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp)
                 .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth())
@@ -411,6 +434,7 @@ fun GmNavigationOverlay(
         Column(
             modifier = Modifier
                 .align(if (land) Alignment.TopEnd else Alignment.CenterEnd)
+                .windowInsetsPadding(cutout)
                 .then(if (land) Modifier.statusBarsPadding() else Modifier)
                 .padding(end = 12.dp, top = if (land) 8.dp else 0.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -418,11 +442,11 @@ fun GmNavigationOverlay(
         ) {
             val s = 60   // większe pola dotyku: obsługa w grubych rękawicach
             RecordButton(recording, recordedM, onRecord, c.button, size = s)
-            GmRoundButton(c, s, onMute) {
+            GmRoundButton(c, s, onMute, hint = if (muted) "Włącz głos" else "Wycisz głos") {
                 Icon(if (muted) AppIcon.VolumeOff else AppIcon.Volume, contentDescription = "Głos",
                     tint = c.buttonIcon, modifier = Modifier.size(26.dp))
             }
-            GmRoundButton(c, s, onFuel) {
+            GmRoundButton(c, s, onFuel, hint = "Stacje paliw na trasie") {
                 Icon(AppIcon.Fuel, contentDescription = "Stacje paliw",
                     tint = c.buttonIcon, modifier = Modifier.size(26.dp))
             }
@@ -436,6 +460,7 @@ fun GmNavigationOverlay(
         Column(
             modifier = Modifier
                 .align(if (land) Alignment.BottomStart else Alignment.BottomCenter)
+                .windowInsetsPadding(cutout)
                 .navigationBarsPadding()
                 .padding(12.dp)
                 .then(if (land) Modifier.width(sideW) else Modifier.fillMaxWidth()),
@@ -479,7 +504,7 @@ fun GmNavigationOverlay(
                 if (land) {
                     LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, requestStop, onOverview, stopArmed = stopArmed,
                         panelTimeMs = panelTimeMs, panelDistM = panelDistM, panelDistLabel = panelDistLabel,
-                        etaColor = etaColor) { tripAnim.value }
+                        etaColor = etaColor, infoLine = extras.infoLine) { tripAnim.value }
                 } else Column(
                     modifier = Modifier.cockpitDepth(28.dp).cockpitTripLine { tripAnim.value }
                         .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
@@ -493,6 +518,12 @@ fun GmNavigationOverlay(
                     if (stopArmed) {
                         Text("Stuknij jeszcze raz, aby zakończyć nawigację", color = Cockpit.Danger, fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                    }
+                    // Dodatkowe pola wybrane w Ustawieniach (godzina, bateria, GPS, czas jazdy)
+                    if (extras.infoLine != null) {
+                        Text(extras.infoLine, color = c.sheetSub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
                     }
                     if (errorText != null && approach == null) {
                         Text(errorText, color = Cockpit.Danger, fontSize = 14.sp, textAlign = TextAlign.Center,
@@ -592,6 +623,7 @@ private fun LandscapeCockpit(
     panelDistLabel: String = "DO CELU",
     etaColor: Color = c.eta,
     stopArmed: Boolean = false,
+    infoLine: String? = null,
     tripFraction: () -> Float = { 0f }
 ) {
     Row(
@@ -648,27 +680,37 @@ private fun LandscapeCockpit(
                     Text(altitudeLabel(altitudeM), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub)
                 }
             }
+            if (infoLine != null) {
+                Text(infoLine, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.sheetSub, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(onClick = onStop, shape = CockpitShape.Pill,
-                    color = if (stopArmed) Cockpit.Danger else Color.Transparent,
-                    border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
-                    modifier = Modifier.weight(1f).height(48.dp)) {
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        val fg = if (stopArmed) Color.White else Color(0xFFFF8A7F)
-                        Icon(AppIcon.Close, contentDescription = "Zakończ nawigację", tint = fg,
-                            modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (stopArmed) "Potwierdź" else "Zakończ", color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+            // Przyciski mniejsze i ciche, żeby dane (prędkość, przyjazd, dystans) były na pierwszym planie:
+            // „Trasa” to sama ikona, „Zakończ” to czerwona ikona i dopiero po pierwszym stuknięciu rozwija się do „Potwierdź”
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                HintBox("Cała trasa") {
+                    Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
+                        border = BorderStroke(1.dp, c.outline),
+                        modifier = Modifier.size(width = 52.dp, height = 40.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(AppIcon.Route, contentDescription = "Cała trasa", tint = c.sheetText, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
-                Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
-                    border = BorderStroke(1.5.dp, c.outline),
-                    modifier = Modifier.weight(1f).height(48.dp)) {
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(AppIcon.Route, contentDescription = "Cała trasa", tint = c.sheetText, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Trasa", color = c.sheetText, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                Surface(onClick = onStop, shape = CockpitShape.Pill,
+                    color = if (stopArmed) Cockpit.Danger else Color.Transparent,
+                    border = BorderStroke(1.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.5f)),
+                    modifier = Modifier.height(40.dp).then(if (stopArmed) Modifier else Modifier.width(52.dp))) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = if (stopArmed) 14.dp else 0.dp)) {
+                        val fg = if (stopArmed) Color.White else Color(0xFFFF8A7F)
+                        Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
+                            tint = fg, modifier = Modifier.size(20.dp))
+                        if (stopArmed) {
+                            Spacer(Modifier.width(4.dp))
+                            Text("Potwierdź", color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                        }
                     }
                 }
             }
@@ -887,14 +929,16 @@ private fun CockpitTurnCard(
 }
 
 @Composable
-internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, hint: String? = null, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = 6.dp,
-        interactionSource = source,
-        modifier = Modifier.size(size.dp).pressScale(source)) {
-        // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
-        Box(contentAlignment = Alignment.Center,
-            modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
+    HintBox(hint) {
+        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = 6.dp,
+            interactionSource = source,
+            modifier = Modifier.size(size.dp).pressScale(source)) {
+            // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
+            Box(contentAlignment = Alignment.Center,
+                modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
+        }
     }
 }
 
@@ -923,11 +967,13 @@ fun RecordButton(
     if (!recording) {
         // Spoczynek: sam obrys w kolorze akcentu (pełna czerwień i pulsowanie dopiero podczas nagrywania),
         // bo duża czerwona kropka wyglądała, jakby nagrywanie już trwało, i odciągała wzrok od manewru
-        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
-            border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
-            modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
-            Box(contentAlignment = Alignment.Center) {
-                Box(Modifier.size((size * 0.34f).dp).clip(CircleShape).border(2.5.dp, Cockpit.Accent, CircleShape))
+        HintBox("Nagraj przejazd") {
+            Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
+                border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
+                modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
+                Box(contentAlignment = Alignment.Center) {
+                    Box(Modifier.size((size * 0.34f).dp).clip(CircleShape).border(2.5.dp, Cockpit.Accent, CircleShape))
+                }
             }
         }
     } else {

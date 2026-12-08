@@ -321,6 +321,13 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
                 Action.Builder().setIcon(CarIcons.get("close"))
                     .setOnClickListener { renderer.showStopPrompt() }.build()
             )
+            // Tryb testowy ekranu auta (Ustawienia): skrót do prędkości, dnia i nocy w trakcie jazdy testowej
+            if (AppStorage(carContext).loadSettings().carTestMode) {
+                strip.addAction(
+                    Action.Builder().setTitle("Test")
+                        .setOnClickListener { screenManager.push(CarTestScreen(carContext, renderer)) }.build()
+                )
+            }
         } else {
             // Szybki wybór: Dom, Praca i Pętla jednym stuknięciem (pasek pomieści najwyżej 4 przyciski).
             // „Szukaj adresu” jest pierwszym wierszem po stuknięciu „Cel”.
@@ -386,12 +393,13 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
         val home = storage.loadHome()
         val work = storage.loadWork()
         val list = ItemList.Builder()
+        val rows = ArrayList<Row>()   // host ogranicza liczbę wierszy: kolejność = ważność, nadmiar odpada
 
         // Przerwana jazda (np. po ubiciu procesu): wznowienie jednym stuknięciem, na samej górze listy
         val resume = NavSession.pendingResume()
         if (resume != null) {
             val dest = resume.remaining.lastOrNull()?.label?.takeIf { it.isNotBlank() } ?: "cel"
-            list.addItem(
+            rows.add(
                 Row.Builder().setTitle("Wznów: $dest")
                     .addText("Dokończ przerwaną jazdę z Twojej pozycji")
                     .setOnClickListener {
@@ -403,33 +411,16 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
             )
         }
 
-        list.addItem(
-            Row.Builder().setTitle("Szukaj adresu")
-                .setBrowsable(true)
-                .setOnClickListener { screenManager.push(CarSearchScreen(carContext, renderer)) }
-                .build()
-        )
-        list.addItem(placeRow("Dom", home, "Ustaw dom w telefonie"))
-        list.addItem(placeRow("Praca", work, "Ustaw pracę w telefonie"))
-        list.addItem(
-            Row.Builder().setTitle("Ulubione")
-                .addText(plural(storage.loadFavorites().size, "miejsce", "miejsca", "miejsc"))
-                .setBrowsable(true)
-                .setOnClickListener { screenManager.push(CarFavoritesScreen(carContext, renderer)) }
-                .build()
-        )
-        list.addItem(
-            Row.Builder().setTitle("Ostatnie trasy")
-                .addText(plural(storage.loadRecentRoutes().size, "trasa", "trasy", "tras"))
-                .setBrowsable(true)
-                .setOnClickListener { screenManager.push(CarRecentRoutesScreen(carContext)) }
-                .build()
-        )
-
-        // Ukryta pozycja na końcu listy: rozmiar ekranu, API, fps i dotyk (dane do strojenia pod konkretne radio)
-        val rowsSoFar = 5 + (if (resume != null) 1 else 0)
-        if (rowsSoFar < listLimit(carContext)) {
-            list.addItem(
+        // Tryb testowy ekranu auta (Ustawienia → Testy): wpisy Test i Diagnostyka. Po wyłączeniu nie ma ich wcale.
+        if (AppStorage(carContext).loadSettings().carTestMode) {
+            rows.add(
+                Row.Builder().setTitle("Test")
+                    .addText("Jazda testowa, prędkość, dzień i noc")
+                    .setBrowsable(true)
+                    .setOnClickListener { screenManager.push(CarTestScreen(carContext, renderer)) }
+                    .build()
+            )
+            rows.add(
                 Row.Builder().setTitle("Diagnostyka")
                     .addText("Rozmiar ekranu, API, klatki, dotyk")
                     .setBrowsable(true)
@@ -438,10 +429,33 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
             )
         }
 
+        rows.add(
+            Row.Builder().setTitle("Szukaj adresu")
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarSearchScreen(carContext, renderer)) }
+                .build()
+        )
+        rows.add(placeRow("Dom", home, "Ustaw dom w telefonie"))
+        rows.add(placeRow("Praca", work, "Ustaw pracę w telefonie"))
+        rows.add(
+            Row.Builder().setTitle("Ulubione")
+                .addText(plural(storage.loadFavorites().size, "miejsce", "miejsca", "miejsc"))
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarFavoritesScreen(carContext, renderer)) }
+                .build()
+        )
+        rows.add(
+            Row.Builder().setTitle("Ostatnie trasy")
+                .addText(plural(storage.loadRecentRoutes().size, "trasa", "trasy", "tras"))
+                .setBrowsable(true)
+                .setOnClickListener { screenManager.push(CarRecentRoutesScreen(carContext)) }
+                .build()
+        )
+
         return ListTemplate.Builder()
             .setTitle("Dokąd jedziemy?")
             .setHeaderAction(Action.BACK)
-            .setSingleList(list.build())
+            .setSingleList(list.apply { rows.take(listLimit(carContext)).forEach { addItem(it) } }.build())
             .build()
     }
 
@@ -454,6 +468,56 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
             row.setOnClickListener { screenManager.push(CarRoutePreviewScreen(carContext, renderer, place)) }
         }
         return row.build()
+    }
+}
+
+/**
+ * Ekran „Test” (tylko przy włączonym „Trybie testowym ekranu auta”): jazda testowa po syntetycznej trasie bez serwera
+ * (z ograniczeniami 50 i 90 km/h oraz dwoma zakrętami), zmiana prędkości symulacji i wymuszenie dnia albo nocy.
+ * Nie zmienia zwykłej jazdy: nic z tego nie jest zapisywane w historii tras.
+ */
+class CarTestScreen(carContext: CarContext, private val renderer: CarMapRenderer) : SafeScreen(carContext) {
+    private var state = NavSession.state.value
+
+    init {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                NavSession.state.collect { n ->
+                    val changed = n.navigating != state.navigating || n.simSpeedKmh != state.simSpeedKmh
+                    state = n
+                    if (changed) invalidate()
+                }
+            }
+        }
+    }
+
+    override fun build(): Template {
+        val s = state
+        val list = ItemList.Builder()
+        if (s.navigating && s.simulate) {
+            list.addItem(Row.Builder().setTitle("Zakończ jazdę testową")
+                .setOnClickListener { NavSession.stop(); invalidate() }.build())
+            list.addItem(Row.Builder().setTitle("Szybciej (+10 km/h)").addText("Teraz ${s.simSpeedKmh} km/h")
+                .setOnClickListener { NavSession.setSimSpeed(s.simSpeedKmh + 10) }.build())
+            list.addItem(Row.Builder().setTitle("Wolniej (−10 km/h)").addText("Teraz ${s.simSpeedKmh} km/h")
+                .setOnClickListener { NavSession.setSimSpeed(s.simSpeedKmh - 10) }.build())
+        } else {
+            list.addItem(Row.Builder().setTitle("Start jazdy testowej")
+                .addText("Pętla ok. 6 km z limitami 50 i 90 km/h oraz dwoma zakrętami")
+                .setOnClickListener {
+                    NavSession.startTestRide(NavSession.state.value.location)
+                    renderer.onNavigationStarted()
+                    screenManager.popToRoot()
+                }.build())
+        }
+        val look = when (renderer.nightOverride) { 1 -> "dzień"; 2 -> "noc"; else -> "według motywu" }
+        list.addItem(Row.Builder().setTitle("Wygląd: $look").addText("Stuknij, aby przełączyć: motyw, dzień, noc")
+            .setOnClickListener { renderer.nightOverride = (renderer.nightOverride + 1) % 3; invalidate() }.build())
+        return ListTemplate.Builder()
+            .setTitle("Test")
+            .setHeaderAction(Action.BACK)
+            .setSingleList(list.build())
+            .build()
     }
 }
 
@@ -487,12 +551,25 @@ class CarDiagnosticsScreen(carContext: CarContext, private val renderer: CarMapR
 
     override fun build(): Template {
         val list = ItemList.Builder()
-        val rows = listOf("Dane pojazdu" to vehicle) + renderer.diagnostics()
+        val rows = renderer.diagnostics().map { (n, v) -> if (n == "Wersje") n to "$vehicle · $v" else n to v }
         val limit = listLimit(carContext)
         // Host ogranicza liczbę wierszy: nadmiar łączymy w ostatni, żeby nic nie zginęło
-        val shown = if (rows.size <= limit) rows else rows.take(limit - 1) +
-            listOf(rows.drop(limit - 1).joinToString("; ") { "${it.first}: ${it.second}" }.let { "Pozostałe" to it })
-        shown.forEach { (name, value) -> list.addItem(Row.Builder().setTitle(name).addText(value).build()) }
+        val shown = if (rows.size < limit) rows else rows.take(limit - 2) +
+            listOf(rows.drop(limit - 2).joinToString("; ") { "${it.first}: ${it.second}" }.let { "Pozostałe" to it })
+        // Raport jednym stuknięciem do schowka telefonu (do wklejenia w wiadomość)
+        list.addItem(
+            Row.Builder().setTitle("Skopiuj raport do schowka telefonu")
+                .setOnClickListener {
+                    try {
+                        val cm = carContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Raport MapZ", renderer.diagnosticsReport(vehicle)))
+                        CarToast.makeText(carContext, "Raport skopiowany do schowka telefonu", CarToast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        CarToast.makeText(carContext, "Nie udało się skopiować raportu", CarToast.LENGTH_LONG).show()
+                    }
+                }.build()
+        )
+        shown.take(limit - 1).forEach { (name, value) -> list.addItem(Row.Builder().setTitle(name).addText(value).build()) }
         return ListTemplate.Builder()
             .setTitle("Diagnostyka")
             .setHeaderAction(Action.BACK)

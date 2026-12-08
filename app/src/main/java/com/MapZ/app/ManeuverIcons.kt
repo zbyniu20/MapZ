@@ -204,37 +204,10 @@ object ManeuverIcons {
         bmp
     }
 
-    /** Niebieska strzałka pozycji w stylu Map Google (biała obwódka, lekki cień). */
-    fun navChevron(sizePx: Int, classic: Boolean = false): Bitmap = cache.getOrPut("chev-$sizePx-$classic") {
-        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val s = sizePx.toFloat()
-        val path = Path().apply {
-            moveTo(0.5f * s, 0.10f * s)
-            lineTo(0.84f * s, 0.86f * s)
-            lineTo(0.5f * s, 0.68f * s)
-            lineTo(0.16f * s, 0.86f * s)
-            close()
-        }
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.argb(70, 0, 0, 0)
-            style = Paint.Style.STROKE; strokeWidth = s * 0.13f; strokeJoin = Paint.Join.ROUND
-        })
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            style = Paint.Style.STROKE; strokeWidth = s * 0.08f; strokeJoin = Paint.Join.ROUND
-        })
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (classic) android.graphics.Color.rgb(26, 115, 232) else android.graphics.Color.rgb(168, 221, 36)
-            style = Paint.Style.FILL
-        })
-        bmp
-    }
-
     /** Dymek z nazwą następnej ulicy (ogonek w lewym dolnym rogu wskazuje miejsce skrętu). */
-    fun streetLabel(text: String, night: Boolean, density: Float, classic: Boolean = false): Bitmap {
+    fun streetLabel(text: String, night: Boolean, density: Float): Bitmap {
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (classic) { if (night) android.graphics.Color.rgb(16, 32, 48) else android.graphics.Color.WHITE } else { if (night) android.graphics.Color.rgb(20, 26, 6) else android.graphics.Color.WHITE }
+            color = if (night) android.graphics.Color.rgb(20, 26, 6) else android.graphics.Color.WHITE
             textSize = 24f * density   // czytelne z ok. 1 m (wcześniej 17)
             typeface = MapFonts.text(700) ?: android.graphics.Typeface.DEFAULT_BOLD
         }
@@ -261,7 +234,7 @@ object ManeuverIcons {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (classic) { if (night) android.graphics.Color.rgb(128, 222, 255) else android.graphics.Color.rgb(52, 40, 232) } else { if (night) android.graphics.Color.rgb(168, 221, 36) else android.graphics.Color.rgb(28, 31, 36) }
+            color = if (night) android.graphics.Color.rgb(168, 221, 36) else android.graphics.Color.rgb(28, 31, 36)
         }
         val rect = RectF(2f, 2f, w - 2f, h - tail - 2f)
         val tailPath = Path().apply {

@@ -120,7 +120,7 @@ object RouteGradient {
     }
 
     fun apply(
-        style: Style, stops: List<Pair<Double, Double>>, drawT: Double, classic: Boolean, dark: Boolean,
+        style: Style, stops: List<Pair<Double, Double>>, drawT: Double, dark: Boolean,
         passedT: Double = 0.0, vivid: Boolean = false, fadeT: Double = 0.0004, traffic: Boolean = false
     ) {
         try {
@@ -130,15 +130,11 @@ object RouteGradient {
             val casingHex: String
             if (traffic) {
                 // Tryb „ruch”: swobodna droga w kolorze podstawowym, utrudnienia pomarańczowe i czerwone
-                val free = android.graphics.Color.parseColor(if (classic) (if (dark) "#14D4F0" else "#3B2DE6") else if (dark) "#8FD8FF" else CURVY_COOL)
+                val free = android.graphics.Color.parseColor(if (dark) "#8FD8FF" else CURVY_COOL)
                 val orange = android.graphics.Color.parseColor("#FF9F0A")
                 val red = android.graphics.Color.parseColor("#FF3B30")
                 lineExpr = build(stops.map { (p, v) -> p to (if (v >= 1.5) red else if (v >= 0.5) orange else free) }, t, passed, fadeT)
                 casingHex = if (dark) "#05070A" else "#FFFFFF"
-            } else if (classic) {
-                val c = android.graphics.Color.parseColor(if (dark) "#14D4F0" else "#3B2DE6")
-                lineExpr = build(listOf(0.0 to c, 1.0 to c), t, passed, fadeT)
-                casingHex = if (dark) "#0B5C70" else "#1B0F9E"
             } else {
                 lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed, fadeT)
                 casingHex = if (dark) "#05070A" else "#FFFFFF"
@@ -148,18 +144,18 @@ object RouteGradient {
             style.getLayer("route-line")?.setProperties(PropertyFactory.lineGradient(lineExpr))
             style.getLayer("route-glow")?.setProperties(PropertyFactory.lineGradient(lineExpr))
             style.getLayer("route-casing")?.setProperties(PropertyFactory.lineGradient(casingExpr))
-            // Szeroka, bardzo miękka poświata i jasny odblask (tylko w wyglądzie Cockpit)
+            // Szeroka, bardzo miękka poświata i jasny odblask 
             // Szeroka poświata nie jest odświeżana w trakcie rysowania (mniej pracy na klatkę):
             // na starcie jest pusta, a po dojściu animacji do mety „rozkwita” w całości
             if (t <= 0.0 || t >= 1.0) {
                 style.getLayer("route-glow-wide")?.setProperties(
                     PropertyFactory.lineGradient(lineExpr),
-                    PropertyFactory.lineOpacity(if (classic) 0f else 0.10f)
+                    PropertyFactory.lineOpacity(0.10f)
                 )
             }
             style.getLayer("route-shine")?.setProperties(
-                PropertyFactory.lineGradient(if (classic) buildShine(0.0, 0.0) else buildShine(t, passed, fadeT)),
-                PropertyFactory.lineOpacity(if (classic) 0f else 1f)
+                PropertyFactory.lineGradient(buildShine(t, passed, fadeT)),
+                PropertyFactory.lineOpacity(1f)
             )
         } catch (e: Exception) {
             // Gradient to ozdoba: błąd nie może zepsuć mapy (trasa zostaje w zwykłym kolorze)

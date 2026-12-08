@@ -220,7 +220,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         when {
             state.planning -> show(null, "Wyznaczam trasę…", null, Sign.CONTINUE, 0f)
             !state.navigating && state.message != null -> show(null, "Uwaga", state.message, Sign.CONTINUE, 0f)
-            !state.navigating -> show(null, "Dokąd jedziemy?", "Stuknij „Cel” albo zaplanuj trasę w telefonie", Sign.FINISH, 0f)
+            !state.navigating -> show(null, "Dokąd jedziemy?", "Przyciski z lewej: Dom, Praca, Pętla (strzałki w kółko) lub Cel. Trasę zaplanujesz też w telefonie", Sign.FINISH, 0f)
             state.arrived -> show(null, "Jesteś u celu", state.waypoints.lastOrNull()?.label, Sign.FINISH, 1f)
             p == null -> show(null, "Szukam pozycji…", null, Sign.CONTINUE, 0f)
             else -> {
@@ -254,12 +254,19 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
                     kind = rampKind(next?.text, next?.sign ?: Int.MIN_VALUE))
             }
         }
+        // „Potem”: manewr zaraz po bieżącym (jak na telefonie), żeby kierowca wiedział, co czeka po zakręcie
+        val thenLine = state.progress?.takeIf { state.navigating && !state.arrived }?.let { pr ->
+            pr.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }?.let { t ->
+                "Potem: " + parseInstruction(t.text).headline.replaceFirstChar { c -> c.lowercase() } +
+                    " za " + formatDistanceShort(pr.thenDistanceM)
+            }
+        }
         note.text = when {
             state.rerouting && state.navigating -> "Wyznaczam nową trasę…"
-            state.navigating && !state.arrived -> state.delayNote.orEmpty()   // opóźnienie po przeliczeniu trasy, jak na telefonie
+            state.navigating && !state.arrived -> listOfNotNull(thenLine, state.delayNote?.takeIf { it.isNotBlank() }).joinToString("\n")   // opóźnienie po przeliczeniu trasy, jak na telefonie
             else -> ""
         }
-        note.textSize = 17f
+        note.textSize = 20f
         note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
     }
 }
@@ -335,14 +342,14 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val pal0 = CarPalette(true)
     private val gauge = SpeedGaugeView(ctx)
     private val speedText = text(ctx, 60f, true)
-    private val limitText = text(ctx, 14f, true)
-    private val etaLabel = text(ctx, 17f, true)
-    // Duża liczba minut do końca, pod nią godzina przyjazdu (wcześniej odwrotnie)
-    private val etaClock = text(ctx, 32f, true)
-    private val etaDur = text(ctx, 46f, true)
-    private val distLabel = text(ctx, 17f, true)
+    private val limitText = text(ctx, 16f, true)
+    // Ta sama hierarchia co na telefonie: duża godzina przyjazdu, pod nią mniejszy czas do celu; podpisy czytelne z fotela kierowcy
+    private val etaLabel = text(ctx, 22f, true)
+    private val etaClock = text(ctx, 42f, true)
+    private val etaDur = text(ctx, 30f, true)
+    private val distLabel = text(ctx, 22f, true)
     private val distValue = text(ctx, 46f, true)
-    private val simLabel = text(ctx, 11f, true)
+    private val simLabel = text(ctx, 16f, true)
     val view = LinearLayout(ctx)
 
     private fun text(ctx: Context, sp: Float, bold: Boolean) = TextView(ctx).apply {
@@ -364,7 +371,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             v.forEach { addView(it) }
         }
         etaLabel.text = "PRZYJAZD"
-        val left = col(etaLabel, etaDur, etaClock, simLabel, gravity = Gravity.START)
+        val left = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
         val gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
             // Tekst w środku łuku: oba wiersze wycentrowane względem siebie (węższy nie ucieka w lewo)
@@ -397,8 +404,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         gauge.pal = p
         listOf(etaLabel, distLabel, limitText, simLabel).forEach { it.setTextColor(p.sub) }
         listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
-        etaDur.setTextColor(p.accent)   // ciemniejsza zieleń w jasnym panelu: dobrze widoczna
-        etaClock.setTextColor(p.sub)    // godzina przyjazdu jest teraz drugorzędna: spokojniejszy kolor
+        etaDur.setTextColor(p.accent)   // czas do celu w kolorze akcentu (jak na telefonie)
     }
 
     fun update(state: NavSession.State, light: Boolean) {
@@ -469,7 +475,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 /** Karta serii zakrętów jak na telefonie: plan drogi, nazwa, odległość i zalecana prędkość. */
 internal class CarCurveCard(ctx: Context, private val density: Float) {
     private val shapeView = ShapeView(ctx)
-    private val label = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
+    private val label = TextView(ctx).apply { textSize = 18f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
     private val main = TextView(ctx).apply { textSize = 30f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
     private val where = TextView(ctx).apply { textSize = 20f; includeFontPadding = false }
     private val rec = TextView(ctx).apply {
@@ -574,13 +580,13 @@ internal class CarCurveCard(ctx: Context, private val density: Float) {
  */
 internal class CarIdlePanel(ctx: Context, private val density: Float) {
     private val speed = TextView(ctx).apply { textSize = 48f; typeface = carFont(ctx, true, 800); includeFontPadding = false }
-    private val speedUnit = TextView(ctx).apply { textSize = 18f; typeface = carFont(ctx, false, 600); includeFontPadding = false; text = "km/h" }
+    private val speedUnit = TextView(ctx).apply { textSize = 20f; typeface = carFont(ctx, false, 600); includeFontPadding = false; text = "km/h" }
     private val limitSign = LimitSignView(ctx)
     private val road = TextView(ctx).apply {
         textSize = 22f; typeface = carFont(ctx, true, 700); includeFontPadding = false
         maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val details = TextView(ctx).apply { textSize = 17f; typeface = carFont(ctx, false, 600); includeFontPadding = false }
+    private val details = TextView(ctx).apply { textSize = 20f; typeface = carFont(ctx, false, 600); includeFontPadding = false }
     val view = LinearLayout(ctx)
     private var light: Boolean? = null
     private val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -625,7 +631,6 @@ internal class CarIdlePanel(ctx: Context, private val density: Float) {
         road.text = label
         road.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
         val parts = mutableListOf(fmt.format(java.util.Date()))
-        state.altitudeM?.let { parts.add(altitudeLabel(it)) }
         if (state.bearingKnown && v >= 5) parts.add(RoadPicker.compass(state.bearing))
         details.text = parts.joinToString("  ·  ")
     }
@@ -637,35 +642,36 @@ internal class CarIdlePanel(ctx: Context, private val density: Float) {
  */
 internal class CarStationPrompt(ctx: Context, private val density: Float) {
     val view = LinearLayout(ctx)
-    private val title = TextView(ctx).apply { textSize = 15f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
+    private val title = TextView(ctx).apply { textSize = 22f; typeface = carFont(ctx, false, 700); includeFontPadding = false }
     private val name = TextView(ctx).apply {
-        textSize = 20f; typeface = carFont(ctx, true, 800); includeFontPadding = false
-        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        textSize = 30f; typeface = carFont(ctx, true, 800); includeFontPadding = false
+        maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val accept = TextView(ctx)
     private val decline = TextView(ctx)
     private var light: Boolean? = null
+    private var styledSafe: Boolean? = null   // wygląd przycisków zależy też od tego, który z nich jest bezpieczny
 
     init {
         val d = density
         view.orientation = LinearLayout.VERTICAL
-        view.setPadding((16 * d).toInt(), (12 * d).toInt(), (16 * d).toInt(), (12 * d).toInt())
+        view.setPadding((20 * d).toInt(), (16 * d).toInt(), (20 * d).toInt(), (16 * d).toInt())
         view.visibility = View.GONE
         fun button(t: TextView, label: String) = t.apply {
-            text = label; textSize = 17f; typeface = carFont(ctx, true, 800)
+            text = label; textSize = 24f; typeface = carFont(ctx, true, 800)
             gravity = Gravity.CENTER; includeFontPadding = false
-            minWidth = (104 * d).toInt(); minHeight = (48 * d).toInt()
+            minWidth = (120 * d).toInt(); minHeight = (64 * d).toInt()
         }
         button(accept, "DODAJ"); button(decline, "ANULUJ")
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(accept, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(decline, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = (10 * d).toInt() })
+            addView(decline, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = (14 * d).toInt() })
         }
         view.addView(title)
         view.addView(name, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (2 * d).toInt() })
-        view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (10 * d).toInt() })
-        view.layoutParams = android.widget.FrameLayout.LayoutParams((300 * d).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)
+        view.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = (14 * d).toInt() })
+        view.layoutParams = android.widget.FrameLayout.LayoutParams((400 * d).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT)
     }
 
     /** Domyślnie pytanie o stację; z innymi tekstami służy też do potwierdzenia końca nawigacji ([CarMapRenderer.showStopPrompt]). */
@@ -674,17 +680,29 @@ internal class CarStationPrompt(ctx: Context, private val density: Float) {
         isLight: Boolean,
         titleText: String = "Dodać stację do trasy?",
         acceptText: String = "DODAJ",
-        declineText: String = "ANULUJ"
+        declineText: String = "ANULUJ",
+        declineIsSafe: Boolean = false
     ) {
         val p = CarPalette(isLight)
-        if (light != isLight) {
+        if (light != isLight || styledSafe != declineIsSafe) {
             light = isLight
+            styledSafe = declineIsSafe
             view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.accent, (CarDims.ACCENT_STROKE_DP * density).toInt())
             title.setTextColor(p.sub); name.setTextColor(p.text)
-            accept.setTextColor(if (isLight) Color.WHITE else Color.rgb(20, 24, 6))
-            accept.background = carPanelBackground(density, 14f, p.accent, p.accent, 0)
-            decline.setTextColor(p.text)
-            decline.background = carPanelBackground(density, 14f, Color.TRANSPARENT, p.outline, (1.5f * density).toInt())
+            val onAccent = if (isLight) Color.WHITE else Color.rgb(20, 24, 6)
+            val outlineW = (2f * density).toInt()
+            if (declineIsSafe) {
+                // Czynność niszcząca (ZAKOŃCZ) jest drugorzędna: kontur i czerwony tekst; główny, wypełniony jest bezpieczny WRÓĆ
+                accept.setTextColor(p.danger)
+                accept.background = carPanelBackground(density, 14f, Color.TRANSPARENT, p.danger, outlineW)
+                decline.setTextColor(onAccent)
+                decline.background = carPanelBackground(density, 14f, p.accent, p.accent, 0)
+            } else {
+                accept.setTextColor(onAccent)
+                accept.background = carPanelBackground(density, 14f, p.accent, p.accent, 0)
+                decline.setTextColor(p.text)
+                decline.background = carPanelBackground(density, 14f, Color.TRANSPARENT, p.outline, outlineW)
+            }
         }
         title.text = titleText
         accept.text = acceptText

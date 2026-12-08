@@ -638,8 +638,20 @@ object RouteApi {
                 val si = ins.getJSONArray("interval").getInt(0)
                 val isExit = exitList.any { it === ins }
                 val isEntry = !isExit && isEntryInstruction(ins, insSign, linkFlags, classNames)
+                // Rondo: kierunek zjazdu z obrotu po pierścieniu (turn_angle serwera), a bez niego z geometrii trasy tuż za pierścieniem.
+                // Numer zjazdu z serwera zostaje tylko wtedy, gdy zgadza się z kierunkiem (patrz Roundabout.lead)
+                val roundDir = if (insSign == Sign.ROUNDABOUT) {
+                    val iv = ins.getJSONArray("interval")
+                    val turn = when {
+                        !ins.optBoolean("exited", true) -> null   // trasa kończy się na rondzie: nie ma zjazdu, więc nie ma kierunku
+                        ins.has("turn_angle") && !ins.isNull("turn_angle") && !ins.optDouble("turn_angle").isNaN() ->
+                            Roundabout.turnDegFromRingAngle(ins.getDouble("turn_angle"))
+                        else -> Roundabout.turnDeg(routePoints, iv.getInt(0), iv.optInt(1, -1))
+                    }
+                    turn?.let { Roundabout.directionOf(it) }
+                } else null
                 Instruction(
-                    text = conciseText(ins, insSign, isExit, isEntry) ?: ins.optString("text", ""),
+                    text = conciseText(ins, insSign, isExit, isEntry, roundDir) ?: ins.optString("text", ""),
                     sign = insSign,
                     distanceM = ins.optDouble("distance", 0.0),
                     startIndex = si,
@@ -876,7 +888,7 @@ object RouteApi {
      * Tekst manewru w stylu Map Google. Zwraca null, gdy nie znamy rodzaju manewru (wtedy zostaje tekst GraphHoppera).
      * Droga: numer (np. N99), a gdy go nie ma, nazwa ulicy. Kierunek: pierwsza miejscowość z tablic.
      */
-    private fun conciseText(ins: JSONObject, sign: Int, isExit: Boolean, isEntry: Boolean = false): String? {
+    private fun conciseText(ins: JSONObject, sign: Int, isExit: Boolean, isEntry: Boolean = false, roundDir: Int? = null): String? {
         val ref = ins.optString("street_ref", "").trim()
         val name = ins.optString("street_name", "").trim()
         val destRef = ins.optString("street_destination_ref", "").trim()
@@ -896,8 +908,7 @@ object RouteApi {
             }
             isEntry -> lead = ENTRY_LEAD   // droga (np. A7) idzie za „ na ”, a kierunek za „ › ”
             sign == Sign.ROUNDABOUT -> {
-                val n = ins.optInt("exit_number", 0)
-                lead = if (n > 0) "Na rondzie wybierz $n. zjazd" else "Wjedź na rondo"
+                lead = Roundabout.lead(ins.optInt("exit_number", 0), roundDir)
             }
             sign == Sign.LEFT -> lead = "Skręć w lewo"
             sign == Sign.RIGHT -> lead = "Skręć w prawo"

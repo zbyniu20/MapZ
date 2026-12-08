@@ -320,7 +320,7 @@ fun SaveRouteDialog(defaultName: String, folders: List<String>, onSave: (String,
 fun RouteThumbnail(shape: List<GeoPoint>, modifier: Modifier = Modifier) {
     val line = Cockpit.Accent
     Box(
-        modifier = modifier.size(64.dp).clip(RoundedCornerShape(12.dp))
+        modifier = modifier.size(64.dp).clip(CockpitShape.Card)
             .background(Cockpit.PanelHigh),
         contentAlignment = Alignment.Center
     ) {
@@ -644,7 +644,7 @@ fun RideDetailScreen(
 
         // Plan przejazdu jak plan toru, kolorowany krętością
         Box(
-            modifier = Modifier.fillMaxWidth().height(230.dp).clip(RoundedCornerShape(24.dp))
+            modifier = Modifier.fillMaxWidth().height(230.dp).clip(CockpitShape.Sheet)
                 .background(Cockpit.Panel).clickable { onShowOnMap() }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -698,7 +698,7 @@ fun RideDetailScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { (label, value, unit) ->
                         Column(
-                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel)
+                            modifier = Modifier.weight(1f).clip(CockpitShape.Card).background(Cockpit.Panel)
                                 .padding(12.dp)
                         ) {
                             Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
@@ -713,7 +713,7 @@ fun RideDetailScreen(
 
         if (st.profile.size >= 2) {
             Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Cockpit.Panel).padding(12.dp)
+                modifier = Modifier.fillMaxWidth().clip(CockpitShape.Card).background(Cockpit.Panel).padding(12.dp)
             ) {
                 Text("WYSOKOŚĆ", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
                 ElevationChart(st.profile)
