@@ -335,4 +335,98 @@ object Roundabout {
 
     /** Kąt wyjazdu w układzie rysunku ikony (ekran: 90° = dół, kąt maleje w prawo i w górę): 0° = prawo, -90° = góra. */
     fun iconAngleDeg(exit: Int): Double = 90.0 - sweepDeg(exit)
+
+    // --- kierunek zjazdu z geometrii trasy (numer z serwera bywa niezgodny z rondem, np. nie czteroramiennym) ---
+
+    const val DIR_RIGHT = 1
+    const val DIR_STRAIGHT = 2
+    const val DIR_LEFT = 3
+
+    /** Początki poleceń z samym kierunkiem (bez numeru zjazdu); po nich ewentualnie „ na ulica”. */
+    const val LEAD_RIGHT = "Na rondzie skręć w prawo"
+    const val LEAD_STRAIGHT = "Na rondzie jedź prosto"
+    const val LEAD_LEFT = "Na rondzie skręć w lewo"
+
+    private const val STRAIGHT_LIMIT_DEG = 45.0
+    private const val PROBE_M = 20.0
+    private const val MIN_PROBE_M = 8.0
+    /** Pierścień ronda ma najwyżej tyle metrów łuku do zjazdu; dalej zaczyna się już droga za rondem. */
+    private const val MAX_RING_M = 40.0
+
+    /**
+     * Skręt (wjazd → wyjazd) w stopniach, dodatni w prawo, z pola `turn_angle` GraphHoppera (radiany, obrót po pierścieniu:
+     * ujemny = przeciwnie do ruchu wskazówek, czyli ruch prawostronny; dla 1. zjazdu na rondzie czteroramiennym ok. −π/2,
+     * dla 2. ok. −π). Zjazd obrócony o S stopni od wjazdu to skręt 180° − S (S = 90° prawo, 180° prosto, 270° lewo).
+     */
+    fun turnDegFromRingAngle(turnAngleRad: Double): Double {
+        val deg = Math.toDegrees(turnAngleRad)
+        val sweep = ((Math.abs(deg) % 360.0) + 360.0) % 360.0
+        val turn = 180.0 - sweep
+        return if (deg < 0) turn else -turn   // obrót zgodnie z ruchem wskazówek (ruch lewostronny): lustrzanie
+    }
+
+    /**
+     * Skręt (wjazd → wyjazd) w stopniach, dodatni w prawo, z punktów trasy: kierunek dojazdu przed [start]
+     * (wejście na pierścień) i kierunek drogi tuż za pierścieniem. Instrukcja ronda z serwera sięga aż do następnego manewru
+     * (setki metrów za rondem), więc [end] służy tylko jako ograniczenie: zjazd szukamy w pierwszych [MAX_RING_M] m od wjazdu.
+     * Null, gdy brakuje punktów na obu odcinkach.
+     */
+    fun turnDeg(points: List<GeoPoint>, start: Int, end: Int): Double? {
+        if (start !in points.indices || end !in points.indices || end <= start) return null
+        // Zjazd: ostatni punkt w granicach pierścienia (najpóźniej w MAX_RING_M m łuku od wjazdu, najdalej w [end])
+        var exit = start
+        var along = 0.0
+        while (exit < end) {
+            val step = Geo.distance(points[exit], points[exit + 1])
+            if (along + step > MAX_RING_M) break
+            along += step
+            exit++
+        }
+        if (exit == start) return null
+        var a = start
+        while (a > 0 && Geo.distance(points[a], points[start]) < PROBE_M) a--
+        var b = exit
+        while (b < points.size - 1 && Geo.distance(points[exit], points[b]) < PROBE_M) b++
+        if (Geo.distance(points[a], points[start]) < MIN_PROBE_M || Geo.distance(points[exit], points[b]) < MIN_PROBE_M) return null
+        val inB = Geo.bearing(points[a], points[start])
+        val outB = Geo.bearing(points[exit], points[b])
+        return ((outB - inB + 540.0) % 360.0) - 180.0
+    }
+
+    /** Kierunek ([DIR_RIGHT], [DIR_STRAIGHT], [DIR_LEFT]) ze skrętu w stopniach (dodatni = w prawo). */
+    fun directionOf(turnDeg: Double): Int = when {
+        turnDeg > STRAIGHT_LIMIT_DEG -> DIR_RIGHT
+        turnDeg < -STRAIGHT_LIMIT_DEG -> DIR_LEFT
+        else -> DIR_STRAIGHT
+    }
+
+    /** Kierunek, który wynikałby z numeru zjazdu przy założeniach [sweepDeg]. */
+    fun directionOfExit(exit: Int): Int = directionOf(180.0 - sweepDeg(exit))
+
+    /** Polecenie dla ronda: z numerem tylko, gdy zgadza się z geometrią ([dir]); inaczej sam kierunek. Bez geometrii: jak dotąd. */
+    fun lead(exit: Int, dir: Int?): String = when {
+        dir == null -> if (exit > 0) "Na rondzie wybierz $exit. zjazd" else "Wjedź na rondo"
+        exit > 0 && directionOfExit(exit) == dir -> "Na rondzie wybierz $exit. zjazd"
+        dir == DIR_RIGHT -> LEAD_RIGHT
+        dir == DIR_LEFT -> LEAD_LEFT
+        else -> LEAD_STRAIGHT
+    }
+
+    /** Kierunek zjazdu z tekstu manewru ronda: zapisany wprost albo wynikający z numeru zjazdu (zgodnego z geometrią); 0, gdy nieznany. */
+    fun directionOfText(text: String?): Int {
+        val lead = text?.let { parseInstruction(it).lead } ?: return 0
+        val dir = directionFromLead(lead)
+        if (dir != 0) return dir
+        val n = Regex("(\\d+)\\.").find(lead)?.groupValues?.get(1)?.toIntOrNull() ?: return 0
+        return directionOfExit(n)
+    }
+
+    /** Kierunek zapisany w poleceniu ([lead]) albo 0, gdy polecenie ma numer zjazdu / nie dotyczy ronda. */
+    fun directionFromLead(lead: String?): Int = when {
+        lead == null -> 0
+        lead.startsWith(LEAD_RIGHT) -> DIR_RIGHT
+        lead.startsWith(LEAD_STRAIGHT) -> DIR_STRAIGHT
+        lead.startsWith(LEAD_LEFT) -> DIR_LEFT
+        else -> 0
+    }
 }

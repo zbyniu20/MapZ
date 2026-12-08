@@ -160,7 +160,7 @@ fun DirectionsTop(
                             ) {}
                             Spacer(Modifier.width(10.dp))
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CockpitShape.Card,
                                 color = when {
                                     movingIndex == i -> Cockpit.Accent.copy(alpha = 0.22f)
                                     dragIndex == i -> if (CockpitMode.light) Cockpit.Inset else Color(0xFF505968).copy(alpha = 0.98f)
@@ -441,7 +441,7 @@ fun DirectionsSheet(
         if (route != null && weather.isNotEmpty() && !landscapeNow) {
             Spacer(Modifier.height(10.dp))
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = CockpitShape.Card,
                 color = Cockpit.Inset,
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
                 modifier = Modifier.fillMaxWidth()

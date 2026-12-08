@@ -54,6 +54,11 @@ class NavForegroundService : Service() {
 
         // Android wymaga startForeground() od razu po starcie usługi
         val st = NavSession.state.value
+        // Zdjęcie powiadomienia gestem po zakończeniu jazdy nie ma wskrzeszać usługi
+        if (intent?.action == ACTION_REPOST && !st.navigating && !st.recording) {
+            finish()
+            return START_NOT_STICKY
+        }
         if (!showForeground(buildNotification(notificationContent(st)))) {
             // Bez pierwszego planu system i tak zabiłby proces po kilku sekundach: kończymy usługę.
             // GPS dalej działa w NavSession, nawigacja nie ginie, traci tylko ochronę w tle.
@@ -147,8 +152,9 @@ class NavForegroundService : Service() {
         }
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             manager.createNotificationChannel(
-                // LOW (zgodnie z PRIORITY_LOW powiadomienia): stałe, ciche powiadomienie nawigacji bez dźwięku i wibracji.
-                NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_LOW).apply {
+                // DEFAULT bez dźwięku i wibracji: ikona MapZ zostaje na pasku stanu (przy LOW system ją chowa w sekcji cichych
+                // powiadomień), a aktualizacje co sekundę nie dzwonią ani nie wyskakują, bo powiadomienie jest „only alert once”.
+                NotificationChannel(CHANNEL_ID, "Nawigacja", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "Stałe powiadomienie podczas nawigacji"
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     setSound(null, null)
@@ -185,8 +191,16 @@ class NavForegroundService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            // Android 14+ pozwala zdjąć powiadomienie usługi pierwszoplanowej gestem: wtedy publikujemy je ponownie, póki trwa jazda
+            .setDeleteIntent(
+                PendingIntent.getService(
+                    this, 2,
+                    Intent(this, NavForegroundService::class.java).setAction(ACTION_REPOST),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+            )
 
         // Samochód: ten sam manewr w powiadomieniu na ekranie auta. Ważność LOW, żeby aktualizacje co sekundę
         // nie wyskakiwały jako powiadomienia „heads-up” przy każdej zmianie odległości.
@@ -241,13 +255,15 @@ class NavForegroundService : Service() {
     private data class NotifContent(val title: String, val text: String, val sign: Int?, val kind: Int)
 
     companion object {
-        // Nowy identyfikator kanału (v3, ważność LOW): Android nie pozwala obniżyć ważności istniejącego kanału,
-        // więc stare kanały usuwamy, a nowy zakładamy od zera
-        private const val CHANNEL_ID = "motonav_nav_v3"
-        private val OLD_CHANNEL_IDS = listOf("motonav_navigation", "motonav_nav_v2")
+        // Nowy identyfikator kanału (v4, ważność DEFAULT bez dźwięku): Android nie pozwala zmienić ważności istniejącego
+        // kanału, więc stare kanały usuwamy, a nowy zakładamy od zera
+        private const val CHANNEL_ID = "motonav_nav_v4"
+        private val OLD_CHANNEL_IDS = listOf("motonav_navigation", "motonav_nav_v2", "motonav_nav_v3")
         private const val NOTIFICATION_ID = 42
         private const val MIN_NOTIFY_INTERVAL_MS = 1_000L
         const val ACTION_STOP = "com.MapZ.app.STOP_NAVIGATION"
+        /** Powiadomienie zdjęte gestem: usługa publikuje je ponownie (obsługa jak zwykły start). */
+        const val ACTION_REPOST = "com.MapZ.app.REPOST_NOTIFICATION"
 
         private val _issue = MutableStateFlow<String?>(null)
 

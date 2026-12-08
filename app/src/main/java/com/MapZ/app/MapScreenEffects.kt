@@ -1,8 +1,16 @@
 package com.MapZ.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -30,6 +38,7 @@ import java.util.Calendar
 fun RequestStartupPermissions() {
     val context = LocalContext.current
     var hasLocationPermission by remember { mutableStateOf(isLocationGranted(context)) }
+    var notificationsDenied by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -47,6 +56,52 @@ fun RequestStartupPermissions() {
             else -> null
         }
         if (warning != null) android.widget.Toast.makeText(context, warning, android.widget.Toast.LENGTH_LONG).show()
+        // Odmowa powiadomień: stałe powiadomienie nawigacji się nie pokaże, więc mówimy to wprost i dajemy przycisk do ustawień
+        if (Build.VERSION.SDK_INT >= 33 && result[Manifest.permission.POST_NOTIFICATIONS] == false) notificationsDenied = true
+    }
+
+    // Po włączeniu powiadomień w ustawieniach (powrót do aplikacji) powiadomienie nawigacji pojawia się od razu, bez restartu
+    var notificationsWereOff by remember { mutableStateOf(!NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val enabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!enabled) {
+            notificationsWereOff = true
+        } else if (notificationsWereOff) {
+            notificationsWereOff = false
+            notificationsDenied = false
+            val st = NavSession.state.value
+            if (st.navigating || st.recording) NavForegroundService.start(context)
+        }
+    }
+
+    if (notificationsDenied) {
+        CockpitDialog(
+            kicker = "POWIADOMIENIA",
+            title = "Powiadomienia są wyłączone",
+            onDismiss = { notificationsDenied = false },
+            actions = {
+                CockpitOutlineButton(onClick = { notificationsDenied = false }, modifier = Modifier.weight(1f)) { Text("Później") }
+                CockpitStartButton(
+                    onClick = {
+                        notificationsDenied = false
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (e: Exception) { }
+                    },
+                    enabled = true, modifier = Modifier.weight(1f), label = "Otwórz ustawienia", icon = null
+                )
+            }
+        ) {
+            Text(
+                "Bez powiadomień nie zobaczysz nawigacji na pasku stanu i ekranie blokady: manewru, odległości i godziny przyjazdu. " +
+                    "Włącz powiadomienia MapZ w ustawieniach telefonu.",
+                fontSize = 15.sp, color = Cockpit.Text
+            )
+        }
     }
 
     LaunchedEffect(Unit) {

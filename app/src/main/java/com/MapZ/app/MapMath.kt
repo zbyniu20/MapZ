@@ -43,12 +43,15 @@ fun zoomToShowAhead(latDeg: Double, aheadPx: Double, density: Double, distanceM:
     return Math.log(ratio) / Math.log(2.0)
 }
 
-/** Szerokość linii trasy rosnąca z przybliżeniem (jak w Mapach Google). */
+/**
+ * Szerokość linii trasy rosnąca z przybliżeniem (jak w Mapach Google). Na zoomie nawigacji (16-19) szersza
+ * od głównych dróg podkładu (11 i 26 px), żeby trasa była najwyraźniejszą linią na mapie.
+ */
 fun routeWidth(base: Float): Expression = Expression.interpolate(
     Expression.exponential(1.5f), Expression.zoom(),
     Expression.stop(10, base * 0.4f),
-    Expression.stop(16, base),
-    Expression.stop(19, base * 1.8f)
+    Expression.stop(16, base * 1.4f),
+    Expression.stop(19, base * 3.0f)
 )
 
 /**

@@ -33,6 +33,9 @@ object CockpitManeuverIcons {
     /** Rodzaj ikony ≥ tej wartości na rondzie oznacza numer zjazdu: kind = ROUND_KIND + numer. */
     const val ROUND_KIND = 10
 
+    /** Rondo z samym kierunkiem zjazdu (bez numeru w ikonie): kind = ROUND_DIR_KIND + [Roundabout.DIR_RIGHT]/[Roundabout.DIR_STRAIGHT]/[Roundabout.DIR_LEFT]. */
+    const val ROUND_DIR_KIND = 100
+
     /** Kształt manewru w ułamkach rozmiaru (0..1, y w dół): trasa, drogi w tle, ewentualne rondo (x, y, promień). */
     private class Shape(val route: String, val context: List<String>, val ring: FloatArray?)
 
@@ -130,8 +133,11 @@ object CockpitManeuverIcons {
             Sign.VIA_REACHED -> drawVia(c, s, color, route)
             else -> {
                 // Rondo zawsze z pełnym pierścieniem i łukiem do zjazdu (ogólne rondo = zjazd na wprost), nie esowata strzałka
-                val roundExitNo = if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) kind - ROUND_KIND else 0
+                // Kierunek z geometrii (kind ≥ ROUND_DIR_KIND): prawo/prosto/lewo to zjazdy 1/2/3 na rondzie czteroramiennym, ale bez numeru w ikonie
+                val roundDir = if (sign == Sign.ROUNDABOUT && kind > ROUND_DIR_KIND) kind - ROUND_DIR_KIND else 0
+                val roundExitNo = if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND && roundDir == 0) kind - ROUND_KIND else 0
                 val shape = (if (sign == Sign.ROUNDABOUT && kind < 1) roundaboutShape(2)
+                    else if (sign == Sign.ROUNDABOUT && roundDir > 0) roundaboutShape(roundDir)
                     else if (sign == Sign.ROUNDABOUT && kind >= ROUND_KIND) roundaboutShape(roundExitNo)
                     else if (kind != 0) rampShape(kind, sign < 0) else shapeFor(sign)) ?: shapeFor(Sign.CONTINUE) ?: return bmp
                 shape.ring?.let { r ->

@@ -4,6 +4,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
@@ -103,7 +104,10 @@ fun SettingsScreen(
 ) {
     ScreenScaffold(title = "Ustawienia", onBack = onBack) {
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            var openGroups by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }   // rozwinięte działy (klucze po przecinku)
 
+            SettingsGroupHeader("Trasa", "Rodzaj trasy i czego unikać", groupOpen(openGroups, "trasa")) { openGroups = toggleGroup(openGroups, "trasa") }
+            if (groupOpen(openGroups, "trasa")) {
             SectionTitle("Domyślny rodzaj trasy")
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -140,6 +144,10 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(avoid = settings.avoid.copy(unpaved = it))) }
             )
 
+            }
+
+            SettingsGroupHeader("Wygląd", "Motyw, styl graficzny", groupOpen(openGroups, "wyglad")) { openGroups = toggleGroup(openGroups, "wyglad") }
+            if (groupOpen(openGroups, "wyglad")) {
             SectionTitle("Motyw")
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -167,7 +175,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ProfilePill("Klasyczny", settings.uiStyle != "amber") {
+                ProfilePill("Cockpit", settings.uiStyle != "amber") {
                     onSettingsChange(settings.copy(uiStyle = "classic"))
                 }
                 ProfilePill("Bursztyn", settings.uiStyle == "amber") {
@@ -182,6 +190,10 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
+            }
+
+            SettingsGroupHeader("Nawigacja i ostrzeżenia", "Dźwięk, zakręty, fotoradary, stacje", groupOpen(openGroups, "nawig")) { openGroups = toggleGroup(openGroups, "nawig") }
+            if (groupOpen(openGroups, "nawig")) {
             SectionTitle("Nawigacja")
             Text(
                 "Dźwięk nawigacji",
@@ -234,6 +246,10 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(showFuel = it)) }
             )
 
+            }
+
+            SettingsGroupHeader("Korki i serwer", "Klucz TomTom, serwer tras", groupOpen(openGroups, "korki")) { openGroups = toggleGroup(openGroups, "korki") }
+            if (groupOpen(openGroups, "korki")) {
             SectionTitle("Korki i utrudnienia (TomTom)")
             Text(
                 "Wpisz darmowy klucz z developer.tomtom.com (konto → Keys). " +
@@ -302,6 +318,10 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
 
+            }
+
+            SettingsGroupHeader("Głos i pojazd", "Głos komunikatów, znacznik pojazdu", groupOpen(openGroups, "glos")) { openGroups = toggleGroup(openGroups, "glos") }
+            if (groupOpen(openGroups, "glos")) {
             SectionTitle("Głos")
             Text(
                 "Najlepiej brzmią głosy „online”. Więcej głosów: Ustawienia telefonu → System → Języki → " +
@@ -357,27 +377,6 @@ fun SettingsScreen(
                 ScreenTextButton("Testuj", { onTestVoice(settings.voiceName) })
             }
 
-            SectionTitle("Wygląd nawigacji")
-            listOf(
-                Triple("cockpit", "Nowoczesny (MapZ Cockpit)", "Grafit i limonka, licznik z prędkościomierzem, trasa kolorowana krętością"),
-                Triple("classic", "Klasyczny (jak Mapy Google)", "Turkusowa karta skrętu, niebieska trasa, jasne panele")
-            ).forEach { (key, label, desc) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .clickable { onSettingsChange(settings.copy(navStyle = key)) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(selected = settings.navStyle == key, onClick = { onSettingsChange(settings.copy(navStyle = key)) },
-                        colors = RadioButtonDefaults.colors(selectedColor = Cockpit.Accent))
-                    Spacer(Modifier.width(6.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(label, style = MaterialTheme.typography.bodyLarge)
-                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-            }
-
             SectionTitle("Znacznik pojazdu")
             listOf(
                 Triple("arrow", "Strzałka", "Klasyczny grot kierunku jazdy"),
@@ -400,6 +399,10 @@ fun SettingsScreen(
                 }
             }
 
+            }
+
+            SettingsGroupHeader("Panele i przejazd", "Panele nawigacji, nagrywanie przejazdu", groupOpen(openGroups, "przejazd")) { openGroups = toggleGroup(openGroups, "przejazd") }
+            if (groupOpen(openGroups, "przejazd")) {
             SectionTitle("Przejazd")
             SettingSwitch(
                 title = "Tryb przejazdu",
@@ -419,6 +422,56 @@ fun SettingsScreen(
                 checked = settings.showCategoryChips,
                 onChange = { onSettingsChange(settings.copy(showCategoryChips = it)) }
             )
+            // Kategorie świecące na mapie na stałe (od przybliżenia ok. 14, pod linią trasy); wielokrotny wybór, klikalne
+            Text("Ikony na mapie na stałe", style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            val pinned = remember(settings.pinnedCategories) { PoiCategory.parseSet(settings.pinnedCategories) }
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PoiCategory.values().forEach { cat ->
+                    ChipButton(cat.label, cat.icon, selected = cat in pinned, onClick = {
+                        val next = if (cat in pinned) pinned - cat else pinned + cat
+                        onSettingsChange(settings.copy(pinnedCategories = PoiCategory.encode(next)))
+                    })
+                }
+            }
+            // Panele nawigacji: rozmiar w poziomie, przezroczystość i dodatkowe pola (zmiana działa od razu)
+            Text("Panele nawigacji", style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            Row(modifier = Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ChipButton("Rozmiar: normalny", null, selected = settings.panelSize != "small",
+                    onClick = { onSettingsChange(settings.copy(panelSize = "normal")) })
+                ChipButton("Rozmiar: mały (poziomo)", null, selected = settings.panelSize == "small",
+                    onClick = { onSettingsChange(settings.copy(panelSize = "small")) })
+            }
+            Text("Przezroczystość paneli: ${100 - settings.panelOpacity}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            androidx.compose.material3.Slider(
+                value = (100 - settings.panelOpacity).toFloat(),
+                onValueChange = { onSettingsChange(settings.copy(panelOpacity = 100 - it.toInt().coerceIn(0, 40))) },
+                valueRange = 0f..40f,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+            val fields = remember(settings.panelFields) { PanelInfo.parse(settings.panelFields) }
+            Text("Dodatkowe pola w panelu jazdy", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PanelField.values().forEach { f ->
+                    ChipButton(f.label, null, selected = f in fields, onClick = {
+                        val next = if (f in fields) fields - f else fields + f
+                        onSettingsChange(settings.copy(panelFields = PanelInfo.encode(next)))
+                    })
+                }
+            }
             SettingSwitch(
                 title = "Kolor trasy według ruchu",
                 subtitle = "Odcinki z utrudnieniami na pomarańczowo i czerwono zamiast krętości (wymaga klucza TomTom)",
@@ -426,12 +479,36 @@ fun SettingsScreen(
                 onChange = { onSettingsChange(settings.copy(routeColorMode = if (it) "traffic" else "curves")) }
             )
 
+            }
+
+            SettingsGroupHeader("Ekran auta", "Rozmiar interfejsu w Android Auto", groupOpen(openGroups, "auto")) { openGroups = toggleGroup(openGroups, "auto") }
+            if (groupOpen(openGroups, "auto")) {
+            SectionTitle("Ekran auta")
+            Text("Rozmiar interfejsu w aucie (po ponownym połączeniu z autem)", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            Row(modifier = Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("small" to "Mały", "normal" to "Normalny", "large" to "Duży").forEach { (key, label) ->
+                    ChipButton(label, null, selected = (if (settings.carUiSize == "small" || settings.carUiSize == "large") settings.carUiSize else "normal") == key,
+                        onClick = { onSettingsChange(settings.copy(carUiSize = key)) })
+                }
+            }
+
+            }
+
+            SettingsGroupHeader("Zaawansowane", "Tryby testowe, historia", groupOpen(openGroups, "zaaw")) { openGroups = toggleGroup(openGroups, "zaaw") }
+            if (groupOpen(openGroups, "zaaw")) {
             SectionTitle("Testy")
             SettingSwitch(
                 title = "Tryb testowy (symulacja)",
                 subtitle = "Kropka sama jedzie po trasie, do testów przy biurku",
                 checked = settings.simulate,
                 onChange = { onSettingsChange(settings.copy(simulate = it)) }
+            )
+            SettingSwitch(
+                title = "Tryb testowy ekranu auta",
+                subtitle = "W menu auta pojawią się „Test” (jazda testowa, prędkość, dzień i noc) oraz „Diagnostyka”. Nie zmienia zwykłej jazdy",
+                checked = settings.carTestMode,
+                onChange = { onSettingsChange(settings.copy(carTestMode = it)) }
             )
 
             SectionTitle("Historia")
@@ -440,12 +517,34 @@ fun SettingsScreen(
                 ScreenTextButton("Wyczyść historię wyszukiwania", onClearPlaces, color = Cockpit.Danger)
             }
 
+            }
+
             SectionTitle("O aplikacji")
+            // Numer wersji i kod kompilacji z pakietu; długie naciśnięcie kopiuje je do schowka (do zgłoszeń błędów)
+            val aboutContext = androidx.compose.ui.platform.LocalContext.current
+            val versionLabel = remember {
+                runCatching {
+                    val pi = aboutContext.packageManager.getPackageInfo(aboutContext.packageName, 0)
+                    "${pi.versionName} (kod ${pi.longVersionCode})"
+                }.getOrDefault("nieznana")
+            }
             Text(
-                "MapZ · wersja testowa\nMapa: OpenFreeMap, dane © OpenStreetMap\nWyszukiwanie: Photon + TomTom · Trasy: GraphHopper",
+                "MapZ · wersja $versionLabel",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .combinedClickable(onClick = {}, onLongClick = {
+                        val cm = aboutContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Wersja MapZ", "MapZ $versionLabel"))
+                        android.widget.Toast.makeText(aboutContext, "Skopiowano wersję", android.widget.Toast.LENGTH_SHORT).show()
+                    })
+            )
+            Text(
+                "Mapa: OpenFreeMap © OpenMapTiles, dane © OpenStreetMap\nWyszukiwanie: Photon + TomTom · Trasy: GraphHopper",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
         }
     }
@@ -496,3 +595,32 @@ internal fun SettingSwitch(title: String, subtitle: String, checked: Boolean, on
 // =====================================================================
 // Formatowanie tekstu
 // =====================================================================
+
+private fun toggleGroup(current: String, id: String): String {
+    val set = current.split(",").filter { it.isNotEmpty() }.toMutableList()
+    if (!set.remove(id)) set.add(id)
+    return set.joinToString(",")
+}
+
+private fun groupOpen(current: String, id: String): Boolean = current.split(",").contains(id)
+
+/** Nagłówek zwijanego działu ustawień: tytuł, krótki opis zawartości i strzałka (dla czytnika ekranu: rozwinięte/zwinięte). */
+@Composable
+private fun SettingsGroupHeader(title: String, subtitle: String, open: Boolean, onToggle: () -> Unit) {
+    androidx.compose.material3.Surface(
+        onClick = onToggle,
+        shape = CockpitShape.Card,
+        color = Cockpit.Panel,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Cockpit.Line),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)
+            .semantics { role = Role.Button; stateDescription = if (open) "Rozwinięte" else "Zwinięte" }
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text)
+                Text(subtitle, fontSize = 13.sp, color = Cockpit.TextDim)
+            }
+            Text(if (open) "▾" else "▸", fontSize = 20.sp, color = Cockpit.Accent)
+        }
+    }
+}

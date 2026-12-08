@@ -62,7 +62,7 @@ private const val CAR_ZOOM_OFFSET = NavTuning.CAR_ZOOM_OFFSET
 /** Pojazd leży nisko na ekranie auta: większy górny margines kamery (część wysokości), więc widać więcej drogi przed sobą bez dalszego oddalania. */
 private const val CAR_LOOKAHEAD_PAD = 0.7
 /** Dolny margines kamery w nawigacji (px): pojazd stoi nad panelem z przyjazdem i prędkością, nie pod nim. */
-private const val CAR_TRIP_PANEL_PAD_PX = 195.0
+private const val CAR_TRIP_PANEL_PAD_PX = 300.0
 /** Latarnia w aucie: mniejsza niż na telefonie, bo ekran jest niski (przy 3,5 zajmowała pół szerokości mapy). */
 private const val CAR_BEACON_DENSITY = 1.45f
 private val LEFT_SIGNS = setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
@@ -242,7 +242,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         stopPromptActive = true
         promptStation = null
         val dest = NavSession.state.value.waypoints.lastOrNull()?.label?.takeIf { it.isNotBlank() } ?: "Cel"
-        p.show(dest, !carNight(), "Zakończyć nawigację?", "ZAKOŃCZ", "WRÓĆ")
+        p.show(dest, !carNight(), "Zakończyć nawigację?", "ZAKOŃCZ", "WRÓĆ", declineIsSafe = true)
         handler.removeCallbacks(hidePrompt)
         handler.postDelayed(hidePrompt, 12_000L)
         placeOverlay()
@@ -263,7 +263,6 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     // Wygląd jak na telefonie: te same warstwy (MapLayers), ten sam gradient trasy, strzałka manewru i latarnia
     private var dark = false
     private var styleDark = false      // tryb, w którym ładujemy (albo załadowaliśmy) styl mapy
-    private var classic = false
     private var gradientStops: List<Pair<Double, Double>>? = null
     private var passedBucket = -1
     private var drawnManeuver: List<GeoPoint> = emptyList()
@@ -349,21 +348,48 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
 
-    /** Dane o powierzchni i hoście do ekranu diagnostycznego: wiersze „nazwa” do „wartość”. */
+    /** Ostatni obszar widoczny, który zajmował większość powierzchni: lista hosta potrafi go chwilowo zmniejszyć do paska. */
+    private var lastFullArea: Rect? = null
+
+    private fun thermalText(): String = try {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val pm = carContext.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+            when (pm.currentThermalStatus) {
+                android.os.PowerManager.THERMAL_STATUS_NONE -> "normalny"
+                android.os.PowerManager.THERMAL_STATUS_LIGHT -> "lekkie nagrzanie"
+                android.os.PowerManager.THERMAL_STATUS_MODERATE -> "umiarkowane nagrzanie"
+                android.os.PowerManager.THERMAL_STATUS_SEVERE -> "silne nagrzanie"
+                else -> "krytyczne"
+            }
+        } else "niedostępny (Android < 10)"
+    } catch (e: Exception) { "niedostępny" }
+
+    /**
+     * Dane do ekranu diagnostycznego: kilka zwartych wierszy „nazwa” do „wartość z objaśnieniem”, żeby całość mieściła się
+     * bez przewijania. Obszar widoczny pochodzi z ostatniej klatki z mapą na pełnym ekranie, a nie z chwili, gdy lista hosta
+     * zasłania mapę.
+     */
     fun diagnostics(): List<Pair<String, String>> {
-        val area = visibleArea
+        val area = lastFullArea ?: visibleArea
         val m = carContext.resources.displayMetrics
+        val notif = try { androidx.core.app.NotificationManagerCompat.from(carContext).areNotificationsEnabled() } catch (e: Exception) { true }
         return listOf(
-            "Powierzchnia" to if (surfaceWidth > 0) "$surfaceWidth × $surfaceHeight px" else "brak (mapa nie działa)",
-            "Obszar widoczny" to if (area != null) "${area.left},${area.top} – ${area.right},${area.bottom} (${area.width()} × ${area.height()})" else "brak",
-            "Gęstość zgłoszona / użyta" to "%.2f / %.2f".format(m.density, carScale),
-            "Poziom API biblioteki auta" to "${carContext.carAppApiLevel}",
-            "Android telefonu" to "API ${android.os.Build.VERSION.SDK_INT}",
-            "Klatki mapy" to "%.0f fps (limit %d), pixelRatio %.1f".format(diagFps, if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS, carPixelRatioFor(surfaceWidth, surfaceHeight)),
-            "Tryb uproszczony" to if (liteMode) "włączony (słabe radio)" else "wyłączony",
-            "Dotyk" to "stuknięcia $diagClicks, przesunięcia $diagScrolls, szczypanie $diagScales (ostatni: $diagLastTouch)"
+            "Ekran" to (if (surfaceWidth > 0) "$surfaceWidth × $surfaceHeight px" else "brak (mapa nie działa)") +
+                " · obszar mapy " + (if (area != null) "${area.width()} × ${area.height()}" else "brak") +
+                " · gęstość %.2f (użyta %.2f)".format(m.density, carScale),
+            "Wersje" to "biblioteka auta API ${carContext.carAppApiLevel} · telefon Android API ${android.os.Build.VERSION.SDK_INT}",
+            "Wydajność" to "%.0f klatek/s (limit %d)".format(diagFps, if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS) +
+                " · tryb uproszczony: " + (if (liteMode) "włączony (słabe radio)" else "wyłączony") +
+                " · telefon: " + thermalText(),
+            "Dotyk i powiadomienia" to "stuknięcia $diagClicks, przesunięcia $diagScrolls, szczypanie $diagScales (ostatni: $diagLastTouch)" +
+                " · powiadomienia " + (if (notif) "włączone" else "WYŁĄCZONE: nawigacja nie pokaże się na ekranie blokady")
         )
     }
+
+    /** Tekst do wklejenia w wiadomość: wszystkie wiersze diagnostyki w osobnych liniach. */
+    fun diagnosticsReport(vehicle: String): String =
+        (listOf("MapZ · raport diagnostyczny ekranu auta", "Pojazd: $vehicle") + diagnostics().map { "${it.first}: ${it.second}" })
+            .joinToString("\n")
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onClick(x: Float, y: Float) {
@@ -446,6 +472,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
             this@CarMapRenderer.visibleArea = visibleArea
+            if (surfaceWidth > 0 && surfaceHeight > 0 &&
+                visibleArea.width().toLong() * visibleArea.height() >= 0.4 * surfaceWidth * surfaceHeight) lastFullArea = Rect(visibleArea)
             overlayDirty = true
             placeOverlay()
             lastState?.let { update(it) }
@@ -575,6 +603,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lastNavigating = false
+    private var declutterOn: Boolean? = null   // czy filtry „mniej etykiet” są założone na bieżący styl
     private val carGate = FrameGate()
     private val follower = SmoothFollower(minFrameNs = CAR_FRAME_NS) { f -> if (carGate.changed(f)) onCarFrame(f) }
         .also { fl -> fl.routeProjector = { a -> NavSession.pointAndBearingAt(a) } }
@@ -649,7 +678,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // (wzorzec: 1280x720 = gęstość 1,0). Zgłaszane dpi pomijamy, bo zestawy często je zaniżają albo zawyżają,
         // a przy tej samej rozdzielczości dawało to inny wygląd. Podbijamy gęstość wirtualnego ekranu, więc wszystko
         // (karty, teksty w sp, marginesy) rośnie razem; kafelki i latarnia mają tę samą skalę.
-        carScale = (container.height / 720f).coerceIn(0.8f, 2.4f)
+        // Mnożnik z Ustawień („Rozmiar interfejsu w aucie”): małe = jak dawniej, normalne = domyślnie większe, duże = największe
+        val uiK = when (settings(force = true).carUiSize) { "small" -> 1.0f; "large" -> 1.3f; else -> 1.12f }
+        carScale = (container.height / 720f * uiK).coerceIn(0.8f, 3.0f)
         val display = displayManager.createVirtualDisplay(
             "MotoNavCar", container.width, container.height, (160 * carScale).toInt(),
             surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -661,7 +692,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val root = FrameLayout(ctx)
         val pixelRatio = carPixelRatioFor(container.width, container.height)
         motionGate = FrameMotionGate(pixelRatio.toDouble())
-        val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(pixelRatio))
+        val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(pixelRatio).logoEnabled(false))
         mv.setMaximumFps(if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS)
         mv.addOnDidFinishRenderingFrameListener { _, _, _ -> diagFrameRendered() }
         mv.onCreate(null)
@@ -765,14 +796,23 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
      * palecie. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana motywu w telefonie dociera do auta
      * po chwili.
      */
+    /** Wymuszenie dnia albo nocy z „Trybu testowego ekranu auta”: 0 = według motywu, 1 = dzień, 2 = noc. */
+    @Volatile var nightOverride = 0
+        set(v) { field = v; nightCache = null; handler.post { lastState?.let { update(it) } } }
+
     private fun carNight(): Boolean {
+        if (nightOverride != 0 && settings().carTestMode) return nightOverride == 2   // po wyłączeniu trybu testowego wymuszenie nie działa
         val now = android.os.SystemClock.uptimeMillis()
         val c = nightCache
         if (c != null && now - nightCacheAt < 1000L) return c
         val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
         val loc = lastState?.location
-        val v = CarNight.resolve(
-            settings().theme, wall, loc?.lat, loc?.lon,
+        val theme = settings().theme
+        // Jedno źródło prawdy dla mapy, okien i list: w trybie „Auto” bierzemy dzień/noc od hosta Android Auto (listy i okna
+        // systemowe rysuje on sam). Jawny wybór „Jasny”/„Ciemny” w Ustawieniach ma pierwszeństwo, a bez danych hosta zostaje słońce.
+        val hostDark = if (theme == "dark" || theme == "light") null else try { carContext.isDarkMode } catch (e: Exception) { null }
+        val v = hostDark ?: CarNight.resolve(
+            theme, wall, loc?.lat, loc?.lon,
             java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
         )
         nightCache = v
@@ -787,8 +827,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         m.setStyle(Style.Builder().fromUri(MapLayers.styleUrl(styleName))) { st ->
             val set = settings(force = true)
             dark = night
-            classic = set.navStyle == "classic"
-            MapStyleTweaks.apply(st, styleName, classic)
+            declutterOn = null
+            MapStyleTweaks.apply(st, styleName, car = true)
             MapLayers.addAppLayers(st)          // te same warstwy co na telefonie
             applyLook(st)
             TrafficLayer.sync(st, set.tomtomKey, set.showTraffic, MapLayers.ALT_LAYER)
@@ -875,29 +915,16 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
 
-    /** Wygląd pojazdu i trasy jak na telefonie (Cockpit albo klasyczny, zależnie od ustawień). */
+    /** Wygląd pojazdu i trasy jak na telefonie . */
     private fun applyLook(st: Style) {
         val vehicle = settings().vehicleIcon
         st.addImage("me-puck", when {
             vehicle != "arrow" -> CockpitMarker.vehicle(vehicle, 96)
-            classic -> ManeuverIcons.navChevron(96, true)
             else -> CockpitMarker.puck(96)
         })
-        // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
-        val haloHex = if (classic) "#1E6FE8" else MapLayers.brandHex()
+        val haloHex = MapLayers.brandHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
-        if (classic) {
-            st.getLayer("route-line")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#1FE0FF" else "#3B2DE6"),
-                PropertyFactory.lineWidth(routeWidth(11f))
-            )
-            st.getLayer("route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#01080E" else "#0E0670"),
-                PropertyFactory.lineWidth(routeWidth(18f))
-            )
-            st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0f))
-        } else {
             st.getLayer("route-line")?.setProperties(
                 PropertyFactory.lineColor(curvyColor()),
                 PropertyFactory.lineWidth(routeWidth(10f))
@@ -907,7 +934,6 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 PropertyFactory.lineWidth(routeWidth(17f))
             )
             st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0.18f))
-        }
     }
 
     private val refreshViewFuel = Runnable { loadViewFuel(0) }
@@ -995,6 +1021,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             loadStyle(m)
             return
         }
+        // W nawigacji mapa auta bez ikon POI i z nazwami tylko głównych dróg (mniej drobiazgów pod trasą)
+        if (declutterOn != state.navigating) {
+            declutterOn = state.navigating
+            MapStyleTweaks.setNavigationDeclutter(st, state.navigating)
+        }
 
         // Trasa: w podglądzie wybrana trasa + alternatywy, w czasie jazdy trasa nawigacji
         val mainRoute = if (previewRoutes.isNotEmpty()) previewRoutes.getOrNull(previewSelected) else state.route
@@ -1069,7 +1100,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconSize((if (state.navigating) 1.35f else 1.05f) * k))
             st.getLayer("me-beam")?.setProperties(
                 PropertyFactory.iconSize((if (state.navigating) 1f else 0.7f) * k),
-                PropertyFactory.iconOpacity(if (state.navigating && !classic) 1f else 0f)
+                PropertyFactory.iconOpacity(if (state.navigating) 1f else 0f)
             )
         }
         updateCarpet(st, state)
@@ -1144,7 +1175,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     private fun applyGradient(st: Style, passed: Double, fadeT: Double = 0.0004) {
         val stops = gradientStops ?: return
-        RouteGradient.apply(st, stops, 1.0, classic, dark, passed, vivid = true, fadeT = fadeT)
+        RouteGradient.apply(st, stops, 1.0, dark, passed, vivid = true, fadeT = fadeT)
     }
 
     /** Czerwona linia nagrywanego przejazdu (jak na telefonie): odświeżana tylko, gdy przybywa punktów nagrania. */
@@ -1209,8 +1240,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val thenInstr = p?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
         val dist = beaconDistanceRounded(p?.thenDistanceM)
         val nextPoint = state.turnArrows.firstOrNull()?.first
-        val street = if (classic) beaconStreetOf(p?.nextInstruction) else beaconStreetOf(thenInstr)
-        val showBeacon = !classic && thenInstr != null && dist != null
+        val street = beaconStreetOf(thenInstr)
+        val showBeacon = thenInstr != null && dist != null
         val active = state.navigating && previewRoutes.isEmpty() && nextPoint != null && (street != null || showBeacon)
         // Latarnia stoi z boku drogi, po stronie przeciwnej do skrętu (trasa idzie w stronę skrętu), żeby nie zasłaniać
         // nawigacji. Gdy po tej stronie brakuje miejsca na ekranie, przechodzi na drugą.
@@ -1238,7 +1269,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val img = if (showBeacon && thenInstr != null && dist != null) {
             ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), beaconDistanceText(dist), street, dark, CAR_BEACON_DENSITY * carScale, side, boost = 1.0f)
         } else if (street != null) {
-            ManeuverIcons.streetLabel(street, dark, CAR_BEACON_DENSITY * carScale, classic)
+            ManeuverIcons.streetLabel(street, dark, CAR_BEACON_DENSITY * carScale)
         } else {
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
             return

@@ -148,9 +148,11 @@ internal object CarTripBuilder {
         val next = p.nextInstruction
         val sign = next?.sign ?: Sign.CONTINUE
         val exit = if (sign == Sign.ROUNDABOUT) CarManeuverMap.roundaboutExit(next?.text) else 0
-        val type = CarManeuverMap.typeFor(sign, exit)
+        val angle = if (sign == Sign.ROUNDABOUT) CarManeuverMap.roundaboutExitAngle(next?.text) else 0
+        val type = CarManeuverMap.typeFor(sign, exit, angle)
         val maneuver = Maneuver.Builder(type).apply {
             if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(exit)
+            if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW_WITH_ANGLE) setRoundaboutExitAngle(angle)
         }.build()
         val parts = parseInstruction(next?.text ?: "Jedź dalej")
         val step = Step.Builder().setManeuver(maneuver).setCue(next?.text ?: "Jedź dalej").apply {
@@ -178,9 +180,11 @@ internal object CarTripBuilder {
         p.thenInstruction?.let { then ->
             val thenSign = then.sign
             val thenExit = if (thenSign == Sign.ROUNDABOUT) CarManeuverMap.roundaboutExit(then.text) else 0
-            val thenType = CarManeuverMap.typeFor(thenSign, thenExit)
+            val thenAngle = if (thenSign == Sign.ROUNDABOUT) CarManeuverMap.roundaboutExitAngle(then.text) else 0
+            val thenType = CarManeuverMap.typeFor(thenSign, thenExit, thenAngle)
             val thenManeuver = Maneuver.Builder(thenType).apply {
                 if (thenType == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(thenExit)
+                if (thenType == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW_WITH_ANGLE) setRoundaboutExitAngle(thenAngle)
             }.build()
             val thenStep = Step.Builder().setManeuver(thenManeuver).setCue(then.text).apply {
                 parseInstruction(then.text).road?.takeIf { it.isNotBlank() }?.let { setRoad(it) }

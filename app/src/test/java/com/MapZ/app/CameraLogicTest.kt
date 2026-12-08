@@ -2,6 +2,7 @@ package com.MapZ.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -208,5 +209,97 @@ class CameraLogicTest {
         assertEquals(-90.0, Roundabout.iconAngleDeg(2), 1e-9)
         // Kąt rośnie monotonicznie z numerem zjazdu
         assertTrue((1..7).map { Roundabout.sweepDeg(it) }.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    /** Punkt w metrach od początku układu: x na wschód, y na północ (szerokość ok. 52°). */
+    private fun m(x: Double, y: Double) = GeoPoint(52.0 + y / 111_320.0, 5.0 + x / (111_320.0 * Math.cos(Math.toRadians(52.0))))
+
+    /** Dojazd z południa na północ (wjazd na rondo w (0,0)), zjazd w punkcie [exit] i dalej drogą w kierunku [after]. */
+    private fun roundaboutRoute(exit: Pair<Double, Double>, after: Pair<Double, Double>): List<GeoPoint> = listOf(
+        m(0.0, -40.0), m(0.0, -20.0), m(0.0, 0.0),                       // dojazd, start = 2
+        m(exit.first / 2, exit.second / 2),                              // pierścień
+        m(exit.first, exit.second),                                      // zjazd, end = 4
+        m(exit.first + after.first, exit.second + after.second),
+        m(exit.first + 2 * after.first, exit.second + 2 * after.second)
+    )
+
+    private fun dirOf(exit: Pair<Double, Double>, after: Pair<Double, Double>): Int {
+        val t = Roundabout.turnDeg(roundaboutRoute(exit, after), 2, 4)
+        assertNotNull(t)
+        return Roundabout.directionOf(t!!)
+    }
+
+    @Test fun roundabout_directionFromGeometry() {
+        assertEquals(Roundabout.DIR_RIGHT, dirOf(12.0 to 0.0, 20.0 to 0.0))
+        assertEquals(Roundabout.DIR_STRAIGHT, dirOf(0.0 to 25.0, 0.0 to 20.0))
+        assertEquals(Roundabout.DIR_LEFT, dirOf(-12.0 to 0.0, -20.0 to 0.0))
+        // Rondo wielkoramienne: zjazd „prawie prosto” (ok. 25° w prawo) to wciąż prosto
+        assertEquals(Roundabout.DIR_STRAIGHT, dirOf(10.0 to 25.0, 9.0 to 20.0))
+    }
+
+    @Test fun roundabout_turnNullWithoutPointsOnBothSides() {
+        val pts = roundaboutRoute(0.0 to 25.0, 0.0 to 20.0)
+        assertNull(Roundabout.turnDeg(pts, 0, 4))                        // brak dojazdu przed startem
+        assertNull(Roundabout.turnDeg(pts.take(5), 2, 4))                // trasa kończy się na zjeździe: brak drogi za nim
+        assertNull(Roundabout.turnDeg(pts, 4, 2))
+    }
+
+    /**
+     * Instrukcja ronda z serwera sięga do następnego manewru (w prawdziwej odpowiedzi 460 m i 2519 m), a pierścień ma ok. 20 m.
+     * Kierunek ma wyjść ze zjazdu z pierścienia, a nie z dalszego skrętu za rondem.
+     */
+    @Test fun roundabout_instructionRunningPastTheRing_usesRingExit() {
+        val pts = listOf(
+            m(0.0, -40.0), m(0.0, -20.0), m(0.0, 0.0),                   // dojazd, start = 2
+            m(6.0, 6.0), m(12.0, 0.0),                                    // pierścień, zjazd w prawo (ok. 20 m łuku)
+            m(112.0, 0.0), m(212.0, 0.0), m(312.0, 0.0), m(412.0, 0.0), m(512.0, 0.0),   // 500 m prosto na wschód
+            m(512.0, 100.0)                                               // dopiero tu skręt w lewo: koniec instrukcji ronda
+        )
+        val t = Roundabout.turnDeg(pts, 2, pts.size - 1)
+        assertNotNull(t)
+        assertEquals(Roundabout.DIR_RIGHT, Roundabout.directionOf(t!!))
+    }
+
+    @Test fun roundabout_turnAngleFromServer_calibratedOnRealResponse() {
+        // Prawdziwa odpowiedź: 1. zjazd −1,58 rad (w prawo), 2. zjazd −3,29 rad (prosto); skręt geometryczny wyszedł ok. +87° i −5°
+        assertEquals(89.5, Roundabout.turnDegFromRingAngle(-1.58), 0.1)
+        assertEquals(-8.5, Roundabout.turnDegFromRingAngle(-3.29), 0.1)
+        assertEquals(Roundabout.DIR_RIGHT, Roundabout.directionOf(Roundabout.turnDegFromRingAngle(-1.58)))
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.directionOf(Roundabout.turnDegFromRingAngle(-3.29)))
+        assertEquals(Roundabout.DIR_LEFT, Roundabout.directionOf(Roundabout.turnDegFromRingAngle(-4.71)))
+        // Rondo wieloramienne: obrót o 216° (3. zjazd z 5) to nadal prosto, nie w lewo jak z numeru
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.directionOf(Roundabout.turnDegFromRingAngle(Math.toRadians(-216.0))))
+        // Ruch lewostronny (obrót zgodnie ze wskazówkami): lustrzanie
+        assertEquals(Roundabout.DIR_LEFT, Roundabout.directionOf(Roundabout.turnDegFromRingAngle(1.58)))
+    }
+
+    @Test fun roundabout_leadKeepsNumberOnlyWhenItMatchesGeometry() {
+        // Zwykłe rondo czteroramienne: numer zgodny z geometrią, tekst jak dotąd
+        assertEquals("Na rondzie wybierz 1. zjazd", Roundabout.lead(1, Roundabout.DIR_RIGHT))
+        assertEquals("Na rondzie wybierz 2. zjazd", Roundabout.lead(2, Roundabout.DIR_STRAIGHT))
+        assertEquals("Na rondzie wybierz 3. zjazd", Roundabout.lead(3, Roundabout.DIR_LEFT))
+        // Verlaat: serwer podał 1, a trasa idzie na wprost
+        assertEquals(Roundabout.LEAD_STRAIGHT, Roundabout.lead(1, Roundabout.DIR_STRAIGHT))
+        assertEquals(Roundabout.LEAD_RIGHT, Roundabout.lead(2, Roundabout.DIR_RIGHT))
+        assertEquals(Roundabout.LEAD_LEFT, Roundabout.lead(2, Roundabout.DIR_LEFT))
+        // Rondo 6-ramienne: 3. zjazd to prosto, nie w lewo
+        assertEquals(Roundabout.LEAD_STRAIGHT, Roundabout.lead(3, Roundabout.DIR_STRAIGHT))
+        // Rondo 5+ ramion: 4. zjazd w lewo zgadza się z geometrią (tak jak 288° na ikonie)
+        assertEquals("Na rondzie wybierz 4. zjazd", Roundabout.lead(4, Roundabout.DIR_LEFT))
+        // Bez geometrii: jak przed zmianą
+        assertEquals("Na rondzie wybierz 2. zjazd", Roundabout.lead(2, null))
+        assertEquals("Wjedź na rondo", Roundabout.lead(0, null))
+        // Znamy kierunek, nie mamy numeru
+        assertEquals(Roundabout.LEAD_STRAIGHT, Roundabout.lead(0, Roundabout.DIR_STRAIGHT))
+    }
+
+    @Test fun roundabout_directionRoundTripsThroughLead() {
+        assertEquals(Roundabout.DIR_RIGHT, Roundabout.directionFromLead(Roundabout.LEAD_RIGHT))
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.directionFromLead(Roundabout.LEAD_STRAIGHT))
+        assertEquals(Roundabout.DIR_LEFT, Roundabout.directionFromLead(Roundabout.LEAD_LEFT))
+        assertEquals(0, Roundabout.directionFromLead("Na rondzie wybierz 2. zjazd"))
+        assertEquals(0, Roundabout.directionFromLead(null))
+        // Z ulicą po „ na ” polecenie wciąż się rozpoznaje po parsowaniu karty
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.directionFromLead(parseInstruction(Roundabout.LEAD_STRAIGHT + " na Dorpsstraat").lead))
     }
 }

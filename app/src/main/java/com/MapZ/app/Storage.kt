@@ -33,6 +33,7 @@ data class AppSettings(
     val voiceOn: Boolean = true,
     val voiceMode: String = "all",       // all = wszystkie dźwięki, important = tylko ważne alerty, off = cicho
     val simulate: Boolean = false,
+    val carTestMode: Boolean = false,        // „Tryb testowy ekranu auta”: wpisy Test i Diagnostyka w menu auta (domyślnie wyłączony)
     val mapStyle: String = "auto",       // auto = jasna w dzień, ciemna w nocy
     val avoid: AvoidOptions = AvoidOptions(),
     val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
@@ -43,14 +44,18 @@ data class AppSettings(
     val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
     val showTraffic: Boolean = true,     // korki na mapie i ostrzeżenia o utrudnieniach
     val rideMode: Boolean = false,
-    val navStyle: String = "cockpit",   // wygląd nawigacji: "cockpit" (nowoczesny) albo "classic" (jak Mapy Google)
     val vehicleIcon: String = "arrow",  // znacznik pojazdu na mapie: "arrow" (strzałka), "bike" (motocykl) albo "car" (auto)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
     val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
     val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
     val wetRoad: Boolean = false,
     val routeColorMode: String = "curves",   // kolor trasy: "curves" (krętość) albo "traffic" (utrudnienia: pomarańcz i czerwień)
-    val showCategoryChips: Boolean = false,  // rząd chipsów kategorii (stacje, kawa, warsztaty…) pod wyszukiwarką
+    val showCategoryChips: Boolean = true,   // rząd chipsów kategorii (stacje, kawa, warsztaty…) pod wyszukiwarką; domyślnie widoczny
+    val pinnedCategories: String = "",       // kategorie świecące na mapie na stałe (PoiCategory.encode), wielokrotny wybór
+    val carUiSize: String = "normal",        // rozmiar interfejsu na ekranie auta: "small" (jak dawniej), "normal" (domyślny, większy), "large"
+    val panelSize: String = "normal",        // rozmiar paneli w poziomie: "normal" albo "small" (więcej mapy)
+    val panelOpacity: Int = 100,             // przezroczystość paneli nawigacji w procentach (60-100)
+    val panelFields: String = "",            // dodatkowe pola w panelu jazdy (PanelInfo.encode): godzina, bateria, GPS, czas jazdy
     val serverKey: String = ""         // hasło serwera tras (opcjonalne, ustawiane w Caddy)
 )
 
@@ -176,6 +181,7 @@ class AppStorage(context: Context) {
         voiceOn = prefs.getBoolean("set_voice", true),
         voiceMode = prefs.getString("set_voice_mode", null) ?: (if (prefs.getBoolean("set_voice", true)) "all" else "off"),
         simulate = prefs.getBoolean("set_simulate", false),
+        carTestMode = prefs.getBoolean("set_car_test_mode", false),
         mapStyle = prefs.getString("set_map_style", "auto") ?: "auto",
         avoid = AvoidOptions(
             highways = prefs.getBoolean("avoid_highways", false),
@@ -190,14 +196,19 @@ class AppStorage(context: Context) {
         tomtomKey = secrets.getString(KEY_TOMTOM, "") ?: "",
         showTraffic = prefs.getBoolean("set_traffic", true),
         rideMode = prefs.getBoolean("set_ride", false),
-        navStyle = prefs.getString("set_nav_style", "cockpit") ?: "cockpit",
         vehicleIcon = prefs.getString("set_vehicle_icon", "arrow") ?: "arrow",
         theme = prefs.getString("set_theme", "auto") ?: "auto",
         panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
         wetRoad = prefs.getBoolean("set_wet", false),
         routeColorMode = prefs.getString("set_route_color", "curves") ?: "curves",
-        showCategoryChips = prefs.getBoolean("set_category_chips", false),
+        // Nowy klucz (v2): chipy kategorii są teraz domyślnie włączone także u osób, które miały starą wartość „wyłączone”
+        showCategoryChips = prefs.getBoolean("set_category_chips_v2", true),
+        pinnedCategories = prefs.getString("set_pinned_poi", "") ?: "",
+        carUiSize = prefs.getString("set_car_ui_size", "normal") ?: "normal",
+        panelSize = prefs.getString("set_panel_size", "normal") ?: "normal",
+        panelOpacity = prefs.getInt("set_panel_opacity", 100).coerceIn(60, 100),
+        panelFields = prefs.getString("set_panel_fields", "") ?: "",
         serverKey = secrets.getString(KEY_SERVER, "") ?: ""
     )
 
@@ -207,6 +218,7 @@ class AppStorage(context: Context) {
             .putBoolean("set_voice", s.voiceOn)
             .putString("set_voice_mode", s.voiceMode)
             .putBoolean("set_simulate", s.simulate)
+            .putBoolean("set_car_test_mode", s.carTestMode)
             .putString("set_map_style", s.mapStyle)
             .putBoolean("avoid_highways", s.avoid.highways)
             .putBoolean("avoid_ferries", s.avoid.ferries)
@@ -218,14 +230,18 @@ class AppStorage(context: Context) {
             .putString("set_voice_name", s.voiceName)
             .putBoolean("set_traffic", s.showTraffic)
             .putBoolean("set_ride", s.rideMode)
-            .putString("set_nav_style", s.navStyle)
             .putString("set_vehicle_icon", s.vehicleIcon)
             .putString("set_theme", s.theme)
             .putString("set_panel_theme", s.panelTheme)
             .putString("set_ui_style", s.uiStyle)
             .putBoolean("set_wet", s.wetRoad)
             .putString("set_route_color", s.routeColorMode)
-            .putBoolean("set_category_chips", s.showCategoryChips)
+            .putBoolean("set_category_chips_v2", s.showCategoryChips)
+            .putString("set_pinned_poi", s.pinnedCategories)
+            .putString("set_car_ui_size", s.carUiSize)
+            .putString("set_panel_size", s.panelSize)
+            .putInt("set_panel_opacity", s.panelOpacity)
+            .putString("set_panel_fields", s.panelFields)
             .apply()
         secrets.edit()
             .putString(KEY_TOMTOM, s.tomtomKey.trim())

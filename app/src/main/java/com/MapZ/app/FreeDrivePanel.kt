@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Panel jazdy bez trasy na telefonie (odpowiednik panelu na ekranie auta): prędkość ze znakiem limitu,
- * droga i miejscowość („N242 · Heerhugowaard”), a pod spodem godzina, wysokość i kierunek jazdy.
+ * droga i miejscowość („N242 · Heerhugowaard”), a pod spodem godzina i kierunek jazdy (wysokość to mało użyteczny szum, więc jej tu nie ma).
  */
 @Composable
 fun FreeDrivePanel(
@@ -44,7 +44,6 @@ fun FreeDrivePanel(
     val time = remember(minuteNow) { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(minuteNow)) }
     val details = buildList {
         add(time)
-        altitudeM?.let { add(altitudeLabel(it)) }
         if (bearingKnown && v >= 5) add(RoadPicker.compass(bearing))
     }.joinToString("  ·  ")
     Surface(shape = CockpitShape.Card, color = Cockpit.Panel, border = BorderStroke(1.dp, Cockpit.Line), shadowElevation = 6.dp,

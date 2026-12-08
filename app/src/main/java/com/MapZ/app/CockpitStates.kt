@@ -110,7 +110,7 @@ fun CockpitSkeletonPanel(label: String, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
             Box(Modifier.fillMaxWidth(0.52f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(Cockpit.PanelHigh.copy(alpha = 0.7f)))
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(Cockpit.PanelHigh))
+            Box(Modifier.fillMaxWidth().height(52.dp).clip(CockpitShape.Pill).background(Cockpit.PanelHigh))
         }
     }
 }
@@ -135,7 +135,7 @@ fun CockpitSkeletonRows(count: Int = 4, modifier: Modifier = Modifier, withIcon:
         repeat(count) { i ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (withIcon) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Cockpit.PanelHigh))
+                    Box(Modifier.size(44.dp).clip(cockpitRoundShape(44f)).background(Cockpit.PanelHigh))
                     Spacer(Modifier.width(14.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {

@@ -72,6 +72,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,6 +83,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -258,6 +262,7 @@ fun MapScreen(mapView: MapView) {
     val minuteNow = rememberMinuteNow()   // zegar do automatycznego motywu (dzień / noc według słońca)
     // Śledzenie kamery: wyłączone / północ u góry / kierunek jazdy. W nawigacji domyślnie wg zapamiętanego wyboru (kompas).
     var followMode by remember { mutableStateOf(FollowMode.OFF) }
+    var chipsCollapsed by remember { mutableStateOf(false) }                       // skróty nad mapą chowają się na czas przesuwania mapy
     val following = followMode.tracking
     val uiPrefs = remember { context.getSharedPreferences("motonav", android.content.Context.MODE_PRIVATE) }
     var navNorthUp by remember { mutableStateOf(uiPrefs.getBoolean(NAV_NORTH_UP_KEY, false)) }
@@ -378,6 +383,19 @@ fun MapScreen(mapView: MapView) {
         } else {
             importedTrack = null
             if (waypoints.size >= 2) waypoints.add(waypoints.lastIndex, wp) else waypoints.add(wp)
+        }
+        selectedPlace = null
+        screen = Screen.MAP
+    }
+
+    /** „Cel” z karty miejsca: zastępuje tylko ostatni punkt trasy (start i punkty pośrednie zostają); w jeździe przelicza trasę. */
+    fun setDestination(place: Place) {
+        if (nav.navigating) {
+            NavSession.changeDestination(place.point, place.name)
+        } else {
+            importedTrack = null
+            val wp = Waypoint(place.point, place.name)
+            if (waypoints.size < 2) waypoints.add(wp) else waypoints[waypoints.lastIndex] = wp
         }
         selectedPlace = null
         screen = Screen.MAP
@@ -511,14 +529,18 @@ fun MapScreen(mapView: MapView) {
         val ended = wasNavigating && !nav.navigating
         wasNavigating = nav.navigating
         if (ended) {
+            selectedPlace = null   // karta miejsca z jazdy nie ma wracać jako karta planowania
             showFuel = false   // pasek stacji z jazdy nie ma sensu w planowaniu (pokazywał „Brak stacji”)
             delay(400)
             route?.let { fitToRoute(it) }
         }
     }
 
+    // Wspólny „klik” dla kluczowych akcji (Start, zmiana trasy): czuć go w rękawicach
+    val hapticFeedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     fun startNavigation() {
         val r = route ?: return
+        hapticFeedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
         // Trasa narysowana ręcznie: nawigacja zaczyna od pierwszego punktu, a kończy na ostatnim (nie od Twojej pozycji)
         val manual = waypoints.size >= 2 && waypoints.size == drawnPts.size &&
                 waypoints.indices.all { waypoints[it].point.lat == drawnPts[it].lat && waypoints[it].point.lon == drawnPts[it].lon }
@@ -944,6 +966,8 @@ fun MapScreen(mapView: MapView) {
     BackHandler(enabled = screen == Screen.MAP && !nav.navigating && shownRide != null &&
             selectedPlace == null && waypoints.isEmpty() && poiCategory == null) { shownRide = null }
     BackHandler(enabled = screen == Screen.MAP && !nav.navigating && selectedPlace != null) { selectedPlace = null }
+    // W jeździe karta miejsca z mapy (NavPlaceCard) zamyka się przyciskiem Wstecz, a nie wychodzi z aplikacji
+    BackHandler(enabled = screen == Screen.MAP && nav.navigating && selectedPlace != null) { selectedPlace = null }
     BackHandler(enabled = screen == Screen.MAP && !nav.navigating && selectedPlace == null && waypoints.isNotEmpty()) {
         exitDirections()
     }
@@ -979,6 +1003,29 @@ fun MapScreen(mapView: MapView) {
                 }
             }
 
+            // Sklep, restauracja, stacja itp. z podkładu mapy pod palcem (null, gdy nic z nazwą): wspólne dla planowania i jazdy
+            fun basePoiAt(point: LatLng): Place? {
+                val sp = m.projection.toScreenLocation(point)
+                val rr = with(density) { 22.dp.toPx() }
+                // Stałe ikony wybranych kategorii (własna warstwa): nazwa i rodzaj z właściwości
+                if (m.style?.getLayer(MapLayers.PINNED_LAYER) != null) {
+                    val pin = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), MapLayers.PINNED_LAYER).firstOrNull()
+                    val pg = pin?.geometry() as? Point
+                    if (pin != null && pg != null) {
+                        val cat = PoiCategory.parseSet(pin.getStringProperty("cat") ?: "").firstOrNull()
+                        val name = pin.getStringProperty("name")?.takeIf { it.isNotBlank() } ?: cat?.label ?: "Miejsce"
+                        return Place(name, cat?.label ?: "", GeoPoint(pg.latitude(), pg.longitude()))
+                    }
+                }
+                val poiLayers = m.style?.layers?.map { it.id }?.filter { it.contains("poi", ignoreCase = true) && it != MapLayers.PINNED_LAYER }.orEmpty()
+                if (poiLayers.isEmpty()) return null
+                val hit = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), *poiLayers.toTypedArray())
+                    .firstOrNull { f -> f.geometry() is Point && !f.getStringProperty("name").isNullOrBlank() }
+                val hg = hit?.geometry() as? Point ?: return null
+                val kind = basePoiKind(hit.getStringProperty("subclass") ?: hit.getStringProperty("class"))
+                return Place(hit.getStringProperty("name"), kind, GeoPoint(hg.latitude(), hg.longitude()))
+            }
+
             m.addOnMapClickListener { point ->
                 if (NavSession.state.value.navigating) {
                     // Stuknięcie w stację paliw na trasie: propozycja dodania jej jako przystanku
@@ -996,6 +1043,15 @@ fun MapScreen(mapView: MapView) {
                     val g = hit?.geometry() as? Point
                     if (hit != null && g != null) {
                         pendingFuel = (hit.getStringProperty("name") ?: "Stacja paliw") to GeoPoint(g.latitude(), g.longitude())
+                        return@addOnMapClickListener true
+                    }
+                    // Miejsce z podkładu mapy: karta z „Dodaj punkt pośredni” i „Cel” (bez ruszania kamery śledzącej jazdę)
+                    basePoiAt(point)?.let { place ->
+                        selectedPlace = place
+                        return@addOnMapClickListener true
+                    }
+                    if (selectedPlace != null) {
+                        selectedPlace = null
                         return@addOnMapClickListener true
                     }
                     return@addOnMapClickListener false
@@ -1042,18 +1098,9 @@ fun MapScreen(mapView: MapView) {
                 }
                 // Stuknięcie w sklep, restaurację, stację itp. z podkładu mapy: karta miejsca
                 if (!drawMode && movingIndex == null && waypoints.isEmpty()) {
-                    val poiLayers = m.style?.layers?.map { it.id }?.filter { it.contains("poi", ignoreCase = true) }.orEmpty()
-                    if (poiLayers.isNotEmpty()) {
-                        val sp = m.projection.toScreenLocation(point)
-                        val rr = with(density) { 22.dp.toPx() }
-                        val hit = m.queryRenderedFeatures(RectF(sp.x - rr, sp.y - rr, sp.x + rr, sp.y + rr), *poiLayers.toTypedArray())
-                            .firstOrNull { f -> f.geometry() is Point && !f.getStringProperty("name").isNullOrBlank() }
-                        val hg = hit?.geometry() as? Point
-                        if (hit != null && hg != null) {
-                            val kind = basePoiKind(hit.getStringProperty("subclass") ?: hit.getStringProperty("class"))
-                            showPlace(Place(hit.getStringProperty("name"), kind, GeoPoint(hg.latitude(), hg.longitude())))
-                            return@addOnMapClickListener true
-                        }
+                    basePoiAt(point)?.let { place ->
+                        showPlace(place)
+                        return@addOnMapClickListener true
                     }
                 }
                 // Własna trasa: każde stuknięcie dodaje kolejny punkt
@@ -1085,6 +1132,13 @@ fun MapScreen(mapView: MapView) {
                         return@addOnMapClickListener true
                     }
                 }
+                // Planowanie z trasą: miejsce z podkładu dopiero po dymkach i liniach wariantów, żeby nie kolidowało z wyborem trasy
+                if (waypoints.isNotEmpty()) {
+                    basePoiAt(point)?.let { place ->
+                        showPlace(place)
+                        return@addOnMapClickListener true
+                    }
+                }
                 if (selectedPlace != null) {
                     selectedPlace = null
                     true
@@ -1099,6 +1153,7 @@ fun MapScreen(mapView: MapView) {
                     lastInteractionMs[0] = android.os.SystemClock.uptimeMillis()
                     returnLimitMs[0] = CameraReturn.IDLE_MS
                     if (followMode != FollowMode.OFF) followMode = FollowMode.OFF
+                    chipsCollapsed = true
                 }
             }
             // Po zatrzymaniu mapy odświeżamy stacje widoczne w kadrze (efekt niżej, z krótkim opóźnieniem)
@@ -1134,14 +1189,15 @@ fun MapScreen(mapView: MapView) {
         fitToRoutes(listOfNotNull(route))
     }
 
-    // Znak MapLibre i atrybucja (wymagana licencyjnie, więc zostają) nad dolną kartą zamiast pod nią; w jeździe i poziomo domyślnie
+    // Logo MapLibre wyłączone (nie jest wymagane licencyjnie); mała ikona atrybucji „i” zostaje (OpenFreeMap, OpenMapTiles, OSM),
+    // nad dolną kartą zamiast pod nią; w jeździe i poziomo domyślnie
     LaunchedEffect(map, bottomPanelPx, orientationNow, nav.navigating) {
         val m = map ?: return@LaunchedEffect
         val d = context.resources.displayMetrics.density
         val lift = if (nav.navigating || orientationNow == android.content.res.Configuration.ORIENTATION_LANDSCAPE) 0 else bottomPanelPx
         val bottom = (8 * d).toInt() + lift
-        m.uiSettings.setLogoMargins((8 * d).toInt(), 0, 0, bottom)
-        m.uiSettings.setAttributionMargins((92 * d).toInt(), 0, 0, bottom)
+        m.uiSettings.isLogoEnabled = false
+        m.uiSettings.setAttributionMargins((8 * d).toInt(), 0, 0, bottom)
     }
 
     // Wybór trasy: północ zawsze na górze (bez obracania i pochylania mapy palcami)
@@ -1155,9 +1211,8 @@ fun MapScreen(mapView: MapView) {
     // Kompas (pokazuje się, gdy mapa jest obrócona): zawsze w wolnym, widocznym miejscu,
     // a nie pod okrągłymi przyciskami po prawej
     val statusTopPx = WindowInsets.statusBars.getTop(density)
-    val classicNavNow = settings.navStyle == "classic"
     val curveBottomPx = CurveLayout.bottomPx   // 0 = pasek krzywizny niewidoczny
-    LaunchedEffect(map, nav.navigating, orientationNow, topPanelPx, statusTopPx, classicNavNow, curveBottomPx) {
+    LaunchedEffect(map, nav.navigating, orientationNow, topPanelPx, statusTopPx, curveBottomPx) {
         val m = map ?: return@LaunchedEffect
         delay(100)   // poczekaj, aż ekran się ułoży (np. po obrocie)
         fun px(dp: Int) = with(density) { dp.dp.roundToPx() }
@@ -1171,12 +1226,12 @@ fun MapScreen(mapView: MapView) {
             }
             nav.navigating && curveBottomPx > 0 -> {
                 // Pasek krzywizny widoczny: kompas tuż pod nim, na lewo od kolumny przycisków (nie pod paskiem)
-                val buttonDp = if (classicNavNow) 62 else 60
+                val buttonDp = 60
                 (curveBottomPx + px(8)) to px(12 + buttonDp + 14)
             }
             nav.navigating -> {
                 // Pionowo w nawigacji: przy prawej krawędzi, tuż nad kolumną przycisków (jest na środku wysokości)
-                val columnDp = if (classicNavNow) 3 * 62 + 2 * 14 else 4 * 54 + 3 * 10
+                val columnDp = 4 * 54 + 3 * 10
                 val y = mapView.height / 2 - px(columnDp / 2 + 14 + compassDp)
                 y.coerceAtLeast(statusTopPx + px(8)) to px(16)
             }
@@ -1257,7 +1312,7 @@ fun MapScreen(mapView: MapView) {
         val m = map ?: return@LaunchedEffect
         mapStyle = null
         m.setStyle(Style.Builder().fromUri(styleUrl(effectiveStyle))) { style ->
-            MapStyleTweaks.apply(style, effectiveStyle, settings.navStyle == "classic")
+            MapStyleTweaks.apply(style, effectiveStyle)
             addAppLayers(style)
             TrafficLayer.sync(style, settings.tomtomKey, settings.showTraffic, ALT_LAYER)
             mapStyle = style
@@ -1446,32 +1501,28 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Znacznik pozycji: w nawigacji duży, poza nawigacją delikatnie mniejszy
-    LaunchedEffect(mapStyle, nav.navigating, settings.navStyle) {
+    LaunchedEffect(mapStyle, nav.navigating) {
         mapStyle?.getLayer(ME_ARROW_LAYER)?.setProperties(
             PropertyFactory.iconSize(if (nav.navigating) 1.35f else 1.05f)
         )
-        // Stożek światła przed pojazdem: tylko w nawigacji i tylko w wyglądzie Cockpit
-        val beamOn = nav.navigating && settings.navStyle != "classic"
+        // Stożek światła przed pojazdem: tylko w nawigacji
+        val beamOn = nav.navigating
         mapStyle?.getLayer("me-beam")?.setProperties(
             PropertyFactory.iconSize(if (nav.navigating) 1f else 0.7f),
             PropertyFactory.iconOpacity(if (beamOn) 1f else 0f)
         )
     }
 
-    // Kolor trasy jak w Mapach Google: w nawigacji niebieska z białą obwódką
-    // Wygląd nawigacji: nowoczesny (trasa w kolorach krętości) albo klasyczny (jak Mapy Google)
-    val classicNav = settings.navStyle == "classic"
-    LaunchedEffect(mapStyle, effectiveStyle, classicNav, settings.vehicleIcon) {
+    // Wygląd trasy i znacznika pojazdu (kolory krętości, halo w kolorze stylu graficznego)
+    LaunchedEffect(mapStyle, effectiveStyle, settings.vehicleIcon) {
         val st = mapStyle ?: return@LaunchedEffect
         val dark = effectiveStyle == "dark"
-        MapStyleTweaks.apply(st, effectiveStyle, classicNav)
+        MapStyleTweaks.apply(st, effectiveStyle)
         st.addImage("me-puck", when {
             settings.vehicleIcon != "arrow" -> CockpitMarker.vehicle(settings.vehicleIcon, 96)
-            classicNav -> ManeuverIcons.navChevron(96, true)
             else -> CockpitMarker.puck(96)
         })
-        // Halo pojazdu: limonkowe w Cockpit, niebieskie w wyglądzie klasycznym
-        val haloHex = if (classicNav) "#1E6FE8" else MapLayers.brandHex()
+        val haloHex = MapLayers.brandHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
         // Styl dzienny: halo i koło dokładności mocniej widoczne (na jasnej mapie ledwo je było widać)
@@ -1483,17 +1534,6 @@ fun MapScreen(mapView: MapView) {
             PropertyFactory.circleStrokeOpacity(if (dark) 0.35f else 0.60f)
         )
         st.getLayer("me-dot")?.setProperties(PropertyFactory.circleStrokeColor(haloHex))
-        if (classicNav) {
-            st.getLayer("route-line")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#14D4F0" else "#3B2DE6"),
-                PropertyFactory.lineWidth(routeWidth(10f))
-            )
-            st.getLayer("route-casing")?.setProperties(
-                PropertyFactory.lineColor(if (dark) "#0B5C70" else "#1B0F9E"),
-                PropertyFactory.lineWidth(routeWidth(14f))
-            )
-            st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0f))
-        } else {
             st.getLayer("route-line")?.setProperties(
                 PropertyFactory.lineColor(curvyColor()),
                 PropertyFactory.lineWidth(routeWidth(10f))
@@ -1503,7 +1543,6 @@ fun MapScreen(mapView: MapView) {
                 PropertyFactory.lineWidth(routeWidth(14f))
             )
             st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0.18f))
-        }
     }
 
     // Trasa: płynny gradient krętości wzdłuż całej linii i animacja „rysowania” od startu do mety
@@ -1517,7 +1556,7 @@ fun MapScreen(mapView: MapView) {
         if (trafficColors) RouteGradient.trafficStops(r, lineIncidents)
         else RouteCalcCache.get("gradient", r) { RouteGradient.stops(r) }
     }
-    LaunchedEffect(mapStyle, shownRouteForLine, classicNav, effectiveStyle, trafficColors, lineIncidents) {
+    LaunchedEffect(mapStyle, shownRouteForLine, effectiveStyle, trafficColors, lineIncidents) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(ROUTE_SOURCE) ?: return@LaunchedEffect
         val r = shownRouteForLine
@@ -1533,18 +1572,18 @@ fun MapScreen(mapView: MapView) {
         val animate = r !== lastDrawnRoute[0] && !nav.navigating && !drawMode
         lastDrawnRoute[0] = r
         if (animate) {
-            RouteGradient.apply(st, stops, 0.0, classicNav, dark, traffic = trafficColors)
+            RouteGradient.apply(st, stops, 0.0, dark, traffic = trafficColors)
             src.setGeoJson(RouteGradient.line(r))
             val start = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
                 val x = ((now - start) / 1_000_000.0 / 900.0).coerceIn(0.0, 1.0)
                 val eased = 1.0 - (1.0 - x) * (1.0 - x) * (1.0 - x)   // szybki start, łagodny koniec
-                RouteGradient.apply(st, stops, eased, classicNav, dark, traffic = trafficColors)
+                RouteGradient.apply(st, stops, eased, dark, traffic = trafficColors)
                 if (x >= 1.0) break
             }
         } else {
-            RouteGradient.apply(st, stops, 1.0, classicNav, dark, traffic = trafficColors)
+            RouteGradient.apply(st, stops, 1.0, dark, traffic = trafficColors)
             src.setGeoJson(RouteGradient.line(r))
         }
     }
@@ -1558,7 +1597,7 @@ fun MapScreen(mapView: MapView) {
         val st = mapStyle ?: return@LaunchedEffect
         MapLayers.setRecordedTrack(st, if (nav.recording) NavSession.recordedTrack() else emptyList())
     }
-    LaunchedEffect(mapStyle, passedBucket, shownRouteForLine, classicNav, effectiveStyle, trafficColors, lineIncidents) {
+    LaunchedEffect(mapStyle, passedBucket, shownRouteForLine, effectiveStyle, trafficColors, lineIncidents) {
         if (passedBucket == null) return@LaunchedEffect
         val st = mapStyle ?: return@LaunchedEffect
         val r = shownRouteForLine ?: return@LaunchedEffect
@@ -1567,7 +1606,7 @@ fun MapScreen(mapView: MapView) {
         val p = nav.progress ?: return@LaunchedEffect
         val total = p.alongM + p.remainingM
         val passed = if (total > 0.0) (p.alongM - 20.0).coerceAtLeast(0.0) / total else 0.0
-        RouteGradient.apply(st, stops, 1.0, classicNav, effectiveStyle == "dark", passed,
+        RouteGradient.apply(st, stops, 1.0, effectiveStyle == "dark", passed,
             fadeT = if (total > 0.0) 20.0 / total else 0.0004, traffic = trafficColors)
         passedApplied[0] = p.alongM
     }
@@ -1576,7 +1615,7 @@ fun MapScreen(mapView: MapView) {
     // i strzałka na drodze); w stylu klasycznym zostaje dymek z nazwą ulicy bieżącego skrętu
     fun streetOf(i: Instruction?): String? = beaconStreetOf(i)   // wspólne z Android Auto (BeaconText.kt)
     val thenInstr = nav.progress?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
-    val nextStreet = if (classicNav) streetOf(nav.progress?.nextInstruction) else streetOf(thenInstr)
+    val nextStreet = streetOf(thenInstr)
     // Latarnia stoi przy BIEŻĄCYM skręcie (zawsze na ekranie), a opisuje manewr PO nim: ikona, odległość między skrętami, ulica
     val nextPoint = nav.turnArrows.firstOrNull()?.first
     val beaconDist = beaconDistanceRounded(nav.progress?.thenDistanceM)
@@ -1595,7 +1634,7 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign, beaconFlip) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
-        val showBeacon = !classicNav && thenInstr != null && beaconDist != null
+        val showBeacon = thenInstr != null && beaconDist != null
         if (!nav.navigating || nextPoint == null || (nextStreet == null && !showBeacon)) {
             beaconPoint[0] = null
             src.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
@@ -1624,7 +1663,7 @@ fun MapScreen(mapView: MapView) {
             val thenText = beaconDistanceText(beaconDist)
             ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide)
         } else if (nextStreet != null) {
-            ManeuverIcons.streetLabel(nextStreet, night, density, classicNav)
+            ManeuverIcons.streetLabel(nextStreet, night, density)
         } else {
             return@LaunchedEffect
         }
@@ -1691,6 +1730,10 @@ fun MapScreen(mapView: MapView) {
     val altRoutes = if (nav.navigating || !showVariantPreview) emptyMap() else routes.filterKeys { it != profile }
     // Stacje widoczne cały czas: poza nawigacją pokazujemy też stacje z kafelków mapy w kadrze (bez trasy też)
     val viewFuelOn = settings.showFuel && !nav.navigating
+    // Skróty wracają po chwili bez ruchu mapy (kamera stanęła)
+    LaunchedEffect(cameraIdleTick, chipsCollapsed) {
+        if (chipsCollapsed) { delay(2500); chipsCollapsed = false }
+    }
     LaunchedEffect(cameraIdleTick, mapStyle, viewFuelOn) {
         val st = mapStyle
         val m = map
@@ -1707,6 +1750,28 @@ fun MapScreen(mapView: MapView) {
             }
             val found = PoiSearch.fuelInView(st, m.projection.visibleRegion.latLngBounds)
             viewFuel = found
+            if (found.isNotEmpty()) return@LaunchedEffect
+        }
+    }
+    // Stałe ikony wybranych kategorii (Ustawienia → „Ikony na mapie na stałe”), z kafelków w kadrze; stacje mają własne kafelki
+    val pinnedSet = remember(settings.pinnedCategories, settings.showFuel) {
+        PoiCategory.parseSet(settings.pinnedCategories).let { if (settings.showFuel) it - PoiCategory.FUEL else it }
+    }
+    LaunchedEffect(cameraIdleTick, mapStyle, pinnedSet) {
+        val st = mapStyle ?: return@LaunchedEffect
+        val m = map ?: return@LaunchedEffect
+        val src = st.getSourceAs<GeoJsonSource>(MapLayers.PINNED_SOURCE) ?: return@LaunchedEffect
+        val empty = FeatureCollection.fromFeatures(emptyList<Feature>())
+        if (pinnedSet.isEmpty()) { src.setGeoJson(empty); return@LaunchedEffect }
+        for (waitMs in longArrayOf(300L, 1200L)) {
+            delay(waitMs)
+            if (m.cameraPosition.zoom < MapLayers.PINNED_MIN_ZOOM - 0.5) { src.setGeoJson(empty); return@LaunchedEffect }
+            val found = PoiSearch.pinnedInView(st, m.projection.visibleRegion.latLngBounds, pinnedSet)
+            src.setGeoJson(FeatureCollection.fromFeatures(found.map { p ->
+                Feature.fromGeometry(Point.fromLngLat(p.point.lon, p.point.lat)).also {
+                    it.addStringProperty("name", p.name); it.addStringProperty("cat", p.category.name)
+                }
+            }))
             if (found.isNotEmpty()) return@LaunchedEffect
         }
     }
@@ -1834,7 +1899,7 @@ fun MapScreen(mapView: MapView) {
             routeLabelPoints = labels
         }
     }
-    LaunchedEffect(mapStyle, routes, profile, routeLabelPoints, routeDups, nav.navigating, effectiveStyle, classicNav) {
+    LaunchedEffect(mapStyle, routes, profile, routeLabelPoints, routeDups, nav.navigating, effectiveStyle) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(ROUTE_LABEL_SOURCE) ?: return@LaunchedEffect
         if (nav.navigating || !showVariantPreview || routes.size < 2) {
@@ -1863,7 +1928,7 @@ fun MapScreen(mapView: MapView) {
                 else -> profileLabel(prof)
             }
             st.addImage(img, RouteBubbles.bitmap(context, formatDuration(r.timeMs), label,
-                selected, classicNav, dark, dens, prof))
+                selected, dark, dens, prof))
             Feature.fromGeometry(Point.fromLngLat(p.lon, p.lat)).also { f ->
                 f.addStringProperty("img", img)
                 f.addStringProperty("profile", prof)
@@ -1888,7 +1953,7 @@ fun MapScreen(mapView: MapView) {
 
     // Szybsza trasa zaproponowana w czasie jazdy: szara linia z dymkiem „-N min” (przyjęcie: karta na dole ekranu)
     val altOffer = nav.altOffer
-    LaunchedEffect(mapStyle, altOffer, nav.navigating, effectiveStyle, classicNav) {
+    LaunchedEffect(mapStyle, altOffer, nav.navigating, effectiveStyle) {
         val st = mapStyle ?: return@LaunchedEffect
         val lineSrc = st.getSourceAs<GeoJsonSource>(MapLayers.ALT_OFFER_SOURCE) ?: return@LaunchedEffect
         val labelSrc = st.getSourceAs<GeoJsonSource>(MapLayers.ALT_OFFER_LABEL_SOURCE) ?: return@LaunchedEffect
@@ -1909,7 +1974,7 @@ fun MapScreen(mapView: MapView) {
             return@LaunchedEffect
         }
         st.addImage("alt-offer-img", RouteBubbles.bitmap(context, "−${altOffer.savingMin} min", "szybsza trasa",
-            false, classicNav, effectiveStyle == "dark", context.resources.displayMetrics.density))
+            false, effectiveStyle == "dark", context.resources.displayMetrics.density))
         labelSrc.setGeoJson(Feature.fromGeometry(Point.fromLngLat(at.lon, at.lat)).also { it.addStringProperty("img", "alt-offer-img") })
     }
 
@@ -2241,8 +2306,22 @@ fun MapScreen(mapView: MapView) {
     }
     // Dodatki ekranu nawigacji (kompas, brak GPS / sieci, pominięcie przystanku, czas dojazdu z korkami)
     val hasStop = nav.progress?.stopDistanceM != null
-    val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop) {
+    // Dodatkowa linijka panelu jazdy (pola z Ustawień): odświeżana co 20 s, bo godzina i czas jazdy płyną
+    val panelFieldSet = remember(settings.panelFields) { PanelInfo.parse(settings.panelFields) }
+    var infoTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val tripStartMs = remember(nav.navigating) { System.currentTimeMillis() }
+    LaunchedEffect(nav.navigating, panelFieldSet.isEmpty()) {
+        while (nav.navigating && panelFieldSet.isNotEmpty()) { infoTick = System.currentTimeMillis(); delay(20_000) }
+    }
+    val infoLine = if (!nav.navigating || panelFieldSet.isEmpty()) null else {
+        val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
+        val bat = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(infoTick))
+        PanelInfo.line(panelFieldSet, clock, bat, nav.accuracyM, infoTick - tripStartMs)
+    }
+    val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop, infoLine) {
         NavExtras(
+            infoLine = infoLine,
             northUp = followMode == FollowMode.NORTH_UP,
             onToggleNorth = { toggleNavNorth() },
             gpsStale = nav.gpsStale,
@@ -2367,6 +2446,15 @@ fun MapScreen(mapView: MapView) {
         Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
+            // Delikatne przyciemnienie (jasne w motywie dziennym) pod paskiem stanu: zegar i ikony zawsze czytelne
+            // nad etykietami mapy; wysokość paska + niewielki zapas, bez zasłaniania mapy poniżej
+            val scrimH = with(density) { WindowInsets.statusBars.getTop(this).toDp() } + 10.dp
+            val scrimBase = if (CockpitMode.light) Color.White else Color.Black
+            Box(
+                Modifier.align(Alignment.TopCenter).fillMaxWidth().height(scrimH)
+                    .background(Brush.verticalGradient(listOf(scrimBase.copy(alpha = 0.55f), Color.Transparent)))
+            )
+
             // Przełączanie ekranów: nowy ekran wchodzi z krótkim opóźnieniem, stary znika szybko (bez „skoku”)
             AnimatedContent(
                 targetState = screen,
@@ -2417,6 +2505,10 @@ fun MapScreen(mapView: MapView) {
                                 exit = fadeOut(motionResize()) + slideOutVertically(motionResize()) { -it / 8 }
                             ) {
                                 Box(modifier = Modifier.fillMaxSize()) {
+                                    androidx.compose.runtime.CompositionLocalProvider(
+                                        LocalPanelPrefs provides PanelPrefs(
+                                            PanelPrefsLogic.widthFraction(settings.panelSize), PanelPrefsLogic.opacity(settings.panelOpacity))
+                                    ) {
                                     NavigationOverlay(
                                         progress = nav.progress,
                                         arrived = nav.arrived,
@@ -2468,12 +2560,38 @@ fun MapScreen(mapView: MapView) {
                                         },
                                         // nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”), żeby licznik wiedział, że to stacja
                                         stopLabel = stopLabel,
-                                        classic = classicNav,
                                         trafficHindrance = nav.trafficHindrance,
                                         extras = navExtras,
                                         simSpeedKmh = nav.simSpeedKmh,
                                         onSimSpeed = { NavSession.setSimSpeed(it) }
                                     )
+                                    }
+                                    // Miejsce stuknięte na mapie w czasie jazdy: dodanie punktu pośredniego albo zmiana celu
+                                    val navPlace = selectedPlace
+                                    if (navPlace != null) {
+                                        val landNav = orientationNow == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                                        NavPlaceCard(
+                                            place = navPlace,
+                                            distanceFromMeM = nav.location?.let { Geo.distance(it, navPlace.point) },
+                                            onAddStop = {
+                                                NavSession.addStop(navPlace.point, navPlace.name)
+                                                selectedPlace = null
+                                            },
+                                            onSetDestination = {
+                                                NavSession.changeDestination(navPlace.point, navPlace.name)
+                                                selectedPlace = null
+                                            },
+                                            onClose = { selectedPlace = null },
+                                            modifier = Modifier
+                                                .align(if (landNav) Alignment.BottomEnd else Alignment.BottomCenter)
+                                                .then(if (landNav) Modifier.widthIn(max = 380.dp) else Modifier.fillMaxWidth())
+                                                .navigationBarsPadding()
+                                                .padding(
+                                                    start = 8.dp, end = 8.dp,
+                                                    bottom = if (landNav) 8.dp else with(density) { navPanelPx.toDp() } + 8.dp
+                                                )
+                                        )
+                                    }
                                 }
                             }
                             AnimatedVisibility(
@@ -2604,6 +2722,7 @@ fun MapScreen(mapView: MapView) {
                                                 onCategory = { searchCategory(it) },
                                                 showCategoryChips = settings.showCategoryChips,
                                                 recent = recentPlaces.take(3),
+                                                collapsed = chipsCollapsed,
                                                 onRecentPlace = { showPlace(it) }
                                             )
                                         } else {
@@ -2622,7 +2741,12 @@ fun MapScreen(mapView: MapView) {
                                                         waypoints.removeAt(i)
                                                     }
                                                 },
-                                                onProfile = { if (importedTrack == null) profile = it },
+                                                onProfile = {
+                                                    if (importedTrack == null) {
+                                                        if (it != profile) hapticFeedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                                        profile = it
+                                                    }
+                                                },
                                                 onOptions = { showOptions = true },
                                                 movingIndex = movingIndex,
                                                 onStartMove = { i -> setPointIndex = i; openSearch(SearchPurpose.SET_POINT) },
@@ -2639,7 +2763,7 @@ fun MapScreen(mapView: MapView) {
                                             RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
                                                 Cockpit.Panel)
                                             Spacer(Modifier.height(12.dp))
-                                            MapRoundButton(onClick = { centerOnMe() }) {
+                                            MapRoundButton(onClick = { centerOnMe() }, hint = "Moja pozycja") {
                                                 Icon(AppIcon.Locate, contentDescription = "Moja pozycja",
                                                     tint = Cockpit.Accent)
                                             }
@@ -2653,7 +2777,8 @@ fun MapScreen(mapView: MapView) {
                                                     MapRoundButton(
                                                         onClick = { openSearch(SearchPurpose.DESTINATION) },
                                                         size = 52,   // mniejsza, żeby nie konkurowała z wyszukiwarką; strzałka (cel) różni się od celownika (moja pozycja)
-                                                        color = Cockpit.AccentFill
+                                                        color = Cockpit.AccentFill,
+                                                        hint = "Dokąd jedziemy?"
                                                     ) {
                                                         Icon(AppIcon.Navigate, contentDescription = "Dokąd jedziemy?",
                                                             tint = Cockpit.OnAccent, modifier = Modifier.size(24.dp))
@@ -2699,7 +2824,7 @@ fun MapScreen(mapView: MapView) {
                                         val place = selectedPlace
                                         val cat = poiCategory
                                         if (place == null && cat != null && waypoints.isEmpty() && !drawMode) {
-                                            PoiPanel(
+                                            PanelEnter("poi") { PoiPanel(
                                                 category = cat,
                                                 places = poiResults.toList(),
                                                 loading = poiLoading,
@@ -2707,9 +2832,9 @@ fun MapScreen(mapView: MapView) {
                                                 from = nav.location,
                                                 onPick = { p -> rememberPlace(p); showPlace(p) },
                                                 onClose = { closeCategory() }
-                                            )
+                                            ) }
                                         } else if (place != null) {
-                                            PlaceCard(
+                                            PanelEnter("place") { PlaceCard(
                                                 place = place,
                                                 distanceFromMeM = nav.location?.let { Geo.distance(it, place.point) },
                                                 isFavorite = isFavorite(place),
@@ -2723,10 +2848,11 @@ fun MapScreen(mapView: MapView) {
                                                 onToggleFavorite = { toggleFavorite(place) },
                                                 onSetHome = { setHome(place) },
                                                 onSetWork = { setWork(place) },
-                                                onClose = { selectedPlace = null }
-                                            )
+                                                onClose = { selectedPlace = null },
+                                                onSetDestination = { setDestination(place) }
+                                            ) }
                                         } else if (waypoints.isNotEmpty()) {
-                                            DirectionsSheet(
+                                            PanelEnter("directions") { DirectionsSheet(
                                                 collapsed = sheetCollapsed,
                                                 onToggleCollapse = { sheetCollapsed = !sheetCollapsed },
                                                 route = route,
@@ -2765,9 +2891,9 @@ fun MapScreen(mapView: MapView) {
                                                         errorText = "Pętla zapisana w „Zapisane”"
                                                     }
                                                 }
-                                            )
+                                            ) }
                                         } else if (errorText != null || nav.message != null) {
-                                            BottomPanel {
+                                            PanelEnter("message") { BottomPanel {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Text(errorText ?: nav.message ?: "", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                                                         color = Cockpit.Danger, modifier = Modifier.weight(1f))
@@ -2779,7 +2905,7 @@ fun MapScreen(mapView: MapView) {
                                                                 .wrapContentHeight(Alignment.CenterVertically))
                                                     }
                                                 }
-                                            }
+                                            } }
                                         }
                                     }
 

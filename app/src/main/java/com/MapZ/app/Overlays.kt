@@ -93,6 +93,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.animation.core.tween
 import android.content.res.Configuration
 import androidx.compose.ui.unit.sp
 import java.text.SimpleDateFormat
@@ -103,18 +105,35 @@ import java.util.Locale
 // Drobne elementy
 // =====================================================================
 
+/**
+ * Podpowiedź z nazwą przycisku po długim naciśnięciu (dla przycisków z samą ikoną). Gdy [hint] jest null, nic nie dodaje.
+ * Długie naciśnięcie obsługuje TooltipBox, więc zwykłe stuknięcie dalej wywołuje przycisk.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun HintBox(hint: String?, content: @Composable () -> Unit) {
+    if (hint == null) { content(); return }
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(hint) } },
+        state = androidx.compose.material3.rememberTooltipState(),
+        content = content
+    )
+}
+
 /** Okrągły przycisk na mapie (jak w Mapach Google). */
 @Composable
 fun MapRoundButton(
     onClick: () -> Unit,
     size: Int = 52,
     color: Color = Cockpit.Panel,
+    hint: String? = null,
     content: @Composable () -> Unit
 ) {
     val source = remember { MutableInteractionSource() }
     // Styl Bursztyn: zaokrąglony kwadrat (jak przyciski na desce rozdzielczej) zamiast koła
     val radius = if (CockpitMode.amber) size * 0.47f else size / 2f
-    Surface(
+    HintBox(hint) { Surface(
         onClick = onClick,
         shape = cockpitRoundShape(size.toFloat()),
         color = color,
@@ -124,7 +143,7 @@ fun MapRoundButton(
     ) {
         // Głębia (jasna krawędź od góry, ciemna od dołu) i zapadanie się przy dotyku
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(radius.dp)) { content() }
-    }
+    } }
 }
 
 /**
@@ -244,7 +263,13 @@ fun ManeuverIcon(sign: Int, sizeDp: Int, color: Color = Color.White, kind: Int =
         (color.alpha * 255).toInt(), (color.red * 255).toInt(), (color.green * 255).toInt(), (color.blue * 255).toInt()
     )
     // Rondo: numer zjazdu (kind = ROUND_KIND + numer, jak w rampKind) wybiera kąt wyjazdu na ikonie
-    val roundExit = if (sign == Sign.ROUNDABOUT && kind >= CockpitManeuverIcons.ROUND_KIND) kind - CockpitManeuverIcons.ROUND_KIND else 0
+    // Kierunek z geometrii (kind > ROUND_DIR_KIND) to prawo/prosto/lewo = zjazd 1/2/3 na rondzie czteroramiennym
+    val roundExit = when {
+        sign != Sign.ROUNDABOUT -> 0
+        kind > CockpitManeuverIcons.ROUND_DIR_KIND -> kind - CockpitManeuverIcons.ROUND_DIR_KIND
+        kind >= CockpitManeuverIcons.ROUND_KIND -> kind - CockpitManeuverIcons.ROUND_KIND
+        else -> 0
+    }
     val bmp = remember(sign, px, argb, roundExit) { ManeuverIcons.bitmap(sign, px, argb, roundExit).asImageBitmap() }
     Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(sizeDp.dp))
 }
@@ -273,7 +298,8 @@ fun BrowseTop(
     onCategory: (PoiCategory) -> Unit = {},
     showCategoryChips: Boolean = false,
     recent: List<Place> = emptyList(),
-    onRecentPlace: (Place) -> Unit = {}
+    onRecentPlace: (Place) -> Unit = {},
+    collapsed: Boolean = false   // przy przesuwaniu mapy zostaje sama wyszukiwarka, rzędy skrótów chowają się
 ) {
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         val searchSource = remember { MutableInteractionSource() }
@@ -296,15 +322,20 @@ fun BrowseTop(
                 )
                 // Limonkowy „guzik” lupy z poświatą
                 Box(
-                    modifier = Modifier.padding(end = 10.dp).size(42.dp).drawBehind {
-                        drawCircle(Cockpit.AccentFill, size.minDimension / 2f)
-                    },
+                    modifier = Modifier.padding(end = 10.dp).size(42.dp)
+                        .background(Cockpit.AccentFill, cockpitRoundShape(42f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(AppIcon.Search, contentDescription = "Szukaj", tint = Cockpit.OnAccent, modifier = Modifier.size(22.dp))
                 }
             }
         }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !collapsed,
+            enter = androidx.compose.animation.fadeIn(motionEnter()) + androidx.compose.animation.expandVertically(),
+            exit = androidx.compose.animation.fadeOut(motionExit()) + androidx.compose.animation.shrinkVertically()
+        ) {
+        Column {
         Spacer(Modifier.height(10.dp))
         HScrollRow(spacing = 8.dp) {
             ChipButton(if (hasHome) "Dom" else "Ustaw dom", AppIcon.Home, onClick = onHome)
@@ -320,6 +351,8 @@ fun BrowseTop(
         if (showCategoryChips) {
             Spacer(Modifier.height(8.dp))
             CategoryChips(activeCategory, onCategory)
+        }
+        }
         }
     }
 }
@@ -340,7 +373,8 @@ fun PlaceCard(
     onToggleFavorite: () -> Unit,
     onSetHome: () -> Unit,
     onSetWork: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onSetDestination: (() -> Unit)? = null   // przy trasie: zmienia tylko cel (ostatni punkt), bez ruszania startu i przystanków
 ) {
     BottomPanel {
         Row(verticalAlignment = Alignment.Top) {
@@ -402,7 +436,57 @@ fun PlaceCard(
                 CockpitOutlineButton(onClick = onAddStop) {
                     Icon(AppIcon.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Przystanek")
+                    Text("Dodaj punkt pośredni")
+                }
+                if (onSetDestination != null) {
+                    CockpitOutlineButton(onClick = onSetDestination) {
+                        Icon(AppIcon.Route, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cel")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Karta miejsca stuknętego na mapie w czasie jazdy: dodanie punktu pośredniego albo zmiana celu (trasa przelicza się od razu).
+ * Bez „Start” i „Trasa”, bo nawigacja już trwa.
+ */
+@Composable
+fun NavPlaceCard(
+    place: Place,
+    distanceFromMeM: Double?,
+    onAddStop: () -> Unit,
+    onSetDestination: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        BottomPanel {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(place.name, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val info = listOfNotNull(
+                        distanceFromMeM?.let { formatDistanceShort(it) + " stąd" },
+                        place.detail.split(" · ").filter { it.isNotBlank() && !it.startsWith("Godziny:") }
+                            .joinToString(" · ").ifBlank { null }
+                    ).joinToString(" · ")
+                    if (info.isNotBlank()) {
+                        Text(info, fontSize = 14.sp, color = Cockpit.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                IconButton(onClick = onClose) { Icon(AppIcon.Close, contentDescription = "Zamknij", tint = Cockpit.Text) }
+            }
+            Spacer(Modifier.height(12.dp))
+            HScrollRow(spacing = 8.dp) {
+                CockpitStartButton(onAddStop, enabled = true, label = "Dodaj punkt pośredni", icon = AppIcon.Add)
+                CockpitOutlineButton(onClick = onSetDestination) {
+                    Icon(AppIcon.Route, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Cel")
                 }
             }
         }
@@ -530,7 +614,6 @@ fun NavigationOverlay(
     onDismissAlt: () -> Unit = {},
     onPanelHeight: (Int) -> Unit = {},
     onTopStack: (Int) -> Unit = {},
-    classic: Boolean = false,
     simSpeedKmh: Int = 60,
     onSimSpeed: (Int) -> Unit = {},
     stopLabel: String? = null,
@@ -542,21 +625,6 @@ fun NavigationOverlay(
     androidx.compose.material3.ProvideTextStyle(
         androidx.compose.material3.LocalTextStyle.current.merge(TextStyle(fontFeatureSettings = "tnum"))
     ) {
-        if (classic) {
-            ClassicNavigationOverlay(
-                progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
-                errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
-                hazardText = hazardText, hazardKind = hazardKind, hazardDistanceM = hazardDistanceM,
-                onMute = onMute, onOverview = onOverview, onRecenter = onRecenter, onFuel = onFuel,
-                onStop = onStop, delayNote = delayNote, rideMode = rideMode,
-                curveProfile = curveProfile, night = night,
-                recording = recording, recordedM = recordedM, onRecord = onRecord,
-                curveSeries = curveSeries, altitudeM = altitudeM,
-                lanes = lanes, altSavingMin = altSavingMin, onAcceptAlt = onAcceptAlt, onDismissAlt = onDismissAlt,
-                onPanelHeight = onPanelHeight, onTopStack = onTopStack,
-                trafficHindrance = trafficHindrance, extras = extras
-            )
-        } else {
             GmNavigationOverlay(
                 progress = progress, arrived = arrived, rerouting = rerouting, simulate = simulate,
                 errorText = errorText, muted = muted, following = following, speedKmh = speedKmh,
@@ -572,8 +640,24 @@ fun NavigationOverlay(
                 stopLabel = stopLabel,
                 trafficHindrance = trafficHindrance, extras = extras
             )
-        }
     }
+}
+
+/**
+ * Płynne pojawienie się panelu dolnego (karta miejsca, arkusz trasy, lista POI, komunikat): krótkie wsunięcie od dołu
+ * z rozjaśnieniem, zamiast nagłego „skoku”. Klucz [key] uruchamia animację ponownie, gdy panel zmienia się na inny.
+ */
+@Composable
+fun PanelEnter(key: Any?, content: @Composable () -> Unit) {
+    val progress = remember(key) { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(key) {
+        progress.animateTo(1f, tween(MotionTokens.PANEL_MS, easing = MotionTokens.easing))
+    }
+    val shift = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+    Box(Modifier.graphicsLayer {
+        alpha = progress.value
+        translationY = (1f - progress.value) * shift
+    }) { content() }
 }
 
 /**
@@ -583,6 +667,17 @@ fun NavigationOverlay(
 @Composable
 fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
     val state = rememberScrollState()
+    // Jednorazowe „zerknięcie”: gdy rząd się nie mieści, lekko przesuwa się i wraca, żeby było widać, że chipów jest więcej
+    var peeked by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state.maxValue) {
+        if (!peeked && state.maxValue > 0) {
+            peeked = true
+            kotlinx.coroutines.delay(500)
+            state.animateScrollTo(minOf(state.maxValue, 120), tween(350))
+            kotlinx.coroutines.delay(150)
+            state.animateScrollTo(0, tween(350))
+        }
+    }
     Box {
         Row(
             modifier = Modifier
@@ -590,7 +685,7 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
-                    val fade = 44.dp.toPx()
+                    val fade = 32.dp.toPx()
                     if (state.canScrollForward) {
                         // Delikatny zanik na prawej krawędzi zamiast przycisku „dalej”, który zasłaniał ostatni chip
                         drawRect(

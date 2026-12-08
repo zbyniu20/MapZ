@@ -84,7 +84,26 @@ object MapLayers {
             PropertyFactory.circleBlur(0.8f)
         )
 
+    const val PINNED_SOURCE = "pinned-poi-src"
+    const val PINNED_LAYER = "pinned-poi"
+    const val PINNED_MIN_ZOOM = 14f
+
     fun addAppLayers(style: Style) {
+        // Stałe ikony wybranych kategorii (apteki, bankomaty, noclegi…): dodane jako pierwsze, więc leżą POD trasą
+        // i jej obwódką (nie zasłaniają jej); klikalne przez zapytanie o warstwę PINNED_LAYER
+        style.addSource(GeoJsonSource(PINNED_SOURCE))
+        PoiCategory.values().forEach { style.addImage("pinned-${it.name}", CockpitMarker.poiBadge(72, it.glyph)) }
+        style.addLayer(
+            SymbolLayer(PINNED_LAYER, PINNED_SOURCE).withProperties(
+                PropertyFactory.iconImage(Expression.concat(Expression.literal("pinned-"), Expression.get("cat"))),
+                PropertyFactory.iconAllowOverlap(false),
+                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.iconPadding(4f),
+                PropertyFactory.iconSize(Expression.interpolate(
+                    Expression.linear(), Expression.zoom(),
+                    Expression.stop(14, 0.6f), Expression.stop(17, 0.85f)))
+            ).also { it.minZoom = PINNED_MIN_ZOOM }
+        )
         // Trasa alternatywna: szara, pod główną
         style.addSource(GeoJsonSource(ALT_SOURCE))
         // Alternatywy są cieńsze i wyblakłe od wybranej trasy (ta ma obwódkę 14 i linię 10). Jasna obwódka zamiast
@@ -528,7 +547,7 @@ object MapLayers {
             )
         )
         // Strzałka pokazująca kierunek jazdy (obraca się razem z Tobą)
-        style.addImage("me-puck", ManeuverIcons.navChevron(96))
+        style.addImage("me-puck", CockpitMarker.puck(96))
         style.addLayer(
             SymbolLayer(ME_ARROW_LAYER, ME_SOURCE).withProperties(
                 PropertyFactory.iconImage("me-puck"),
