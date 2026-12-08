@@ -525,7 +525,7 @@ fun SettingsScreen(
             val versionLabel = remember {
                 runCatching {
                     val pi = aboutContext.packageManager.getPackageInfo(aboutContext.packageName, 0)
-                    "${pi.versionName} (kod ${pi.longVersionCode})"
+                    "${pi.versionName} (kod ${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pi)})"
                 }.getOrDefault("nieznana")
             }
             Text(

@@ -83,17 +83,17 @@ object RouteBubbles {
         val fg: Int
         val sub: Int
         val border: Int
-            if (selected) {
-                bg = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()      // limonka MapZ Cockpit / bursztyn
-                fg = 0xFF141A06.toInt()
-                sub = 0xFF3A4A10.toInt()
-                border = 0xFF141A06.toInt()
-            } else {
-                bg = 0xF21C1F24.toInt()      // grafit
-                fg = 0xFFFFFFFF.toInt()
-                sub = 0xFFA9AEB5.toInt()
-                border = 0xFF3A3F46.toInt()
-            }
+        if (selected) {
+            bg = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()      // limonka MapZ Cockpit / bursztyn
+            fg = 0xFF141A06.toInt()
+            sub = 0xFF3A4A10.toInt()
+            border = 0xFF141A06.toInt()
+        } else {
+            bg = 0xF21C1F24.toInt()      // grafit
+            fg = 0xFFFFFFFF.toInt()
+            sub = 0xFFA9AEB5.toInt()
+            border = 0xFF3A3F46.toInt()
+        }
 
         val timeFont = font(context, R.font.barlow_condensed_bold, Typeface.DEFAULT_BOLD)
         val labelFont = font(context, R.font.inter_medium, Typeface.DEFAULT)
