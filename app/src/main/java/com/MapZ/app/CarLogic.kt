@@ -18,17 +18,6 @@ import kotlin.math.pow
 internal object CarNight {
     fun resolve(theme: String, timeMs: Long, lat: Double?, lon: Double?, fallbackHour: Int): Boolean =
         SunTimes.isDark(theme, timeMs, lat?.let { Math.round(it * 2) / 2.0 }, lon?.let { Math.round(it * 2) / 2.0 }, fallbackHour)
-
-    /**
-     * Noc na ekranie auta. „Jasny”/„Ciemny” w Ustawieniach wygrywa zawsze. W trybie „Auto” ciemno jest, gdy host Android Auto
-     * mówi „noc” ALBO słońce już zaszło: wiele radioodtwarzaczy nigdy nie wysyła sygnału nocy ([hostDark] = false), a jasna
-     * mapa w nocy oślepia. Koszt: listy i okna rysowane przez hosta mogą zostać jasne przy ciemnej mapie.
-     */
-    fun carDark(theme: String, hostDark: Boolean?, sunDark: Boolean): Boolean = when (theme) {
-        "dark" -> true
-        "light" -> false
-        else -> hostDark == true || sunDark
-    }
 }
 
 /**

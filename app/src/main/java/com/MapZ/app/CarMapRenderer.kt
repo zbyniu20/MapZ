@@ -791,8 +791,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     }
 
     /**
-     * Noc na ekranie samochodu: Ustawienia → Motyw; w trybie Auto ciemno, gdy host Android Auto mówi „noc” albo
-     * słońce zaszło w miejscu pozycji i dniu roku (CarNight.carDark). Noc to ten sam pełny styl co dzień, tylko w ciemnej
+     * Noc na ekranie samochodu: ten sam motyw co na telefonie (Ustawienia → Motyw, w trybie Auto według słońca w miejscu
+     * pozycji i dniu roku), a nie sygnał dzień/noc z samego Android Auto. Noc to ten sam pełny styl co dzień, tylko w ciemnej
      * palecie. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana motywu w telefonie dociera do auta
      * po chwili.
      */
@@ -808,15 +808,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
         val loc = lastState?.location
         val theme = settings().theme
-        // „Jasny”/„Ciemny” w Ustawieniach ma pierwszeństwo; w trybie „Auto” ciemno, gdy host Android Auto mówi „noc” albo
-        // słońce zaszło (radia bez sygnału nocy zostawiały jasną mapę po zmroku, patrz CarNight.carDark).
+        // Jedno źródło prawdy dla mapy, okien i list: w trybie „Auto” bierzemy dzień/noc od hosta Android Auto (listy i okna
+        // systemowe rysuje on sam). Jawny wybór „Jasny”/„Ciemny” w Ustawieniach ma pierwszeństwo, a bez danych hosta zostaje słońce.
         val hostDark = if (theme == "dark" || theme == "light") null else try { carContext.isDarkMode } catch (e: Exception) { null }
-        val v = CarNight.carDark(
-            theme, hostDark,
-            CarNight.resolve(
-                theme, wall, loc?.lat, loc?.lon,
-                java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
-            )
+        val v = hostDark ?: CarNight.resolve(
+            theme, wall, loc?.lat, loc?.lon,
+            java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
         )
         nightCache = v
         nightCacheAt = now

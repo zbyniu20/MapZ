@@ -163,18 +163,4 @@ class CarLogicTest {
         assertEquals(0, CarManeuverMap.roundaboutExit("Skręć w lewo na Dorpsstraat"))
         assertEquals(0, CarManeuverMap.roundaboutExit(null))
     }
-
-    @Test fun carDark_autoFollowsHostOrSun() {
-        // radio bez sygnału nocy (host = false), ale słońce zaszło: ciemno
-        assertTrue(CarNight.carDark("auto", false, true))
-        assertTrue(CarNight.carDark("auto", null, true))
-        // host mówi noc, słońce jeszcze nie zaszło (tunel, zachmurzenie): ciemno
-        assertTrue(CarNight.carDark("auto", true, false))
-        assertFalse(CarNight.carDark("auto", false, false))
-    }
-
-    @Test fun carDark_explicitThemeWins() {
-        assertFalse(CarNight.carDark("light", true, true))
-        assertTrue(CarNight.carDark("dark", false, false))
-    }
 }
