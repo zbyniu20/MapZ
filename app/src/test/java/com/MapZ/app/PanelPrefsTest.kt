@@ -30,4 +30,13 @@ class PanelPrefsTest {
         assertEquals("12:30 · jazda 0 min", PanelInfo.line(all, "12:30", null, null, 0L))
         assertNull(PanelInfo.line(emptySet(), "12:30", 80, 5f, 0L))
     }
+
+    @Test fun landscapeLeftPad_markerNearCentreButClearOfColumn() {
+        // 2000 px, kolumna 46% + 160 px wycięcia i marginesu: krawędź 1080, +40 px luzu = 1120, margines = 240 (znacznik ok. 56%)
+        assertEquals(240.0, PanelPrefsLogic.landscapeLeftPadPx(2000.0, 0.46f, 160.0, 40.0), 1e-6)
+        // wąska kolumna bez wycięcia: krawędź 732 + 40 < środek, znacznik dokładnie w środku
+        assertEquals(0.0, PanelPrefsLogic.landscapeLeftPadPx(2000.0, 0.36f, 12.0, 40.0), 1e-6)
+        // szeroka kolumna (60%): krawędź 1212 + 40 = 1252, margines = 2·1252 − 2000 = 504
+        assertEquals(504.0, PanelPrefsLogic.landscapeLeftPadPx(2000.0, 0.60f, 12.0, 40.0), 1e-6)
+    }
 }

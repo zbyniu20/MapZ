@@ -1211,6 +1211,7 @@ fun MapScreen(mapView: MapView) {
     // Kompas (pokazuje się, gdy mapa jest obrócona): zawsze w wolnym, widocznym miejscu,
     // a nie pod okrągłymi przyciskami po prawej
     val statusTopPx = WindowInsets.statusBars.getTop(density)
+    val cutoutLeftPx = WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr)   // lewa kolumna paneli (GmNav) zaczyna się za wycięciem
     val curveBottomPx = CurveLayout.bottomPx   // 0 = pasek krzywizny niewidoczny
     LaunchedEffect(map, nav.navigating, orientationNow, topPanelPx, statusTopPx, curveBottomPx) {
         val m = map ?: return@LaunchedEffect
@@ -2245,8 +2246,11 @@ fun MapScreen(mapView: MapView) {
         var bottomPadding = 0.0
         var leftPadding = 0.0
         if (!portraitNow && nav.navigating) {
-            // Poziomo: lewa kolumna (46% szerokości) jest zajęta, znacznik na środku prawej części
-            leftPadding = mapView.width * 0.46 + with(density) { 24.dp.toPx() }.toDouble()
+            // Poziomo: lewa kolumna jest zajęta; znacznik jak najbliżej środka ekranu, tuż za jej krawędzią
+            leftPadding = PanelPrefsLogic.landscapeLeftPadPx(
+                mapView.width.toDouble(), PanelPrefsLogic.widthFraction(settings.panelSize),
+                cutoutLeftPx + with(density) { 12.dp.toPx() }.toDouble(), with(density) { 40.dp.toPx() }.toDouble()
+            )
             topPadding = pxPerCm * 2.0
         }
         if (portraitNow && navPanelPx > 0 && nav.navigating) {

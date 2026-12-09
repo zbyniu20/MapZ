@@ -360,10 +360,18 @@ fun GmNavigationOverlay(
         )
     } else null
     // Postęp trasy (przejechany dystans do całości) na górnej krawędzi dolnego panelu
+    // Po przeliczeniu trasy (zjazd z drogi, szybsza trasa) alongM liczy się od nowa, więc pasek liczymy od początku podróży:
+    // przejechane na poprzednich trasach + na obecnej, do całości. Stan: [przejechane wcześniej, ostatni alongM, numer trasy].
+    val tripBase = remember { doubleArrayOf(0.0, 0.0, -1.0) }
     val tripTarget = progress?.let {
-        val total = it.alongM + it.remainingM
-        if (total > 0.0) (it.alongM / total).toFloat() else 0f
-    } ?: 0f
+        val gen = NavSession.currentRouteGen().toDouble()
+        if (tripBase[2] >= 0.0 && gen != tripBase[2]) tripBase[0] += tripBase[1]
+        tripBase[1] = it.alongM
+        tripBase[2] = gen
+        val done = tripBase[0] + it.alongM
+        val total = done + it.remainingM
+        if (total > 0.0) (done / total).toFloat() else 0f
+    } ?: run { tripBase[0] = 0.0; tripBase[1] = 0.0; tripBase[2] = -1.0; 0f }
     val tripAnim = animateFloatAsState(tripTarget.coerceIn(0f, 1f), spring(dampingRatio = 1f, stiffness = 30f), label = "trip")
 
     BoxWithConstraints(

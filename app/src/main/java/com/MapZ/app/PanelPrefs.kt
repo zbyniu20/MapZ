@@ -17,6 +17,17 @@ object PanelPrefsLogic {
 
     fun widthFraction(size: String): Float = if (size == "small") SMALL_FRACTION else NORMAL_FRACTION
 
+    /**
+     * Lewy margines kamery w poziomie. Znacznik ma stać jak najbliżej środka ekranu (tak jak w aucie), ale nie pod lewą
+     * kolumną paneli: x = max(środek, prawa krawędź kolumny + [gapPx]). Margines „przesuwa” środek widoku o połowę
+     * swojej wartości, więc leftPad = 2·x − szerokość.
+     */
+    fun landscapeLeftPadPx(widthPx: Double, columnFraction: Float, columnInsetPx: Double, gapPx: Double): Double {
+        val columnRight = widthPx * columnFraction + columnInsetPx
+        val x = maxOf(widthPx / 2.0, columnRight + gapPx)
+        return (2.0 * x - widthPx).coerceAtLeast(0.0)
+    }
+
     /** Przezroczystość z ustawień (procenty) jako ułamek 0,6-1; mniej niż 60% robi panel nieczytelnym. */
     fun opacity(percent: Int): Float = percent.coerceIn(60, 100) / 100f
 
