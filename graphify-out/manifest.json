@@ -1,1147 +1,1147 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1796631987.9443803,
-    "seen": 1796631991.4829268,
-    "ast_hash": "0577128d954f922fc041bd43da731550",
+    "mtime": 1796848867.0873907,
+    "seen": 1796859847.4340577,
+    "ast_hash": "3574e45e8b3a5c1c77c223a106282974",
     "semantic_hash": ""
   },
   "build.gradle.kts": {
-    "mtime": 1793008601.055,
-    "seen": 1794811287.2363262,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.434172,
     "ast_hash": "f49e4fcefdb4de67e72283440b2f3b75",
     "semantic_hash": "f49e4fcefdb4de67e72283440b2f3b75"
   },
   "gradlew": {
-    "mtime": 1793008598.187,
-    "seen": 1794811287.2363284,
+    "mtime": 1796848867.1146696,
+    "seen": 1796859847.4342158,
     "ast_hash": "266606e78242737ef3da02a80ea0564d",
     "semantic_hash": "266606e78242737ef3da02a80ea0564d"
   },
   "settings.gradle.kts": {
-    "mtime": 1793008599.24,
-    "seen": 1794811287.236331,
+    "mtime": 1796848867.1804168,
+    "seen": 1796859847.4342167,
     "ast_hash": "e43f9ef66e107e6d1f97632d98444aef",
     "semantic_hash": "e43f9ef66e107e6d1f97632d98444aef"
   },
   "CLAUDE.md": {
-    "mtime": 1796713769.0036664,
-    "seen": 1796713788.758805,
-    "ast_hash": "60f06e303b9788cbd3873a2d43392af5",
+    "mtime": 1796848867.0871508,
+    "seen": 1796859847.4342175,
+    "ast_hash": "6d23ba8b908d46a2a94cc16cb263ec0c",
     "semantic_hash": ""
   },
   ".claude/settings.json": {
-    "mtime": 1794811911.8941848,
-    "seen": 1794811954.791019,
-    "ast_hash": "4ba9222ea31933b30192094386af1fe0",
+    "mtime": 1796848867.0863998,
+    "seen": 1796859847.4340472,
+    "ast_hash": "0ae4a66cae81707d93b23e36dc84e55e",
     "semantic_hash": ""
   },
   "app/src/main/ic_launcher-playstore.png": {
-    "mtime": 1793175634.811,
-    "seen": 1794811954.7911367,
+    "mtime": 1796848867.0875967,
+    "seen": 1796859847.4342215,
     "ast_hash": "fbc815035a97ffb6b4885a849b07b7e7",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-hdpi/ic_launcher.webp": {
-    "mtime": 1793175635.016,
-    "seen": 1794811954.7911384,
+    "mtime": 1796848867.1115162,
+    "seen": 1796859847.4342222,
     "ast_hash": "a8aaead7f6f3e71d58926662a79d97bb",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-hdpi/ic_launcher_foreground.webp": {
-    "mtime": 1793175634.981,
-    "seen": 1794811954.7911396,
+    "mtime": 1796848867.111588,
+    "seen": 1796859847.4342232,
     "ast_hash": "4a04603e7a1624e629e448af3eb1fb8b",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-hdpi/ic_launcher_round.webp": {
-    "mtime": 1793175635.166,
-    "seen": 1794811954.791141,
+    "mtime": 1796848867.111588,
+    "seen": 1796859847.434224,
     "ast_hash": "e1d34aa89930345255b05647df9819cd",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-mdpi/ic_launcher.webp": {
-    "mtime": 1793175634.831,
-    "seen": 1794811954.7911427,
+    "mtime": 1796848867.111588,
+    "seen": 1796859847.4342248,
     "ast_hash": "c09ac57f52352c1d4c2b34a27fccc6d1",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-mdpi/ic_launcher_foreground.webp": {
-    "mtime": 1793175635.491,
-    "seen": 1794811954.791144,
+    "mtime": 1796848867.1116335,
+    "seen": 1796859847.434226,
     "ast_hash": "11b621eeed438cd14ddf37774f20815d",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-mdpi/ic_launcher_round.webp": {
-    "mtime": 1793175634.846,
-    "seen": 1794811954.7911453,
+    "mtime": 1796848867.1116335,
+    "seen": 1796859847.434227,
     "ast_hash": "b04d28b868080e9cb50837d1447a462f",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xhdpi/ic_launcher.webp": {
-    "mtime": 1793175635.099,
-    "seen": 1794811954.7911468,
+    "mtime": 1796848867.1116335,
+    "seen": 1796859847.434228,
     "ast_hash": "c18253981130d907f860a924b12a89ee",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.webp": {
-    "mtime": 1793175635.078,
-    "seen": 1794811954.7911482,
+    "mtime": 1796848867.1116767,
+    "seen": 1796859847.434229,
     "ast_hash": "4d6072464efe3ee8760d985634a2bc4d",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp": {
-    "mtime": 1793175635.003,
-    "seen": 1794811954.7911499,
+    "mtime": 1796848867.1116767,
+    "seen": 1796859847.4342299,
     "ast_hash": "09510cbcc944ce6625b08ed6a5229b31",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxhdpi/ic_launcher.webp": {
-    "mtime": 1793175634.881,
-    "seen": 1794811954.791151,
+    "mtime": 1796848867.1116767,
+    "seen": 1796859847.4342306,
     "ast_hash": "77cfc253843f805a910c36af4c33e535",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.webp": {
-    "mtime": 1793175635.298,
-    "seen": 1794811954.7911525,
+    "mtime": 1796848867.1117358,
+    "seen": 1796859847.4342313,
     "ast_hash": "6c17d931dfdf3a4c9b1f2bacaa1bb41c",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp": {
-    "mtime": 1793175635.456,
-    "seen": 1794811954.791154,
+    "mtime": 1796848867.1117358,
+    "seen": 1796859847.434232,
     "ast_hash": "2e6d46bf07c8221e20c423cd27ca5a2d",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp": {
-    "mtime": 1793175635.151,
-    "seen": 1794811954.7911558,
+    "mtime": 1796848867.1117358,
+    "seen": 1796859847.4342332,
     "ast_hash": "deeb8b120fe3dd4fa0b0638f71d92933",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp": {
-    "mtime": 1793175635.421,
-    "seen": 1794811954.791157,
+    "mtime": 1796848867.1118124,
+    "seen": 1796859847.434234,
     "ast_hash": "dcf41689a55e2343e24594449880e3c6",
     "semantic_hash": ""
   },
   "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp": {
-    "mtime": 1793175634.938,
-    "seen": 1794811954.7911582,
+    "mtime": 1796848867.1118124,
+    "seen": 1796859847.4342346,
     "ast_hash": "24e41448629f5d5a094587d051a23668",
     "semantic_hash": ""
   },
   "docs/superpowers/plans/2026-11-16-licznik-tarcza.md": {
-    "mtime": 1794851002.4909022,
-    "seen": 1794912210.9724045,
+    "mtime": 1796848867.1143212,
+    "seen": 1796859847.4342198,
     "ast_hash": "b9478e6614939b695cd10cde7f5e7bdc",
     "semantic_hash": ""
   },
   "docs/superpowers/specs/2026-11-16-licznik-tarcza-design.md": {
-    "mtime": 1794850930.9384491,
-    "seen": 1794912210.9724064,
+    "mtime": 1796848867.1143212,
+    "seen": 1796859847.4342206,
     "ast_hash": "478887dc6c51301a09c09508008b0636",
     "semantic_hash": ""
   },
   "app/src/androidTest/java/com/MapZ/app/ExampleInstrumentedTest.kt": {
-    "mtime": 1794922691.277,
-    "seen": 1794926609.4767277,
+    "mtime": 1796848867.0874898,
+    "seen": 1796859847.43406,
     "ast_hash": "9ffa146c173f6735deddd13210c0d94a",
     "semantic_hash": ""
   },
   "app/src/androidTest/java/com/MapZ/app/NavSessionInstrumentedTest.kt": {
-    "mtime": 1794922692.407,
-    "seen": 1794926609.4767313,
+    "mtime": 1796848867.0875177,
+    "seen": 1796859847.434061,
     "ast_hash": "c5d513cd1dc44007b3a3e2bbb8a12f4b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/AppIcons.kt": {
-    "mtime": 1796625782.7018824,
-    "seen": 1796626317.3876522,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340641,
     "ast_hash": "cc766d91dd14b26ef5d48c86a9cdfc69",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/BeaconText.kt": {
-    "mtime": 1794922722.494,
-    "seen": 1794926609.476737,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340682,
     "ast_hash": "35d0ddcebd0975ed5cf2043628eb5d22",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarHud.kt": {
-    "mtime": 1796714900.6067784,
-    "seen": 1796715131.6749282,
-    "ast_hash": "11b1835ec77f26f997439083c9ded1ff",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340763,
+    "ast_hash": "50817f3ac0f78b7acb96324e1f3cead8",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarMapRenderer.kt": {
-    "mtime": 1796715085.6644015,
-    "seen": 1796715131.6749358,
-    "ast_hash": "218a601de936e72d4a3056612fc56e8a",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340806,
+    "ast_hash": "8fc01c89a384bb52c70ca0c202f524cb",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Cockpit.kt": {
-    "mtime": 1795006739.5995398,
-    "seen": 1795008749.4219174,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434082,
     "ast_hash": "a8d393f595e2374fd1928936529d25ee",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitControls.kt": {
-    "mtime": 1795006941.957356,
-    "seen": 1795008749.4219189,
-    "ast_hash": "9c4116d62d9a3256dce79fbcb2060448",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434083,
+    "ast_hash": "56e947fcddbc43070bb384013e9f6449",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitDialogs.kt": {
-    "mtime": 1796713671.04121,
-    "seen": 1796713788.7585611,
-    "ast_hash": "8b0f221999eaaa71cf35da0eb98a5e51",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434084,
+    "ast_hash": "065d94a027e7d6146c88b6d0785e7c71",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitFx.kt": {
-    "mtime": 1796623306.9978976,
-    "seen": 1796623646.736346,
-    "ast_hash": "c7bee584bad2c55d1e76db1ab621114a",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434085,
+    "ast_hash": "c4096cab5141945a4eb2cdeff9b2556e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitManeuverIcons.kt": {
-    "mtime": 1796709827.5788777,
-    "seen": 1796710618.1617813,
-    "ast_hash": "0467f237f199f46fc8446bb1e808ec5d",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340856,
+    "ast_hash": "58918464652b17c59b7394e3718b029d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitMarker.kt": {
-    "mtime": 1796712878.5187585,
-    "seen": 1796713343.6042695,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340866,
     "ast_hash": "728313db123504f088a03a60e28a6cb6",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CockpitStates.kt": {
-    "mtime": 1796713671.0447123,
-    "seen": 1796713788.7585676,
-    "ast_hash": "bff33ccc97a96e5977fc0915cab65908",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340878,
+    "ast_hash": "342975ee88c0d06420fcd2354d8e7262",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CurveProfile.kt": {
-    "mtime": 1796144596.9401927,
-    "seen": 1796145304.5903404,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340885,
     "ast_hash": "1e81b7bc121a238d9e5037c026ba86c8",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CurveStrip.kt": {
-    "mtime": 1796627647.575564,
-    "seen": 1796627755.5632584,
-    "ast_hash": "68a8011a614a38b89e1dafe129cf967f",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340892,
+    "ast_hash": "59768d5d52e54be2389c7bd11dda07f4",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Extras.kt": {
-    "mtime": 1796627647.5745628,
-    "seen": 1796627755.5632634,
-    "ast_hash": "b28be82b8b33e99a7267d240718b4172",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434092,
+    "ast_hash": "8ee15af1049af3b2a7e5869412676813",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FeatureScreens.kt": {
-    "mtime": 1796713671.0442078,
-    "seen": 1796713788.7585773,
-    "ast_hash": "c71a449a82ef3a3f7ad614c6d52a8436",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340928,
+    "ast_hash": "fe42a4c349bc11a76b14583b9348df70",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Features.kt": {
-    "mtime": 1796712823.9458487,
-    "seen": 1796713343.6042826,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340942,
     "ast_hash": "7e3d43ba820ee8777e5e9909dbe9f6fa",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FuelTile.kt": {
-    "mtime": 1794922780.267,
-    "seen": 1794926609.4767842,
-    "ast_hash": "56e936a75a752dc7a38f91053b12cb6f",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434098,
+    "ast_hash": "b48b42e9c0b13e6284242013862ff811",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/GmNav.kt": {
-    "mtime": 1796713311.553111,
-    "seen": 1796713343.6042945,
-    "ast_hash": "f5bb5c741e7f297c43881ddba5690a5e",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434101,
+    "ast_hash": "9745ae8039e5268aa11fde1c131f627d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Gpx.kt": {
-    "mtime": 1796050327.3625429,
-    "seen": 1796051647.2939906,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434102,
     "ast_hash": "bf92741ee71115c44f67d88654efd54b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MainActivity.kt": {
-    "mtime": 1796128622.8992634,
-    "seen": 1796128719.4352193,
-    "ast_hash": "86a4dbe03a90decd977ef65aa3e26ad0",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434104,
+    "ast_hash": "cb66dc75192baf3694246f8c8477ffa7",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/ManeuverCarpet.kt": {
-    "mtime": 1794922796.72,
-    "seen": 1794926609.476794,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341052,
     "ast_hash": "63b923a05d79f18fd37d388650a9c668",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/ManeuverIcons.kt": {
-    "mtime": 1796713568.090756,
-    "seen": 1796713788.7585995,
-    "ast_hash": "593705fbd217748216cda1d17c689e01",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341059,
+    "ast_hash": "51bcf8fb3af0cde843e4594c89aa646d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapDialogs.kt": {
-    "mtime": 1796050675.9753482,
-    "seen": 1796051647.2939997,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341066,
     "ast_hash": "da0067a36a056c9f4a5460a6cecedafc",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapDrawer.kt": {
-    "mtime": 1796713671.0422094,
-    "seen": 1796713788.7586024,
-    "ast_hash": "29d71cdb2bd8b68b8fde63e5c27d5000",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341073,
+    "ast_hash": "d4aad5151da5ff39af8f3485595f7a57",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapLayers.kt": {
-    "mtime": 1796713609.0989094,
-    "seen": 1796713788.7586038,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341083,
     "ast_hash": "78cae55feda774351737ff2b2359db53",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapMath.kt": {
-    "mtime": 1796712554.6359887,
-    "seen": 1796713343.6043084,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.434109,
     "ast_hash": "c8cb725de05734dfd85a1e274353cabb",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapScreen.kt": {
-    "mtime": 1796713756.8477798,
-    "seen": 1796713788.7586071,
-    "ast_hash": "c92ad186310d624fcd763d83a3f70560",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341097,
+    "ast_hash": "cf8979545d199c0b7193d5aafe2f344c",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapScreenEffects.kt": {
-    "mtime": 1796710457.9696434,
-    "seen": 1796710618.1618252,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341104,
     "ast_hash": "377bb6d0f1b7974fcb7fa3cabb255219",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapStyleTweaks.kt": {
-    "mtime": 1796714965.9443,
-    "seen": 1796715131.6750162,
-    "ast_hash": "3adfbabb7a1567a3d140f405fe4c8cb2",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.434111,
+    "ast_hash": "1a305f2b0a140e17ad749b6c8471d98a",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Motion.kt": {
-    "mtime": 1796623872.7938974,
-    "seen": 1796624307.6979935,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.434113,
     "ast_hash": "647ee749c3ee1bd099e9a17bad0f759b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MotoCarApp.kt": {
-    "mtime": 1796715035.536512,
-    "seen": 1796715131.6750212,
-    "ast_hash": "23f7ea7c8905fdecd46fa70474c4d369",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341137,
+    "ast_hash": "39620695280444d162eb227a050f70e1",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MotoTheme.kt": {
-    "mtime": 1795007167.2959237,
-    "seen": 1795008749.4219644,
-    "ast_hash": "8960e2c2377f9c4e5aa3f31928a01eb4",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341145,
+    "ast_hash": "a2d23cd280ab49745e66608b71deedf6",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavForegroundService.kt": {
-    "mtime": 1796710492.926216,
-    "seen": 1796710618.1618369,
-    "ast_hash": "4df505a3de78650c57a0065605724cb5",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341164,
+    "ast_hash": "564dedcb1e1605218e4d0ddfe97b9f53",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavSession.kt": {
-    "mtime": 1796713982.9466503,
-    "seen": 1796714048.6944096,
-    "ast_hash": "60b6675e919d45d1a74e35b4fda5cb91",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341168,
+    "ast_hash": "48704687db3272f47b991a2b18388b4e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavText.kt": {
-    "mtime": 1796623366.4338791,
-    "seen": 1796623646.7364025,
-    "ast_hash": "1054b546f87efd3e5148a65321458880",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341176,
+    "ast_hash": "ad0412fd7b52e184c27cb364049f6b34",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavigationEngine.kt": {
-    "mtime": 1796713001.6019015,
-    "seen": 1796713343.60433,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341195,
     "ast_hash": "b57b25031ee7df448d4e78fe891181a3",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Net.kt": {
-    "mtime": 1795002681.4572477,
-    "seen": 1795003181.5860975,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341214,
     "ast_hash": "494dea1e29d7c92c76077acda028127b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/OfflineMaps.kt": {
-    "mtime": 1796050971.301234,
-    "seen": 1796051647.2940319,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341223,
     "ast_hash": "7b1ffbf20c39544be722e4043537c404",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Overlays.kt": {
-    "mtime": 1796713756.8457766,
-    "seen": 1796713788.7586353,
-    "ast_hash": "5d4809fe4f8de9e2e6d76a5ff244d69e",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341238,
+    "ast_hash": "d9780bf68df7c81b2c44b061fe73bed9",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/PlaceSearch.kt": {
-    "mtime": 1796052388.1374767,
-    "seen": 1796052815.2439344,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341264,
     "ast_hash": "f113bb1eabdbeaa1f9658dedb2fc04ee",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RouteApi.kt": {
-    "mtime": 1796711093.2671592,
-    "seen": 1796711162.0455685,
-    "ast_hash": "bf09bddd5c4a33b7d677b5b8ed7a6f57",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341278,
+    "ast_hash": "1bceac79d3ac8b055749272e36f62c07",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RouteBubbles.kt": {
-    "mtime": 1796713558.033064,
-    "seen": 1796713788.7586434,
-    "ast_hash": "56e6a797ff15cdc34687d0b43c93d128",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341285,
+    "ast_hash": "4422241982573854b67a3be9a1c3852d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RouteCalcCache.kt": {
-    "mtime": 1794922935.46,
-    "seen": 1794926609.476851,
-    "ast_hash": "1bf2166dd25fb988292ed6741fa9c4ae",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341295,
+    "ast_hash": "b4fe21de7c7cea7c506193b3e16eb5f9",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RouteGradient.kt": {
-    "mtime": 1796713558.0315003,
-    "seen": 1796713788.7586467,
-    "ast_hash": "ec0a4218de7c02892d79262f89791dfa",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.434131,
+    "ast_hash": "e6a735b989975c947e31291a6f3a8700",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Screens.kt": {
-    "mtime": 1796052575.218344,
-    "seen": 1796052815.2439423,
-    "ast_hash": "578be7f2fefa38f96de6058b0125fc51",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341335,
+    "ast_hash": "0011284ec0215e09a55cdfd974b1972d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/ServerConfig.kt": {
-    "mtime": 1795001411.8973815,
-    "seen": 1795001489.8494928,
-    "ast_hash": "82ea306660a517bd964148f44e2675f7",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341342,
+    "ast_hash": "19624b35a7ecce85a0622bf4c27f48a5",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SmoothFollower.kt": {
-    "mtime": 1796143686.138966,
-    "seen": 1796145304.5904179,
-    "ast_hash": "5b6d54c5775368c2557d8b78816b0068",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341364,
+    "ast_hash": "2004879b5f5ced63140edc77e08d0b86",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SplashIntro.kt": {
-    "mtime": 1795008164.436613,
-    "seen": 1795008749.4219964,
-    "ast_hash": "a579d6a0f3fc2457220b92e302a49b45",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341393,
+    "ast_hash": "ccf039b3e5d06aa55d033a3e78761c42",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Storage.kt": {
-    "mtime": 1796715085.6634002,
-    "seen": 1796715131.6750681,
-    "ast_hash": "ac04efb990dbff32e2b10b24d3dafd06",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.43414,
+    "ast_hash": "ceea091b97b75309bc2a1509f9ad31ee",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/TomTomSearch.kt": {
-    "mtime": 1795690302.1765168,
-    "seen": 1795690659.0944924,
-    "ast_hash": "fed872b4934b19af3bb3cbec50bf24cf",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341419,
+    "ast_hash": "2913288ddcdcb3b1b3a293a67e31ed27",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/VoiceGuide.kt": {
-    "mtime": 1796128573.8367646,
-    "seen": 1796128719.4352825,
-    "ast_hash": "4e09bdfd5cc96eb1983d7d294623965a",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341445,
+    "ast_hash": "8fcabd476b7d12c2136ae75ce73e6cbd",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/AnnouncementPlannerTest.kt": {
-    "mtime": 1796709939.1329193,
-    "seen": 1796710618.1618888,
-    "ast_hash": "5181fb88e7848829684b6b930b22c992",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341474,
+    "ast_hash": "8fb08024435a150dfab7f26ef67f3cde",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/BeaconTextTest.kt": {
-    "mtime": 1794922934.838,
-    "seen": 1794926609.476885,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.434148,
     "ast_hash": "e0e753288c87c28e99966d4f6183d1b6",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/ExampleUnitTest.kt": {
-    "mtime": 1796051124.6227715,
-    "seen": 1796051647.2940767,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341555,
     "ast_hash": "6e04c4e3d7095f8db5585518418d95e4",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/MapMathTest.kt": {
-    "mtime": 1795686717.471286,
-    "seen": 1795686959.3022935,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341588,
     "ast_hash": "3c15cab15181c01dd31dfd731e76101a",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/NavigationEngineTest.kt": {
-    "mtime": 1796128559.8336828,
-    "seen": 1796128719.4353046,
-    "ast_hash": "52b3fb713d35566810a7053ade9fbbf9",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341607,
+    "ast_hash": "cf5e27adc0f7048de12712eb9299dc7e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CameraTile.kt": {
-    "mtime": 1794996757.1978533,
-    "seen": 1794997773.719325,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340737,
     "ast_hash": "4300f5fce25840e3e575a850b5ceea6a",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NdwHazards.kt": {
-    "mtime": 1796052384.5680976,
-    "seen": 1796052815.2439263,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341202,
     "ast_hash": "f565afd59c22b8fc94ead564e631b8d9",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarHudExtras.kt": {
-    "mtime": 1796627676.0212371,
-    "seen": 1796627755.5632377,
-    "ast_hash": "f96f7423a57071a0de5597a271d5435b",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340785,
+    "ast_hash": "652fc7679b30d6231a0f7f8fe18d422f",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CameraGeometry.kt": {
-    "mtime": 1795002288.5892107,
-    "seen": 1795003181.5860276,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340699,
     "ast_hash": "4ffe18a0c29d50998f18aaf311beee29",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CameraPlacement.kt": {
-    "mtime": 1795002379.0384083,
-    "seen": 1795003181.58603,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340725,
     "ast_hash": "a7c0bb3800c6271ff786659d7cd5b2d9",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/LaneArrowShape.kt": {
-    "mtime": 1795002845.5688205,
-    "seen": 1795003181.5860658,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341033,
     "ast_hash": "9155c9d6b305edddcb4523078e178a05",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavTuning.kt": {
-    "mtime": 1796625654.9525464,
-    "seen": 1796626317.3877444,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341187,
     "ast_hash": "5c25822e9d0cc4343e40ce54abedc6d1",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CameraGeometryTest.kt": {
-    "mtime": 1795002327.8214748,
-    "seen": 1795003181.5861259,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341488,
     "ast_hash": "57fdf78696c26684ea7f8fcf95576308",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CameraPlacementTest.kt": {
-    "mtime": 1795002468.4066598,
-    "seen": 1795003181.5861273,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341507,
     "ast_hash": "a5a2c213c076c50541bdac7d111f3a98",
     "semantic_hash": ""
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1796051132.5393481,
-    "seen": 1796051647.293913,
+    "mtime": 1796848867.0870852,
+    "seen": 1796859847.4340549,
     "ast_hash": "dd8be2e3c4912e44b190e85cefe88c0f",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/DirectionsSheet.kt": {
-    "mtime": 1796713671.0432098,
-    "seen": 1796713788.758572,
-    "ast_hash": "cfe5321063c0de85e58cf266f1c103ec",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.43409,
+    "ast_hash": "8c6d61c0e13256c3244fc7c0ca83512e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FuelUi.kt": {
-    "mtime": 1795008689.6812954,
-    "seen": 1795008749.4219384,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434099,
     "ast_hash": "916522f85777513d38fd9fa2f1764fc2",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/OfflineMapsScreen.kt": {
-    "mtime": 1795008689.5954256,
-    "seen": 1795008749.4219794,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.434123,
     "ast_hash": "fcc6ed8d2b44e03502e11cca5099fbbd",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SettingsScreen.kt": {
-    "mtime": 1796715085.6654017,
-    "seen": 1796715131.67506,
-    "ast_hash": "36ee443e6a716b2dc9d30937c53ed47b",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341352,
+    "ast_hash": "2979bc51f77a3a23c5b1074dfe0d125f",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/LaneHintTest.kt": {
-    "mtime": 1796710593.7860842,
-    "seen": 1796710618.1619067,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.434158,
     "ast_hash": "91db78a1a042b18b8984d14af2cc28e3",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/NdwHazardsTest.kt": {
-    "mtime": 1795003519.1514091,
-    "seen": 1795004869.5645041,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341614,
     "ast_hash": "06b4d39fb51c6e437e37ce893578838a",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/EtaTracker.kt": {
-    "mtime": 1795687529.2527814,
-    "seen": 1795687549.654113,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340913,
     "ast_hash": "9905a4b2dae0b077e892c814b935fc0c",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/EtaTrackerTest.kt": {
-    "mtime": 1795687531.2655911,
-    "seen": 1795687549.6541932,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341547,
     "ast_hash": "57ee0d897f7f720216b0a6375bb8001a",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SunTimes.kt": {
-    "mtime": 1796627635.2166686,
-    "seen": 1796627755.5633466,
-    "ast_hash": "045d8dec23b7739e58fbc7dd07a256e9",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341412,
+    "ast_hash": "b659b8a36fce98b18365eaa36606d1cc",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/UserErrors.kt": {
-    "mtime": 1795690371.0879147,
-    "seen": 1795690659.0944939,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341438,
     "ast_hash": "3531df7a751f2b1da4df2ce36b641f9f",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/SunTimesTest.kt": {
-    "mtime": 1795961183.5543106,
-    "seen": 1795961305.999142,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341698,
     "ast_hash": "e92644911bae9b59d00e10cf4b27f862",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/UserErrorsTest.kt": {
-    "mtime": 1795690574.6666484,
-    "seen": 1795690659.0945148,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.434171,
     "ast_hash": "4c6b538654d150a47114eabf0256ff2e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/BeaconPlacement.kt": {
-    "mtime": 1796623521.5614443,
-    "seen": 1796623646.7363179,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434067,
     "ast_hash": "a2a399f2772ee334d20971877b6cd181",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/NavTuningArrivalTest.kt": {
-    "mtime": 1795961501.623113,
-    "seen": 1795961833.40971,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341595,
     "ast_hash": "32601abaf591ace63add78282289826b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/WaypointMarkers.kt": {
-    "mtime": 1795962493.7335274,
-    "seen": 1795963562.7485847,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341452,
     "ast_hash": "fb4d4fbe5b6235c9be8a54639b8b84ca",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapZApp.kt": {
-    "mtime": 1796051148.2848039,
-    "seen": 1796051647.2940128,
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.434112,
     "ast_hash": "c9dcb36766056c1d3e957e649c3c6de7",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CameraLogic.kt": {
-    "mtime": 1796711060.6026034,
-    "seen": 1796711162.0454667,
-    "ast_hash": "0dc3ff5e92b1575c95755e0058060785",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434071,
+    "ast_hash": "4bada6fc98af84da318530816baddf35",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarHudCards.kt": {
-    "mtime": 1796625677.6868236,
-    "seen": 1796626317.38767,
-    "ast_hash": "25b555aeb1a0ac8dc005d449e19b5bd2",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340775,
+    "ast_hash": "e1d0e9f5f245bbe2b078d07f50d1611e",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarLogic.kt": {
-    "mtime": 1796709858.6743822,
-    "seen": 1796710618.1617687,
-    "ast_hash": "ae6f2a616b71cd1a058994275cd53851",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340794,
+    "ast_hash": "2a8a5a074793c8df78abfb47b2b78964",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarNavSync.kt": {
-    "mtime": 1796709883.5609972,
-    "seen": 1796710618.1617718,
-    "ast_hash": "c73b1075b7f509396360b16506a293f4",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340813,
+    "ast_hash": "d4f4bc0c48681c5b39d98a55800070c6",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/GeoIntent.kt": {
-    "mtime": 1796128622.8982637,
-    "seen": 1796128719.4352129,
-    "ast_hash": "66d688e9d7fc39510987104b36d8b583",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4341,
+    "ast_hash": "b0feb8e824ddb7aedcc4de1d62edae14",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavExtras.kt": {
-    "mtime": 1796713585.0118637,
-    "seen": 1796713788.7586188,
-    "ast_hash": "e1647139e25267cf9852264d8ab04fbd",
+    "mtime": 1796848867.0924168,
+    "seen": 1796859847.4341156,
+    "ast_hash": "fb3365ab282b33e39ca7e1a402724048",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SpeechQueue.kt": {
-    "mtime": 1796128565.0096502,
-    "seen": 1796128719.4352727,
-    "ast_hash": "df10061e932e68992cf665af84d66867",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.434137,
+    "ast_hash": "16ee95cb8b81c78de3e833dd794eb893",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CameraLogicTest.kt": {
-    "mtime": 1796711080.1208613,
-    "seen": 1796711162.045607,
-    "ast_hash": "def6de79d6d2d07e8a9ca6359a536975",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.43415,
+    "ast_hash": "84eb1b9c832c457927d1d5475a22bd4f",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CarLogicTest.kt": {
-    "mtime": 1796132707.3292289,
-    "seen": 1796141488.5857084,
-    "ast_hash": "c110b97271e331d77a76049fd8fd4a48",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341524,
+    "ast_hash": "99054fabcfdb25a3f039353f7d14d2f1",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/GeoUriTest.kt": {
-    "mtime": 1796128622.9032624,
-    "seen": 1796128719.4352982,
-    "ast_hash": "a8d058e2a953c998d94db3ba80aef235",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341574,
+    "ast_hash": "35af9427b53cac44dbc7d7e334525369",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/OffRouteDetectorTest.kt": {
-    "mtime": 1796128559.8336828,
-    "seen": 1796128719.4353077,
-    "ast_hash": "9f1bec3b22f910c87095f7e8181e190b",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341621,
+    "ast_hash": "25d4db3b76496d9e51172b0ca004a248",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/RouteApiLogicTest.kt": {
-    "mtime": 1796128559.834682,
-    "seen": 1796128719.4353094,
-    "ast_hash": "ce8b82f67289957d63fd3ddf9072c7f6",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341662,
+    "ast_hash": "675cc67bac0f3e2bdf45af80a81b1461",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/SpeechQueueTest.kt": {
-    "mtime": 1796128565.011647,
-    "seen": 1796128719.4353106,
-    "ast_hash": "5d1d21d22157d493ddbf7e88cde8f61c",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.434168,
+    "ast_hash": "77c0b7672b321d30312ffdd571f4f6aa",
     "semantic_hash": ""
   },
   "com/motonav/app/AppIcons.kt": {
-    "mtime": 1796126906.2699883,
-    "seen": 1796128719.435317,
-    "ast_hash": "278a60ebd1efbea5794a955b4758a20c",
+    "mtime": 1796848867.1127813,
+    "seen": 1796859847.4341733,
+    "ast_hash": "54db53dc086a80cae32439e083eef8fa",
     "semantic_hash": ""
   },
   "com/motonav/app/CarBridge.kt": {
-    "mtime": 1796126906.2709875,
-    "seen": 1796128719.4353185,
-    "ast_hash": "a99efe752a74cf022c48abe480d7302c",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341745,
+    "ast_hash": "20a45f56a808746bbe0b30a5165e4d6a",
     "semantic_hash": ""
   },
   "com/motonav/app/CarMapRenderer.kt": {
-    "mtime": 1796126906.2709875,
-    "seen": 1796128719.43532,
-    "ast_hash": "bbcd24c0a7fddd65cb48e2e5f98b34ee",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341753,
+    "ast_hash": "71bfbe99ad4d2783adb2e78f54f8581b",
     "semantic_hash": ""
   },
   "com/motonav/app/ClassicNav.kt": {
-    "mtime": 1796126906.2724936,
-    "seen": 1796128719.435321,
-    "ast_hash": "b422334c282ddd6b27515ece4b7e832b",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341762,
+    "ast_hash": "3d3ab370ce543638803742f6835e820f",
     "semantic_hash": ""
   },
   "com/motonav/app/Cockpit.kt": {
-    "mtime": 1796126906.2735002,
-    "seen": 1796128719.4353225,
-    "ast_hash": "74db7eafb3dc217f6fb220d8d6ed58a4",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434177,
+    "ast_hash": "daf0f059b862d2ca30e8ef40841712c2",
     "semantic_hash": ""
   },
   "com/motonav/app/CockpitControls.kt": {
-    "mtime": 1796126906.2744992,
-    "seen": 1796128719.435324,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341784,
     "ast_hash": "92f9375b12020814a07d9606088fca7a",
     "semantic_hash": ""
   },
   "com/motonav/app/CockpitDialogs.kt": {
-    "mtime": 1796126906.2755003,
-    "seen": 1796128719.4353251,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341793,
     "ast_hash": "3751c2974cb36bf89e6bde3c815e9fb1",
     "semantic_hash": ""
   },
   "com/motonav/app/CockpitFx.kt": {
-    "mtime": 1796126906.2765005,
-    "seen": 1796128719.435326,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.43418,
     "ast_hash": "c210589d84aae948f7e96dac5a16764d",
     "semantic_hash": ""
   },
   "com/motonav/app/CockpitManeuverIcons.kt": {
-    "mtime": 1796126906.2775009,
-    "seen": 1796128719.4353275,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434181,
     "ast_hash": "d6e2054b438c1363195d0bb4589d520f",
     "semantic_hash": ""
   },
   "com/motonav/app/CockpitMarker.kt": {
-    "mtime": 1796126906.278501,
-    "seen": 1796128719.4353287,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341817,
     "ast_hash": "7eb001b962af6fb35d08058953a2731f",
     "semantic_hash": ""
   },
   "com/motonav/app/CurveProfile.kt": {
-    "mtime": 1796126906.2795012,
-    "seen": 1796128719.4353302,
-    "ast_hash": "e2d9db2b02074b4bd0636316c3df6847",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341826,
+    "ast_hash": "7c60f67d3946ba2323035c59f12881cb",
     "semantic_hash": ""
   },
   "com/motonav/app/CurveStrip.kt": {
-    "mtime": 1796126906.2805016,
-    "seen": 1796128719.435331,
-    "ast_hash": "cb05a6fb585b225c270dc06b966fc7a4",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341836,
+    "ast_hash": "911686078b6f6abcace6328684ef347e",
     "semantic_hash": ""
   },
   "com/motonav/app/Extras.kt": {
-    "mtime": 1796126906.2805016,
-    "seen": 1796128719.4353323,
-    "ast_hash": "ff41064d82b26c2f7a1720b8e35f4eb2",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341848,
+    "ast_hash": "69148670d185c77c92fd1f60330d913d",
     "semantic_hash": ""
   },
   "com/motonav/app/FeatureScreens.kt": {
-    "mtime": 1796126906.2820053,
-    "seen": 1796128719.4353337,
-    "ast_hash": "7556dfa5f36335b22b74f56e57259d76",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341855,
+    "ast_hash": "13f5f6f47138ba770ee8d97de992f44e",
     "semantic_hash": ""
   },
   "com/motonav/app/Features.kt": {
-    "mtime": 1796126906.2836096,
-    "seen": 1796128719.435335,
-    "ast_hash": "a814256fb3633741d13649c11d7e3c1f",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341862,
+    "ast_hash": "d119cdd930bae5691e46ba9e31d8fd95",
     "semantic_hash": ""
   },
   "com/motonav/app/GmNav.kt": {
-    "mtime": 1796126906.284616,
-    "seen": 1796128719.435336,
-    "ast_hash": "e6e9cbda8df5aca3c865c2684fac8c95",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341872,
+    "ast_hash": "654b935dade3f23b73bed47cf856576f",
     "semantic_hash": ""
   },
   "com/motonav/app/Gpx.kt": {
-    "mtime": 1796126906.2856162,
-    "seen": 1796128719.4353375,
-    "ast_hash": "9edd26d0f8c792996adaeacc416295ae",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341884,
+    "ast_hash": "7cd5e9b46ed89915c9f8cbe192b9b402",
     "semantic_hash": ""
   },
   "com/motonav/app/MainActivity.kt": {
-    "mtime": 1796126906.286616,
-    "seen": 1796128719.435339,
-    "ast_hash": "1cabfccb2a4a69a5ab83c2926e5d264f",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434189,
+    "ast_hash": "6ebf604dfa5da1cc499dfe13644ed426",
     "semantic_hash": ""
   },
   "com/motonav/app/ManeuverIcons.kt": {
-    "mtime": 1796126906.287616,
-    "seen": 1796128719.4353404,
-    "ast_hash": "b38745255a9ce80d736fbed19d4786bf",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.43419,
+    "ast_hash": "10944925de96d975ca398be13ffe8074",
     "semantic_hash": ""
   },
   "com/motonav/app/MapDialogs.kt": {
-    "mtime": 1796126906.2886164,
-    "seen": 1796128719.4353416,
-    "ast_hash": "5dcda55c4eb41fd4f9148aed27b566fc",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341908,
+    "ast_hash": "65c50fbfd6b0ea613294b1ccce4fd5bf",
     "semantic_hash": ""
   },
   "com/motonav/app/MapDrawer.kt": {
-    "mtime": 1796126906.2896166,
-    "seen": 1796128719.4353428,
-    "ast_hash": "f549c2bcb2022aefe1c2d3d1176ad077",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434192,
+    "ast_hash": "c6e627b7b8a43e4d622a17457177b274",
     "semantic_hash": ""
   },
   "com/motonav/app/MapLayers.kt": {
-    "mtime": 1796126906.290615,
-    "seen": 1796128719.4353442,
-    "ast_hash": "b0aef25f04f08549f5563f0c0c8c9eb4",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341927,
+    "ast_hash": "55caaf8615c16470bde40b45be7ec3ba",
     "semantic_hash": ""
   },
   "com/motonav/app/MapMath.kt": {
-    "mtime": 1796126906.2916157,
-    "seen": 1796128719.4353454,
-    "ast_hash": "ac829cf517526f53c4e179cf4ead1789",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341934,
+    "ast_hash": "5c8193a2ef4b0230808a3be42c1126b8",
     "semantic_hash": ""
   },
   "com/motonav/app/MapScreen.kt": {
-    "mtime": 1796126906.2926173,
-    "seen": 1796128719.4353466,
-    "ast_hash": "b5546d9dc9321498002dbd736ceeb064",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341943,
+    "ast_hash": "fca5cab329797f807c70769fba45b8cf",
     "semantic_hash": ""
   },
   "com/motonav/app/MapStyleTweaks.kt": {
-    "mtime": 1796126906.2936177,
-    "seen": 1796128719.435348,
-    "ast_hash": "35d68efc2bb3ef715a196dee49473b77",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341953,
+    "ast_hash": "f7b0aa31d70da3ee9d8c52a7f02662f3",
     "semantic_hash": ""
   },
   "com/motonav/app/Motion.kt": {
-    "mtime": 1796126906.294617,
-    "seen": 1796128719.4353495,
-    "ast_hash": "04122e38e87a93102eed7941ba0e8d0d",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434196,
+    "ast_hash": "5c6cad012c3533b0e8faac2d7c3b29e7",
     "semantic_hash": ""
   },
   "com/motonav/app/MotoCarApp.kt": {
-    "mtime": 1796126906.2956183,
-    "seen": 1796128719.4353504,
-    "ast_hash": "796f148273ff24ee241c9cabb2951253",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341967,
+    "ast_hash": "da0343347d78075ab1ae71620c69bf29",
     "semantic_hash": ""
   },
   "com/motonav/app/MotoTheme.kt": {
-    "mtime": 1796126906.2966187,
-    "seen": 1796128719.4353518,
-    "ast_hash": "d83c2660f08fc20eba1df2a7f66b59fb",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341974,
+    "ast_hash": "0326bde50b0266ecdb136828b8339925",
     "semantic_hash": ""
   },
   "com/motonav/app/NavForegroundService.kt": {
-    "mtime": 1796126906.2966187,
-    "seen": 1796128719.435353,
-    "ast_hash": "9fffa045bebd6cad903e69d557d6870f",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4341984,
+    "ast_hash": "9c89b993f55c1c7e7dc19f614f518064",
     "semantic_hash": ""
   },
   "com/motonav/app/NavSession.kt": {
-    "mtime": 1796126906.298124,
-    "seen": 1796128719.4353545,
-    "ast_hash": "ace53cb738713d34cf81d5035053501f",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434199,
+    "ast_hash": "8f3aeab0efec85596c8129c9a397bd60",
     "semantic_hash": ""
   },
   "com/motonav/app/NavText.kt": {
-    "mtime": 1796126906.3007493,
-    "seen": 1796128719.435356,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342,
     "ast_hash": "438c2e8491b49c0727ca7be240f5fc9e",
     "semantic_hash": ""
   },
   "com/motonav/app/NavigationEngine.kt": {
-    "mtime": 1796126906.301751,
-    "seen": 1796128719.435357,
-    "ast_hash": "982062a8ea06af86ea8b955e031ca2b8",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342008,
+    "ast_hash": "dbee777459d63c74f5ec294bbbf69d00",
     "semantic_hash": ""
   },
   "com/motonav/app/Net.kt": {
-    "mtime": 1796126906.3027506,
-    "seen": 1796128719.4353585,
-    "ast_hash": "61f6ea426996e2c57ff20dce7eed6d34",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342017,
+    "ast_hash": "013bde116e717f28e4b09102e6e0cfd8",
     "semantic_hash": ""
   },
   "com/motonav/app/OfflineMaps.kt": {
-    "mtime": 1796126906.303752,
-    "seen": 1796128719.4353597,
-    "ast_hash": "91e92df8020757a8e66c273232ae4d58",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342024,
+    "ast_hash": "4ebb292d652acca61b4941b7d00c21f2",
     "semantic_hash": ""
   },
   "com/motonav/app/Overlays.kt": {
-    "mtime": 1796126906.3047514,
-    "seen": 1796128719.435361,
-    "ast_hash": "00ff813810920299c58d0ed7e26fc86d",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342031,
+    "ast_hash": "f50abe42e2fb804cf2570ce6127de165",
     "semantic_hash": ""
   },
   "com/motonav/app/PlaceSearch.kt": {
-    "mtime": 1796126906.3057513,
-    "seen": 1796128719.4353623,
-    "ast_hash": "eceafe23882e2781b2c52c2db65f38fa",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342039,
+    "ast_hash": "bed34479e45b8addc8468cad009b3f29",
     "semantic_hash": ""
   },
   "com/motonav/app/RouteApi.kt": {
-    "mtime": 1796126906.307751,
-    "seen": 1796128719.4353635,
-    "ast_hash": "a38a5d97c26df23a5cb4a941b01503e1",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342046,
+    "ast_hash": "da62457905f53fcd88c91cb5bf5821e9",
     "semantic_hash": ""
   },
   "com/motonav/app/RouteBubbles.kt": {
-    "mtime": 1796126906.307751,
-    "seen": 1796128719.435365,
-    "ast_hash": "5fa2679ac0358bcc0034c7fac485c3ae",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342055,
+    "ast_hash": "db794c3d5ce88688e6ba712421c3364a",
     "semantic_hash": ""
   },
   "com/motonav/app/RouteCalcCache.kt": {
-    "mtime": 1796126906.3087525,
-    "seen": 1796128719.4353664,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342062,
     "ast_hash": "71898fa026228262b5610c3688afd2f7",
     "semantic_hash": ""
   },
   "com/motonav/app/RouteGradient.kt": {
-    "mtime": 1796126906.309753,
-    "seen": 1796128719.4353676,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342072,
     "ast_hash": "60d771c85a3d6d56675f39041668fa47",
     "semantic_hash": ""
   },
   "com/motonav/app/Screens.kt": {
-    "mtime": 1796126906.3117504,
-    "seen": 1796128719.4353688,
-    "ast_hash": "39311593745ba72c11cd36dad45723f4",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.434208,
+    "ast_hash": "57b916d194b92c9b4d2852e7bdbd560e",
     "semantic_hash": ""
   },
   "com/motonav/app/ServerConfig.kt": {
-    "mtime": 1796126906.3127525,
-    "seen": 1796128719.43537,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342089,
     "ast_hash": "eef66e28db99a474d8ff16b49c396ffe",
     "semantic_hash": ""
   },
   "com/motonav/app/SmoothFollower.kt": {
-    "mtime": 1796126906.3137531,
-    "seen": 1796128719.4353716,
-    "ast_hash": "8ad24a35eb905bde4f090512b7ca238a",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342096,
+    "ast_hash": "4817011b0b0328652e15fedb617031cd",
     "semantic_hash": ""
   },
   "com/motonav/app/SplashIntro.kt": {
-    "mtime": 1796126906.3152592,
-    "seen": 1796128719.4353726,
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342103,
     "ast_hash": "351f32b803fcc5decfe166e71053aa00",
     "semantic_hash": ""
   },
   "com/motonav/app/Storage.kt": {
-    "mtime": 1796126906.3152592,
-    "seen": 1796128719.435374,
-    "ast_hash": "5819670f475a714a81624f416795d9cb",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342113,
+    "ast_hash": "1a3c4dc6c22ce2312db1bd5969702502",
     "semantic_hash": ""
   },
   "com/motonav/app/VoiceGuide.kt": {
-    "mtime": 1796126906.316861,
-    "seen": 1796128719.4353755,
-    "ast_hash": "4c2137ccb339b9952d1ec7691c575704",
+    "mtime": 1796848867.1128032,
+    "seen": 1796859847.4342122,
+    "ast_hash": "04018fec036bb3b3b7ca5dd7dbc3bfe8",
     "semantic_hash": ""
   },
   "com/motonav/app/ui/theme/Color.kt": {
-    "mtime": 1796126906.3178284,
-    "seen": 1796128719.4353764,
-    "ast_hash": "fddeacba08cd5476ed6b4bb75ee2f65f",
+    "mtime": 1796848867.1142638,
+    "seen": 1796859847.4342132,
+    "ast_hash": "09f1b2fdcc043b3097239d836f805ceb",
     "semantic_hash": ""
   },
   "com/motonav/app/ui/theme/Theme.kt": {
-    "mtime": 1796126906.3188667,
-    "seen": 1796128719.4353776,
-    "ast_hash": "b359ef1cfd22edb9be0c4051e22f8220",
+    "mtime": 1796848867.114282,
+    "seen": 1796859847.4342139,
+    "ast_hash": "f0f2c6a2cfa9c36c7e9f6b0f36dbf883",
     "semantic_hash": ""
   },
   "com/motonav/app/ui/theme/Type.kt": {
-    "mtime": 1796126906.319868,
-    "seen": 1796128719.435379,
-    "ast_hash": "d6721cf2026120991757ac35c40a52e7",
+    "mtime": 1796848867.114282,
+    "seen": 1796859847.4342146,
+    "ast_hash": "ebcaf7e5bbbe22c597a9eb89cece701e",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796126906.2669797,
-    "seen": 1796128719.4353878,
-    "ast_hash": "47a428b9f0a85e9cdbb960850b79d505",
+    "mtime": 1796848867.0871508,
+    "seen": 1796859847.4342182,
+    "ast_hash": "9ce167899bca8d62acc1ece2042df099",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SpeedFilter.kt": {
-    "mtime": 1796132402.4684281,
-    "seen": 1796141488.585687,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341383,
     "ast_hash": "f2cfba935b9687d5e55d0642ec58f508",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/SpeedFilterTest.kt": {
-    "mtime": 1796132423.8523176,
-    "seen": 1796141488.585728,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341688,
     "ast_hash": "e467a29490c48279ec80811c20566342",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarHostAlerts.kt": {
-    "mtime": 1796627676.024743,
-    "seen": 1796627755.5632322,
-    "ast_hash": "468bfb5e1a5d63da588b037236ffa493",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434075,
+    "ast_hash": "e88003a3e4d1663690594acb022b41f8",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RoutePoiSearch.kt": {
-    "mtime": 1796625801.1212225,
-    "seen": 1796626317.3877647,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341323,
     "ast_hash": "c6943e05be0f21b178a32a265e6e32fa",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CarAlertPickerTest.kt": {
-    "mtime": 1796625933.6148334,
-    "seen": 1796626317.3877964,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341516,
     "ast_hash": "9eeb1c84135688575d71adb53124d7be",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/RoutePoiSearchTest.kt": {
-    "mtime": 1796625815.1309817,
-    "seen": 1796626317.3878162,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341671,
     "ast_hash": "8e27545d1a5f525d0e529598c5416059",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FreeDriveInfo.kt": {
-    "mtime": 1796627346.1953552,
-    "seen": 1796627400.421453,
-    "ast_hash": "d53a8c24cba39a766b5d6ceae4a1fd83",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340954,
+    "ast_hash": "b240f7b6b449d04cf811b759ecaac846",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/FreeDriveInfoTest.kt": {
-    "mtime": 1796627300.0423427,
-    "seen": 1796627400.4215553,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341562,
     "ast_hash": "f9e7f7ff5b84aebe9d9312980d5a0688",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/RoadHazards.kt": {
-    "mtime": 1796627728.908672,
-    "seen": 1796627755.5633228,
-    "ast_hash": "007efa5fa247dd5df1b2baf5512a4f5b",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341273,
+    "ast_hash": "b0cbff6c01dd63254bc96f14c09f1467",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/RoadHazardsTest.kt": {
-    "mtime": 1796627728.908672,
-    "seen": 1796627755.5633824,
-    "ast_hash": "c948a0a123eb734f53d4ea89193ed154",
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341652,
+    "ast_hash": "c281a247081ed1f8881fd760fad3aa63",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/BasePoi.kt": {
-    "mtime": 1796628495.5118935,
-    "seen": 1796631684.105585,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434065,
     "ast_hash": "8c0ebcf900983b051d631610d21891a2",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FreeDriveMapQuery.kt": {
-    "mtime": 1796631889.1030629,
-    "seen": 1796631947.9774015,
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.4340963,
     "ast_hash": "2265ed0d74700c396cc9ab536f1eab7d",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/FreeDrivePanel.kt": {
-    "mtime": 1796631591.7627003,
-    "seen": 1796631684.1056397,
-    "ast_hash": "17508498364cb35ff92043ab80985cda",
+    "mtime": 1796848867.0886352,
+    "seen": 1796859847.434097,
+    "ast_hash": "fb0aa52abf16b26cc4c25fa179f478de",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/TripSummaryCard.kt": {
-    "mtime": 1796628760.9264836,
-    "seen": 1796631684.1057198,
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341428,
     "ast_hash": "6abb963ecdcfa5f4b6e94cb5a0d0a358",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/AltitudeFilter.kt": {
-    "mtime": 1796710268.090763,
-    "seen": 1796710618.1617432,
+    "mtime": 1796848867.088592,
+    "seen": 1796859847.4340625,
     "ast_hash": "a01e83186cfc5fd936cffddd6c2508e5",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/AltitudeFilterTest.kt": {
-    "mtime": 1796710367.3106701,
-    "seen": 1796710618.1618872,
+    "mtime": 1796848867.1120737,
+    "seen": 1796859847.4341466,
     "ast_hash": "6cb3a7ab2698174cddfc2aad315ce38c",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/PanelPrefs.kt": {
-    "mtime": 1796713585.012369,
-    "seen": 1796713788.7586367,
-    "ast_hash": "40c4630e30c560b18656e3890c95b25c",
+    "mtime": 1796848867.0964167,
+    "seen": 1796859847.4341254,
+    "ast_hash": "a66e07a1e890a617d1a77b273193b5fb",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/PanelPrefsTest.kt": {
-    "mtime": 1796713288.4333472,
-    "seen": 1796713343.604405,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341636,
     "ast_hash": "edfd494542df4b2b6227421851fe89a1",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/PoiPinnedTest.kt": {
-    "mtime": 1796712917.874435,
-    "seen": 1796713343.6044066,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341643,
     "ast_hash": "950a79b064aa4b34878ccbb1cc6eda6e",
     "semantic_hash": ""
   },
   "app/src/test/java/com/MapZ/app/CarTestModeTest.kt": {
-    "mtime": 1796714034.0738924,
-    "seen": 1796714048.694474,
+    "mtime": 1796848867.1121173,
+    "seen": 1796859847.4341538,
     "ast_hash": "d269c2922ccab2c7b96354d21104d554",
     "semantic_hash": ""
   }
