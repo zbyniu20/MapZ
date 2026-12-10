@@ -155,7 +155,8 @@ fun ChipButton(
     label: String,
     icon: ImageVector? = null,
     selected: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    compact: Boolean = false   // ciaśniejszy chip: rząd skrótów na ekranie głównym mieści więcej pozycji
 ) {
     val source = remember { MutableInteractionSource() }
     Surface(
@@ -173,7 +174,7 @@ fun ChipButton(
         }
     ) {
         Row(
-            modifier = (if (selected) Modifier else Modifier.cockpitDepth(28.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = (if (selected) Modifier else Modifier.cockpitDepth(28.dp)).padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 10.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
@@ -338,13 +339,13 @@ fun BrowseTop(
         Column {
         Spacer(Modifier.height(10.dp))
         HScrollRow(spacing = 8.dp) {
-            ChipButton(if (hasHome) "Dom" else "Ustaw dom", AppIcon.Home, onClick = onHome)
-            ChipButton(if (hasWork) "Praca" else "Ustaw pracę", AppIcon.Work, onClick = onWork)
-            ChipButton("Zapisane", AppIcon.Star, onClick = onSaved)
-            ChipButton("Pętla", AppIcon.Loop, onClick = onRoundTrip)
-            ChipButton("Własna trasa", AppIcon.Route, onClick = onDrawRoute)
-            ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent)
-            ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx)
+            ChipButton(if (hasHome) "Dom" else "Ustaw dom", AppIcon.Home, onClick = onHome, compact = true)
+            ChipButton(if (hasWork) "Praca" else "Ustaw pracę", AppIcon.Work, onClick = onWork, compact = true)
+            ChipButton("Zapisane", AppIcon.Star, onClick = onSaved, compact = true)
+            ChipButton("Pętla", AppIcon.Loop, onClick = onRoundTrip, compact = true)
+            ChipButton("Własna trasa", AppIcon.Route, onClick = onDrawRoute, compact = true)
+            ChipButton("Ostatnie trasy", AppIcon.History, onClick = onRecent, compact = true)
+            ChipButton("Import GPX", AppIcon.Add, onClick = onImportGpx, compact = true)
         }
         // Rząd kategorii (stacje, kawa, warsztaty, parkingi, widoki…): domyślnie wyłączony (ktoś go celowo usunął),
         // włączany w Ustawieniach. Kafelki ostatnich wyszukiwań (RecentTiles) zostają usunięte.

@@ -26,6 +26,26 @@ class CarLogicTest {
         assertFalse(CarNight.resolve("light", night, 52.94, 5.04, 23))
     }
 
+    @Test fun carDark_explicitThemeWinsOverSignals() {
+        assertTrue(CarNight.carDark("dark", hostDark = false, sunDark = false))
+        assertFalse(CarNight.carDark("light", hostDark = true, sunDark = true))
+    }
+
+    @Test fun carDark_auto_hostSaysNight() {
+        assertTrue(CarNight.carDark("auto", hostDark = true, sunDark = false))
+    }
+
+    @Test fun carDark_auto_hostSaysDayAfterSunset_staysDark() {
+        // radio aftermarketowe zgłasza „dzień” po zachodzie słońca: mapa i tak ma być ciemna
+        assertTrue(CarNight.carDark("auto", hostDark = false, sunDark = true))
+        assertTrue(CarNight.carDark("auto", hostDark = null, sunDark = true))
+    }
+
+    @Test fun carDark_auto_dayWhenBothSayDay() {
+        assertFalse(CarNight.carDark("auto", hostDark = false, sunDark = false))
+        assertFalse(CarNight.carDark("auto", hostDark = null, sunDark = false))
+    }
+
     @Test fun carNightMatchesPhoneDecisionForSameInputs() {
         // telefon liczy SunTimes.isDark z pozycją zaokrągloną do 0,5°; auto musi dać ten sam wynik
         val lat = 52.9367; val lon = 5.0437
@@ -74,6 +94,8 @@ class CarLogicTest {
         assertEquals(CarBannerKind.MESSAGE, CarStatusPicker.pick("Powiadomienia wyłączone", true, true, false)?.kind)
         assertEquals(CarBannerKind.NO_GPS, CarStatusPicker.pick(null, true, true, false)?.kind)
         assertEquals(CarBannerKind.OFFLINE, CarStatusPicker.pick(null, true, false, false)?.kind)
+        assertEquals(CarBannerKind.MESSAGE, CarStatusPicker.pick(null, true, false, true, lite = true)?.kind)   // tryb uproszczony
+        assertEquals(CarBannerKind.OFFLINE, CarStatusPicker.pick(null, true, false, false, lite = true)?.kind)   // ważniejsze błędy mają pierwszeństwo
         assertNull(CarStatusPicker.pick(null, true, false, true))
     }
 

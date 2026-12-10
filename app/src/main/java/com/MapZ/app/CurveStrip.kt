@@ -123,7 +123,7 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
     // Zbliżanie się do zakrętu (0 daleko, 1 na miejscu): sprężyna, czytana dopiero przy rysowaniu
     val approach = animateFloatAsState(
         targetValue = (1.0 - series.distanceM.coerceIn(0.0, 500.0) / 500.0).toFloat(),
-        animationSpec = spring(dampingRatio = 1f, stiffness = 60f), label = "curveApproach"
+        animationSpec = motionSpring(follow = true), label = "curveApproach"
     )
     val norm = remember(series.shape) { normalizeShape(series.shape) }
 
@@ -183,8 +183,8 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             // Dwie linie zamiast trzech: odległość dołączona do podpisu
-            Text("$label · $where", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tone, maxLines = 1)
-            Text(main, fontFamily = NumberFont, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
+            Text("$label · $where", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tone, maxLines = 1)
+            Text(main, fontFamily = NumberFont, style = TabularNums, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                 color = Cockpit.Text, maxLines = 1)
         }
         Spacer(Modifier.width(8.dp))

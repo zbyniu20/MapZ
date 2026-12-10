@@ -38,27 +38,27 @@ object MapStyleTweaks {
     // Dzień: chłodna, stonowana mapa dopasowana do białych paneli i zielonego akcentu,
     // białe drogi z cienką obwódką, łagodna woda i zieleń (trasa i panele mają się wyróżniać, nie mapa)
     private val DAY = Palette(
-        background = "#EDEFF1",
-        water = "#CFE0EA", waterway = "#BFD6E3",
-        landcover = "#DCE6D6", building = "#E3E4E6",
+        background = "#EDE9E0",
+        water = "#CFDDE3", waterway = "#C0D3DD",
+        landcover = "#DDE3D0", building = "#E6E1D7",
         // Wyraźna hierarchia w neutralnych odcieniach (bursztyn zostaje dla trasy, znacznika i interfejsu):
         // główne drogi ciepła biel z mocną szarą obwódką, średnie białe, lokalne szare
-        major = "#F7F5EF", mid = "#FFFFFF", minor = "#EBEDEF",
-        casing = "#B7BCC4", casingMajor = "#8E96A3", faint = "#D9DCE0",
-        label = "#2F353C", halo = "#FFFFFF", waterLabel = "#6C8AA3"
+        major = "#FBF7EC", mid = "#FFFDF8", minor = "#EFEBE2",
+        casing = "#BDB7AA", casingMajor = "#968F80", faint = "#DDD8CD",
+        label = "#2F2B25", halo = "#FBF8F2", waterLabel = "#6C8AA3"
     )
 
     // Noc: chłodny grafit w odcieniu paneli Cockpit (#15181D), żeby mapa i panele były jedną całością.
     // Woda i parki mocno wyciszone, szare drogi z lekką chłodną nutą, ciepłe bursztynowe autostrady,
     // a trasa (limonka i jasny błękit) odcina się od tła. Etykiety jasne, bo na motocyklu czyta się je z daleka.
     private val NIGHT = Palette(
-        background = "#1C2129",
-        water = "#0E1722", waterway = "#132131",
+        background = "#181D25",
+        water = "#0C1520", waterway = "#132131",
         landcover = "#1E2D2B", building = "#3C4656",
         // Drogi neutralne (bez bursztynu, żeby znacznik i trasa miały kolor tylko dla siebie), lokalne wyraźnie jaśniejsze od tła
         major = "#AEB7C4", mid = "#8EA0BC", minor = "#76839A",
         casing = "#12161C", casingMajor = "#0B0E12", faint = "#5A667A",
-        label = "#C9D1DD", halo = "#1C2129", waterLabel = "#56708A"
+        label = "#C9D1DD", halo = "#181D25", waterLabel = "#56708A"
     )
 
     /**
@@ -166,8 +166,47 @@ object MapStyleTweaks {
         } catch (e: Exception) { }
     }
 
+    private const val POI_DOT = "mz-poi-dot"
+    private const val POI_PARKING = "mz-poi-parking"
+    /** Ikony i nazwy miejsc (POI) pojawiają się dopiero od tego zoomu: mniej szumu na mapie przeglądania. */
+    private const val POI_MIN_ZOOM = 15f
+
+    /** Własne ikony POI w jednym, wyciszonym kolorze marki (jasny dzień: ciemny odcień, noc: jasny), z obwódką w kolorze tła. */
+    private fun addPoiIcons(style: Style, dark: Boolean, halo: String) {
+        val amber = CockpitMode.amber
+        val ink = when {
+            dark && amber -> "#C99A3F"
+            dark -> "#8FB02F"
+            amber -> "#8C5200"
+            else -> "#4F7A00"
+        }
+        val size = 48
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val dot = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(dot).apply {
+            paint.style = android.graphics.Paint.Style.FILL; paint.color = Color.parseColor(halo)
+            drawCircle(size / 2f, size / 2f, size * 0.30f, paint)
+            paint.color = Color.parseColor(ink)
+            drawCircle(size / 2f, size / 2f, size * 0.20f, paint)
+        }
+        val park = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(park).apply {
+            val r = android.graphics.RectF(size * 0.12f, size * 0.12f, size * 0.88f, size * 0.88f)
+            paint.style = android.graphics.Paint.Style.FILL; paint.color = Color.parseColor(halo)
+            drawRoundRect(r, size * 0.16f, size * 0.16f, paint)
+            paint.style = android.graphics.Paint.Style.STROKE; paint.strokeWidth = size * 0.07f; paint.color = Color.parseColor(ink)
+            drawRoundRect(r, size * 0.16f, size * 0.16f, paint)
+            paint.style = android.graphics.Paint.Style.FILL; paint.textAlign = android.graphics.Paint.Align.CENTER
+            paint.typeface = android.graphics.Typeface.DEFAULT_BOLD; paint.textSize = size * 0.50f
+            drawText("P", size / 2f, size / 2f - (paint.ascent() + paint.descent()) / 2f, paint)
+        }
+        style.addImage(POI_DOT, dot)
+        style.addImage(POI_PARKING, park)
+    }
+
     fun apply(style: Style, styleName: String, car: Boolean = false) {
         val p = if (styleName == "dark") (if (car) NIGHT_CAR else NIGHT) else DAY
+        try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { }
         // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
         lastStyle = style
         buildingsOn = false
@@ -260,12 +299,30 @@ object MapStyleTweaks {
                             PropertyFactory.textAllowOverlap(false),
                             PropertyFactory.textPadding(10f)
                         )
-                        "poi" -> layer.setProperties(
-                            PropertyFactory.textColor(p.label),
-                            PropertyFactory.textHaloColor(p.halo),
-                            PropertyFactory.textHaloWidth(1.4f),
-                            PropertyFactory.textAllowOverlap(false)
-                        )
+                        "poi" -> {
+                            layer.setProperties(
+                                PropertyFactory.textColor(p.label),
+                                PropertyFactory.textHaloColor(p.halo),
+                                PropertyFactory.textHaloWidth(1.4f),
+                                PropertyFactory.textAllowOverlap(false),
+                                // Jednolite, wyciszone ikony w odcieniu marki zamiast kolorowych ikon biblioteki stylu:
+                                // parkingi mniejsze (kontur, bez niebieskiego wypełnienia), reszta to małe kropki
+                                PropertyFactory.iconImage(Expression.match(
+                                    Expression.get("class"), Expression.literal(POI_DOT),
+                                    Expression.stop("parking", Expression.literal(POI_PARKING)))),
+                                PropertyFactory.iconSize(Expression.match(
+                                    Expression.get("class"), Expression.literal(0.5f),
+                                    Expression.stop("parking", Expression.literal(0.42f)))),
+                                PropertyFactory.iconOpacity(0.8f),
+                                PropertyFactory.iconAllowOverlap(false),
+                                PropertyFactory.iconOptional(true)
+                            )
+                            // Mniej etykiet: przystanki znikają, reszta dopiero z bliska
+                            val orig = layer.filter
+                            val noStops = Expression.neq(Expression.get("class"), Expression.literal("bus"))
+                            layer.setFilter(if (orig != null) Expression.all(orig, noStops) else noStops)
+                            if (layer.minZoom < POI_MIN_ZOOM) layer.setMinZoom(POI_MIN_ZOOM)
+                        }
                     }
                 }
             }

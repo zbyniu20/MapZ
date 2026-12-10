@@ -1392,7 +1392,7 @@ object NavSession {
         if (!synthetic && (pr.arrived || finishedNear)) {
             nearEndSince = 0L
             val tripRoute = next.route
-            val summary = if (tripRoute != null && tripStartMs > 0L && !next.simulate) {
+            val summary = if (tripRoute != null && tripStartMs > 0L) {   // także w symulacji (jedzie w czasie rzeczywistym)
                 val dur = (nowMs - tripStartMs).coerceAtLeast(1L)
                 val dist = tripStartDistanceM.takeIf { it > 0.0 } ?: tripRoute.distanceM
                 TripSummary(
@@ -1411,7 +1411,7 @@ object NavSession {
             if (!arrivalStopScheduled) {
                 arrivalStopScheduled = true
                 scope.launch {
-                    delay(10_000L)
+                    delay(NavTuning.ARRIVE_SCREEN_MS)
                     arrivalStopScheduled = false
                     if (_state.value.arrived) stop()
                 }

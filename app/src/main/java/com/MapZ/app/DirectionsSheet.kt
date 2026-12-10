@@ -301,7 +301,7 @@ fun DirectionsTop(
                         }
                         Text(
                             times[prof]?.let { formatDuration(it) } ?: "—",
-                            fontFamily = NumberFont, fontSize = 19.sp, fontWeight = FontWeight.Bold,
+                            fontFamily = NumberFont, style = TabularNums, fontSize = 19.sp, fontWeight = FontWeight.Bold,
                             color = if (sel) Cockpit.OnAccent else Cockpit.Text
                         )
                     }
@@ -379,11 +379,11 @@ fun DirectionsSheet(
                     Text(formatDuration(route.timeMs), fontFamily = NumberFont,
                         fontSize = if (landscapeNow) 34.sp else 40.sp,
                         lineHeight = if (landscapeNow) 36.sp else 42.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
-                        style = TextStyle(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.35f), blurRadius = 24f)))
+                        style = TabularNums.copy(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.35f), blurRadius = 24f)))
                     Text(
                         if (landscapeNow) "${formatKm(route.distanceM)} · ${arrivalClock(route.timeMs)}"
                         else "${formatKm(route.distanceM)} · przyjazd ${arrivalClock(route.timeMs)}",
-                        fontFamily = NumberFont, fontSize = if (landscapeNow) 17.sp else 20.sp,
+                        fontFamily = NumberFont, style = TabularNums, fontSize = if (landscapeNow) 17.sp else 20.sp,
                         fontWeight = FontWeight.SemiBold, color = Cockpit.Text, maxLines = 1)
                 }
                 if (loopActive) {
@@ -410,7 +410,7 @@ fun DirectionsSheet(
             else -> {
                 Text(formatDuration(route.timeMs), fontFamily = NumberFont, fontSize = 50.sp,
                     fontWeight = FontWeight.Bold, lineHeight = 52.sp, color = Cockpit.Text,
-                    style = TextStyle(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.30f), blurRadius = 28f)))
+                    style = TabularNums.copy(shadow = Shadow(Cockpit.Accent.copy(alpha = 0.30f), blurRadius = 28f)))
                 val notes = mutableListOf(formatKm(route.distanceM), "przyjazd ${arrivalClock(route.timeMs)}", profileLabel(profile))
                 val avoided = listOfNotNull(
                     if (avoid.highways) "autostrad" else null,

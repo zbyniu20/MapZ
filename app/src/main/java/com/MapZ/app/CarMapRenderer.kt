@@ -133,6 +133,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     // na dawne miejsce.
     var controlsHidden = false
         private set
+
+    /** Przycisk „pokaż przyciski” na pasku hosta (zamiast pustego kółka): przywraca schowane przyciski. */
+    fun revealControls() { onUserTouch() }
     var onControlsChanged: (() -> Unit)? = null
     private var controlsShiftPx = 0f
     private val controlsHideMs = 8_000L
@@ -264,7 +267,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var dark = false
     private var styleDark = false      // tryb, w którym ładujemy (albo załadowaliśmy) styl mapy
     private var gradientStops: List<Pair<Double, Double>>? = null
-    private var passedBucket = -1
+    private var farB = -1.0            // granica (m) dalekiej części trasy w jeździe; -1 = pełna linia (patrz RouteNear)
+    private var carCum: Pair<RouteResult, DoubleArray>? = null
+    private var nearColor: Int? = null
+    private var nearStyle: Style? = null
     private var drawnManeuver: List<GeoPoint> = emptyList()
     private var carpetOpacity = -1f
     private var beaconKey: String? = null
@@ -316,6 +322,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var diagScrolls = 0
     private var diagScales = 0
     private var diagLastTouch = "brak"
+    private var diagMapErrors = 0
+    private var diagLastMapError = "brak"
 
     private fun diagFrameRendered() {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -342,6 +350,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         lowFpsWindows = if (moving && diagFps < CAR_LITE_ENTER_FPS) lowFpsWindows + 1 else 0
         if (lowFpsWindows >= 2) {
             liteMode = true
+            lastState?.let { handler.post { updateOverlay(it) } }   // pasek stanu: komunikat o trybie uproszczonym
             mapView?.setMaximumFps(CAR_LITE_FPS)
             style?.let { MapStyleTweaks.setBuildings(it, false) }
             edgeGlow?.setActive(false)
@@ -377,10 +386,16 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             "Ekran" to (if (surfaceWidth > 0) "$surfaceWidth × $surfaceHeight px" else "brak (mapa nie działa)") +
                 " · obszar mapy " + (if (area != null) "${area.width()} × ${area.height()}" else "brak") +
                 " · gęstość %.2f (użyta %.2f)".format(m.density, carScale),
+            "Motyw auta" to nightSignals().let { sg ->
+                fun d(b: Boolean?) = when (b) { true -> "noc"; false -> "dzień"; null -> "brak danych" }
+                "wybrany: ${when (sg.theme) { "dark" -> "Ciemny"; "light" -> "Jasny"; else -> "Auto" }} · host Android Auto: ${d(sg.hostDark)}" +
+                    " · słońce: ${d(sg.sunDark)} → ekran: ${if (carNight()) "ciemny" else "jasny"}"
+            },
             "Wersje" to "biblioteka auta API ${carContext.carAppApiLevel} · telefon Android API ${android.os.Build.VERSION.SDK_INT}",
             "Wydajność" to "%.0f klatek/s (limit %d)".format(diagFps, if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS) +
                 " · tryb uproszczony: " + (if (liteMode) "włączony (słabe radio)" else "wyłączony") +
                 " · telefon: " + thermalText(),
+            "Mapa" to "błędy ładowania: $diagMapErrors (ostatni: $diagLastMapError) · puste niebieskie pola = brak płytek w tym zoomie, nie tryb uproszczony (ten wyłącza tylko budynki 3D i poświatę)",
             "Dotyk i powiadomienia" to "stuknięcia $diagClicks, przesunięcia $diagScrolls, szczypanie $diagScales (ostatni: $diagLastTouch)" +
                 " · powiadomienia " + (if (notif) "włączone" else "WYŁĄCZONE: nawigacja nie pokaże się na ekranie blokady")
         )
@@ -695,6 +710,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val mv = MapView(ctx, MapLibreMapOptions.createFromAttributes(ctx).pixelRatio(pixelRatio).logoEnabled(false))
         mv.setMaximumFps(if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS)
         mv.addOnDidFinishRenderingFrameListener { _, _, _ -> diagFrameRendered() }
+        mv.addOnDidFailLoadingMapListener { msg -> diagMapErrors++; diagLastMapError = msg.take(120) }
         mv.onCreate(null)
         root.addView(mv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
@@ -782,6 +798,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         mv.getMapAsync { m ->
             map = m
             m.uiSettings.isCompassEnabled = false
+            // Atrybucja „i” (wymóg licencyjny) w prawym górnym rogu: lewy dół zajmuje panel jazdy
+            m.uiSettings.isLogoEnabled = false
+            m.uiSettings.attributionGravity = android.view.Gravity.TOP or android.view.Gravity.END
+            m.uiSettings.setAttributionMargins(0, (8 * mv.resources.displayMetrics.density).toInt(), (8 * mv.resources.displayMetrics.density).toInt(), 0)
             m.addOnCameraIdleListener { scheduleViewFuel() }
             m.addOnCameraMoveListener { try { placementTick(m) } catch (e: Exception) { } }
             m.cameraPosition = CameraPosition.Builder().target(LatLng(52.2297, 21.0122)).zoom(8.0).build()
@@ -790,31 +810,37 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
     }
 
-    /**
-     * Noc na ekranie samochodu: ten sam motyw co na telefonie (Ustawienia → Motyw, w trybie Auto według słońca w miejscu
-     * pozycji i dniu roku), a nie sygnał dzień/noc z samego Android Auto. Noc to ten sam pełny styl co dzień, tylko w ciemnej
-     * palecie. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana motywu w telefonie dociera do auta
-     * po chwili.
-     */
     /** Wymuszenie dnia albo nocy z „Trybu testowego ekranu auta”: 0 = według motywu, 1 = dzień, 2 = noc. */
     @Volatile var nightOverride = 0
         set(v) { field = v; nightCache = null; handler.post { lastState?.let { update(it) } } }
 
+    /** Trzy sygnały nocy: wybrany motyw z Ustawień, noc zgłoszona przez hosta Android Auto (null = brak danych) i noc według słońca. */
+    private class NightSignals(val theme: String, val hostDark: Boolean?, val sunDark: Boolean)
+
+    private fun nightSignals(): NightSignals {
+        val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
+        val loc = lastState?.location
+        val hostDark = try { carContext.isDarkMode } catch (e: Exception) { null }
+        val sunDark = CarNight.resolve(
+            "auto", wall, loc?.lat, loc?.lon,
+            java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
+        )
+        return NightSignals(settings().theme, hostDark, sunDark)
+    }
+
+    /**
+     * Noc na ekranie samochodu (mapa, panele, okna). Jawny motyw z Ustawień („Jasny”/„Ciemny”) wygrywa; w trybie „Auto” noc
+     * zgłasza host Android Auto ALBO słońce w miejscu pozycji i dniu roku (patrz [CarNight.carDark]), żeby mapa nie była jasna
+     * po zmroku, gdy radio nie zgłasza nocy. Wynik jest w pamięci do 1 s; ustawienia odświeżają się co ok. 5 s, więc zmiana
+     * motywu w telefonie dociera do auta po chwili.
+     */
     private fun carNight(): Boolean {
         if (nightOverride != 0 && settings().carTestMode) return nightOverride == 2   // po wyłączeniu trybu testowego wymuszenie nie działa
         val now = android.os.SystemClock.uptimeMillis()
         val c = nightCache
         if (c != null && now - nightCacheAt < 1000L) return c
-        val wall = System.currentTimeMillis() / 60_000L * 60_000L   // minuta, jak w MapScreen (rememberMinuteNow)
-        val loc = lastState?.location
-        val theme = settings().theme
-        // Jedno źródło prawdy dla mapy, okien i list: w trybie „Auto” bierzemy dzień/noc od hosta Android Auto (listy i okna
-        // systemowe rysuje on sam). Jawny wybór „Jasny”/„Ciemny” w Ustawieniach ma pierwszeństwo, a bez danych hosta zostaje słońce.
-        val hostDark = if (theme == "dark" || theme == "light") null else try { carContext.isDarkMode } catch (e: Exception) { null }
-        val v = hostDark ?: CarNight.resolve(
-            theme, wall, loc?.lat, loc?.lon,
-            java.util.Calendar.getInstance().apply { timeInMillis = wall }.get(java.util.Calendar.HOUR_OF_DAY)
-        )
+        val sig = nightSignals()
+        val v = CarNight.carDark(sig.theme, sig.hostDark, sig.sunDark)
         nightCache = v
         nightCacheAt = now
         return v
@@ -934,6 +960,14 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 PropertyFactory.lineWidth(routeWidth(17f))
             )
             st.getLayer("route-glow")?.setProperties(PropertyFactory.lineOpacity(0.18f))
+            st.getLayer("route-near-line")?.setProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(10f))
+            )
+            st.getLayer("route-near-casing")?.setProperties(
+                PropertyFactory.lineColor(if (dark) "#020406" else "#FFFFFF"),
+                PropertyFactory.lineWidth(routeWidth(17f))
+            )
     }
 
     private val refreshViewFuel = Runnable { loadViewFuel(0) }
@@ -969,7 +1003,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private fun resetDrawn() {
         drawnRoute = null
         gradientStops = null
-        passedBucket = -1
+        farB = -1.0
         drawnRecCount = -1
         drawnManeuver = emptyList()
         carpetOpacity = -1f
@@ -1033,7 +1067,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         if (mainPoints !== drawnRoute) {
             drawnRoute = mainPoints
             gradientStops = null
-            passedBucket = -1
+            farB = -1.0
             st.getSourceAs<GeoJsonSource>(MapLayers.ROUTE_SOURCE)?.setGeoJson(RouteGradient.line(mainRoute))
             val alts = previewRoutes.filterIndexed { i, _ -> i != previewSelected }
             st.getSourceAs<GeoJsonSource>(MapLayers.ALT_SOURCE)?.setGeoJson(
@@ -1130,9 +1164,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val zoom = (roadZoom + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
             val tilt = navTilt(state.speedKmh, nearest)
             val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
+            val extraLeft = 0.0   // auto ma własny układ hosta: znacznik ok. 50–55%, tak jak na telefonie (PanelPrefsLogic.landscapeLeftPadding)
             val snap = NavSession.snapToRoute(loc)
             follower.setTarget(
-                FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left, top + extraTop, right,
+                FollowFrame(snap.lat, snap.lon, NavSession.snappedBearing() ?: state.bearing, zoom, tilt, left + extraLeft, top + extraTop, right,
                     bottom + CAR_TRIP_PANEL_PAD_PX * carScale,
                     moveCamera, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
                     speedMps = (state.speedKmh ?: 0) / 3.6)
@@ -1165,17 +1200,16 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             handler.post {
                 if (style === st && drawnRoute === points) {
                     gradientStops = stops
-                    passedBucket = -1
-                    applyGradient(st, 0.0)
+                    farB = -1.0
+                    applyGradient(st, stops)
                     lastState?.let { updatePassed(st, it) }
                 }
             }
         }
     }
 
-    private fun applyGradient(st: Style, passed: Double, fadeT: Double = 0.0004) {
-        val stops = gradientStops ?: return
-        RouteGradient.apply(st, stops, 1.0, dark, passed, vivid = true, fadeT = fadeT)
+    private fun applyGradient(st: Style, stops: List<Pair<Double, Double>>) {
+        RouteGradient.apply(st, stops, 1.0, dark, vivid = true)
     }
 
     /** Czerwona linia nagrywanego przejazdu (jak na telefonie): odświeżana tylko, gdy przybywa punktów nagrania. */
@@ -1188,17 +1222,61 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         MapLayers.setRecordedTrack(st, if (count > 0) NavSession.recordedTrack() else emptyList())
     }
 
-    /** Przejechana część trasy znika (jak na telefonie): odświeżane co ok. 3 m jazdy, nie przy każdym odczycie GPS. */
-    private fun updatePassed(st: Style, state: NavSession.State) {
-        if (gradientStops == null) return
-        val p = state.progress
-        val bucket = if (state.navigating && previewRoutes.isEmpty() && p != null) (p.alongM / 3.0).toInt() else 0
-        if (bucket == passedBucket) return
-        passedBucket = bucket
-        val total = (p?.alongM ?: 0.0) + (p?.remainingM ?: 0.0)
-        // Krawędź znikania ma 20 m i kończy się przy znaczniku: kroki co 3 m są niewidoczne
-        val passed = if (bucket > 0 && p != null && total > 0.0) (p.alongM - 20.0).coerceAtLeast(0.0) / total else 0.0
-        applyGradient(st, passed, if (total > 0.0) 20.0 / total else 0.0004)
+    /**
+     * Przejechana część trasy znika natychmiast (jak na telefonie, patrz RouteNear): daleka część (gradient) jest skracana, gdy
+     * pojazd przekroczy granicę co 60 m, a krótki odcinek bliski (pojazd → granica) odświeżamy przy każdej klatce ruchu.
+     * [alongOverride] = pozycja pojazdu z klatki ruchu (płynniejsza niż odczyt GPS ze stanu).
+     */
+    private fun updatePassed(st: Style, state: NavSession.State, alongOverride: Double? = null) {
+        val near = st.getSourceAs<GeoJsonSource>(MapLayers.PASSED_HEAD_SOURCE) ?: return
+        val far = st.getSourceAs<GeoJsonSource>(MapLayers.ROUTE_SOURCE) ?: return
+        if (nearStyle !== st) { nearStyle = st; farB = -1.0; nearColor = null }
+        val stops = gradientStops
+        val route = state.route
+        val along = alongOverride ?: state.progress?.alongM
+        val active = stops != null && state.navigating && previewRoutes.isEmpty() && route != null &&
+            route.points === drawnRoute && route.points.size >= 2 && along != null
+        if (!active || stops == null || route == null || along == null) {
+            if (nearColor != null) {
+                near.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+                nearColor = null
+            }
+            if (farB >= 0.0) {
+                farB = -1.0
+                drawnRoute = null   // pełna linia wróci przy najbliższej aktualizacji (koniec jazdy albo podgląd tras)
+            }
+            return
+        }
+        var cached = carCum
+        if (cached == null || cached.first !== route) {
+            cached = route to RouteSlices.cumulative(route.points)
+            carCum = cached
+        }
+        val cum = cached.second
+        val total = cum.last()
+        if (total <= 0.0) return
+        val b = RouteNear.boundary(along, total)
+        if (b != farB) {
+            farB = b
+            val pts = RouteSlices.slice(route.points, cum, b, total)
+            far.setGeoJson(
+                if (pts.size >= 2) FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })))
+                else FeatureCollection.fromFeatures(emptyList<Feature>())
+            )
+            if (pts.size >= 2) RouteGradient.apply(st, RouteNear.remapStops(stops, total, b), 1.0, dark, vivid = true)
+        }
+        val seg = RouteSlices.slice(route.points, cum, along, b)
+        if (seg.size >= 2) {
+            near.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(seg.map { Point.fromLngLat(it.lon, it.lat) })))
+            val color = RouteGradient.solidColorAt(stops, (along + b) / 2.0 / total, dark, true, false)
+            if (nearColor != color) {
+                nearColor = color
+                st.getLayer("route-near-line")?.setProperties(PropertyFactory.lineColor(color))
+            }
+        } else if (nearColor != null) {
+            near.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            nearColor = null
+        }
     }
 
     /** Strzałka manewru „jak farba na asfalcie”: wyłania się z drogi od ok. 320 m do skrętu (jak na telefonie). */
@@ -1304,6 +1382,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 Feature.fromGeometry(Point.fromLngLat(f.lon, f.lat)).also { it.addNumberProperty("b", f.bearing) }
             )
             MapStyleTweaks.setBuildings(st, f.tilt > 1.0 && !liteMode)
+            lastState?.let { updatePassed(st, it, f.along) }   // przejechana trasa znika razem z ruchem pojazdu, bez opóźnienia
         }
         val m = map ?: return
         if (f.moveCamera) {
@@ -1459,7 +1538,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Komunikat sesji (z wygaszaniem po stronie auta), brak GPS, brak sieci, problem z usługą w tle
         val nowMs = android.os.SystemClock.uptimeMillis()
         val visibleMsg = messageFader.visible(state.message ?: NavForegroundService.issue.value, nowMs)
-        val banner = CarStatusPicker.pick(if (state.navigating) visibleMsg else null, state.navigating, state.gpsStale, state.online)
+        val banner = CarStatusPicker.pick(if (state.navigating) visibleMsg else null, state.navigating, state.gpsStale, state.online, liteMode)
         statusBanner?.update(banner, light, (420 * (topStack?.resources?.displayMetrics?.density ?: carScale)).toInt())
         handler.removeCallbacks(statusRefresh)
         if (visibleMsg != null) handler.postDelayed(statusRefresh, messageFader.remainingMs(nowMs) + 50L)

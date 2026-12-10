@@ -84,7 +84,7 @@ private fun RecordingStat(label: String, value: String, modifier: Modifier = Mod
         modifier = modifier.clip(CockpitShape.Card).background(Cockpit.PanelHigh).padding(12.dp)
     ) {
         Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = Cockpit.TextDim)
-        Text(value, fontFamily = NumberFont, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+        Text(value, fontFamily = NumberFont, style = TabularNums, fontSize = 26.sp, fontWeight = FontWeight.Bold,
             color = Cockpit.Accent, maxLines = 1)
     }
 }

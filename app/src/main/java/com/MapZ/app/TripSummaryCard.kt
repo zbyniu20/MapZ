@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +24,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Podsumowanie po dojechaniu: dystans, czas, średnia prędkość, krętość i eksport GPX.
- * Mała karta w rogu mapy, bo nic nie ma zasłaniać całej mapy.
+ * Duża karta przy dolnej krawędzi (czytelna z daleka, po zatrzymaniu), górna część mapy zostaje widoczna.
  */
 @Composable
 fun TripSummaryCard(
@@ -37,29 +38,30 @@ fun TripSummaryCard(
         color = Cockpit.Panel,
         border = BorderStroke(1.dp, Cockpit.Line),
         shadowElevation = 8.dp,
-        modifier = modifier.widthIn(max = 300.dp)
+        modifier = modifier.widthIn(max = 460.dp).fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 12.dp)) {
+        Column(modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("DOJECHANO", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp,
+                    Text("DOJECHANO", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp,
                         color = Cockpit.TextDim)
-                    Text(trip.destination, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text,
+                    Text(trip.destination, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 IconButton(onClick = onClose) {
                     Icon(AppIcon.Close, contentDescription = "Zamknij podsumowanie", tint = Cockpit.Text,
-                        modifier = Modifier.size(20.dp))
+                        modifier = Modifier.size(26.dp))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(end = 10.dp)) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp), modifier = Modifier.padding(end = 12.dp)) {
                 Stat("DYSTANS", formatDistanceShort(trip.distanceM))
                 Stat("CZAS", formatDuration(trip.durationMs))
                 Stat("ŚREDNIA", "${trip.avgKmh} km/h")
             }
             Spacer(Modifier.height(6.dp))
-            Text(trip.curvesText, fontSize = 13.sp, color = Cockpit.TextDim, modifier = Modifier.padding(end = 10.dp))
-            Spacer(Modifier.height(10.dp))
+            Text(trip.curvesText, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Cockpit.TextDim, modifier = Modifier.padding(end = 12.dp))
+            Spacer(Modifier.height(14.dp))
             CockpitOutlineButton(onClick = onExportGpx) {
                 Text("Eksportuj GPX")
             }
@@ -70,7 +72,7 @@ fun TripSummaryCard(
 @Composable
 private fun Stat(label: String, value: String) {
     Column {
-        Text(label, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Cockpit.TextDim)
-        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text, maxLines = 1)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Cockpit.TextDim)
+        Text(value, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Cockpit.Text, maxLines = 1, style = TabularNums)
     }
 }

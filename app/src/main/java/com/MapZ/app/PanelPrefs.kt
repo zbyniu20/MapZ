@@ -12,16 +12,43 @@ val LocalPanelPrefs = compositionLocalOf { PanelPrefs() }
 
 object PanelPrefsLogic {
     /** Szerokość lewej kolumny paneli w poziomie jako ułamek szerokości ekranu. */
-    const val NORMAL_FRACTION = 0.46f
-    const val SMALL_FRACTION = 0.36f
+    const val NORMAL_FRACTION = 0.34f
+    const val SMALL_FRACTION = 0.28f
+    /** Bezwzględny limit szerokości kolumny (dp): na szerokich telefonach ułamek dawał połowę ekranu zasłoniętą panelami. */
+    const val MAX_PANEL_DP = 330f
+
+    /** Szerokość lewej kolumny paneli (dp) na ekranie szerokim na [screenDp]: ułamek, ale nie więcej niż [MAX_PANEL_DP]. */
+    fun panelWidthDp(screenDp: Float, fraction: Float): Float = minOf(screenDp * fraction, MAX_PANEL_DP)
 
     fun widthFraction(size: String): Float = if (size == "small") SMALL_FRACTION else NORMAL_FRACTION
 
     /** Przezroczystość z ustawień (procenty) jako ułamek 0,6-1; mniej niż 60% robi panel nieczytelnym. */
     fun opacity(percent: Int): Float = percent.coerceIn(60, 100) / 100f
 
+    /** Dolna karta w poziomie ma z lewej margines wycięcia ekranu i tyle dp wewnętrznego odstępu (GmNav: wycięcie + padding 12 dp). */
+    const val PANEL_PADDING_DP = 12f
+    /** Odstęp znacznika pojazdu od prawej krawędzi kolumny paneli. */
+    const val VEHICLE_GAP_DP = 40f
+    /** Znacznik nie stoi dalej niż ten ułamek szerokości (poza tym zbyt blisko prawej krawędzi), ani bliżej niż [MIN_VEHICLE_X] (patrz niżej). */
+    const val MAX_VEHICLE_X = 0.62f
+    /** Najmniejszy ułamek szerokości dla znacznika (kolumna paneli jest teraz wąska: do ok. 40% szerokości, nie więcej niż [MAX_PANEL_DP]). */
+    const val MIN_VEHICLE_X = 0.50f
+
+    /**
+     * Lewy margines kamery (px) w poziomie, tak by znacznik pojazdu stał na prawo od faktycznej prawej krawędzi kolumny paneli:
+     * krawędź = szer · [widthFraction] + [cutoutPx] + [PANEL_PADDING_DP], znacznik x = krawędź + [VEHICLE_GAP_DP], w granicach
+     * [MIN_VEHICLE_X]..[MAX_VEHICLE_X] szerokości. Kamera centruje środek obszaru bez lewego marginesu, więc margines = 2·x − szer.
+     * [density] = piksele na dp. Ta sama pozycja ma być w aucie (CarMapRenderer).
+     */
+    fun landscapeLeftPadding(widthPx: Float, widthFraction: Float, cutoutPx: Float, density: Float): Float {
+        if (widthPx <= 0f) return 0f
+        val edge = minOf(widthPx * widthFraction, MAX_PANEL_DP * density) + cutoutPx + PANEL_PADDING_DP * density
+        val x = (edge + VEHICLE_GAP_DP * density).coerceIn(widthPx * MIN_VEHICLE_X, widthPx * MAX_VEHICLE_X)
+        return 2f * x - widthPx
+    }
+
     /** Ułamek szerokości ekranu zostający na mapę przy lewej kolumnie panelu (z marginesem 24 dp na szerokości [screenDp]). */
-    fun mapShare(size: String, screenDp: Float): Float = 1f - widthFraction(size) - 24f / screenDp
+    fun mapShare(size: String, screenDp: Float): Float = 1f - panelWidthDp(screenDp, widthFraction(size)) / screenDp - 24f / screenDp
 }
 
 /** Dodatkowe pola panelu jazdy do wyboru w Ustawieniach (jedna linijka pod licznikiem). */

@@ -37,22 +37,37 @@ private fun argb(a: Int, r: Int, g: Int, b: Int): Int = (a shl 24) or (r shl 16)
 internal class CarPalette(val light: Boolean) {
     // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
     private val amber = CockpitMode.amber
-    val card = if (amber) (if (light) rgb(255, 255, 255) else rgb(18, 22, 29))
-        else if (light) rgb(250, 250, 248) else rgb(28, 29, 32)
+    val card = if (amber) (if (light) rgb(252, 249, 243) else rgb(18, 22, 29))
+        else if (light) rgb(251, 250, 246) else rgb(28, 29, 32)
     // Cienka bursztynowa obwódka paneli (zamiast szarej): spójna z akcentem aplikacji
     val outline = if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
-        else if (light) rgb(214, 214, 208) else rgb(60, 62, 68)
+        else if (light) rgb(214, 212, 202) else rgb(60, 62, 68)
     val text = if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
         else if (light) rgb(24, 25, 28) else Color.WHITE
     val sub = if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
         else if (light) rgb(85, 87, 92) else rgb(160, 163, 170)
-    val track = if (amber) (if (light) rgb(213, 218, 224) else rgb(35, 41, 51))
-        else if (light) rgb(226, 226, 220) else rgb(58, 60, 66)
+    // Tor łuku i nieaktywne kreski w jasnym trybie: ciemniejsze (≥ 3:1 na panelu, było ok. 1,5:1), w ciemnym bez zmian
+    val track = if (amber) (if (light) rgb(130, 137, 148) else rgb(35, 41, 51))
+        else if (light) rgb(140, 140, 134) else rgb(58, 60, 66)
     // Akcent: w jasnym panelu ciemniejszy (>= 5,5:1; limonka i jasny bursztyn na bieli giną w słońcu), w ciemnym jak na telefonie.
     // Kolory pilnuje ContrastTest.
     val accent: Int = if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
         else if (light) rgb(38, 104, 0) else rgb(184, 242, 58)
+    /** Kolor ikony manewru: w jasnym Bursztynie ciemniejszy brąz (kontrast ok. 8:1 zamiast 6:1), poza tym [accent]. */
+    val maneuver: Int = if (amber && light) rgb(105, 60, 0) else accent
+    /** Grubość linii ikony manewru: w jasnym trybie o 20% większa. */
+    val maneuverWeight: Float = if (light) 1.2f else 1f
     val danger: Int get() = Cockpit.Danger.toArgb()
+    val speedOk: Int = SpeedZones.okArgb(light)
+    val speedWarn: Int = SpeedZones.warnArgb(light)
+
+    /** Kolor liczby prędkości w aucie: zielona w limicie, żółta do 10 km/h ponad, czerwona powyżej; bez limitu [text]. */
+    fun speedColor(speedKmh: Int?, limitKmh: Int?): Int = when (SpeedZones.zone(speedKmh, limitKmh)) {
+        SpeedZone.OK -> speedOk
+        SpeedZone.WARN -> speedWarn
+        SpeedZone.OVER -> danger
+        SpeedZone.NONE -> text
+    }
 }
 
 /**
@@ -189,11 +204,11 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         view.addView(limitSign, LinearLayout.LayoutParams((92 * d).toInt(), (92 * d).toInt()).apply { leftMargin = (18 * d).toInt() })
     }
 
-    private fun setIcon(sign: Int, kind: Int, color: Int) {
-        val key = "$sign/$kind/$color"
+    private fun setIcon(sign: Int, kind: Int, color: Int, weight: Float) {
+        val key = "$sign/$kind/$color/$weight"
         if (key == iconKey) return
         iconKey = key
-        icon.setImageBitmap(CockpitManeuverIcons.bitmap(sign, (66 * density).toInt(), color, kind))
+        icon.setImageBitmap(CockpitManeuverIcons.bitmap(sign, (66 * density).toInt(), color, kind, weight))
     }
 
     fun update(state: NavSession.State, light: Boolean) {
@@ -219,7 +234,7 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
             sub.textSize = 20f
             sub.visibility = if (subline.isNullOrBlank()) View.GONE else View.VISIBLE
             ring.frac = frac; ring.urgent = urgent; ring.invalidate()
-            setIcon(sign, kind, if (urgent) pal.danger else pal.accent)
+            setIcon(sign, kind, if (urgent) pal.danger else pal.maneuver, pal.maneuverWeight)
         }
 
         when {
@@ -311,6 +326,15 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
                     else -> pal.track
                 }
                 p.strokeWidth = (if (major) 3.4f else 2.4f) * d
+                if (pal.light && v <= s) {   // cienki kontur aktywnych kresek w jasnym trybie
+                    val keep = p.color
+                    p.color = argb(110, 10, 15, 22); p.strokeWidth += 1.6f * d
+                    c.drawLine(
+                        width / 2f + (ri * Math.cos(a)).toFloat(), height / 2f + (ri * Math.sin(a)).toFloat(),
+                        width / 2f + (ro * Math.cos(a)).toFloat(), height / 2f + (ro * Math.sin(a)).toFloat(), p
+                    )
+                    p.color = keep; p.strokeWidth -= 1.6f * d
+                }
                 c.drawLine(
                     width / 2f + (ri * Math.cos(a)).toFloat(), height / 2f + (ri * Math.sin(a)).toFloat(),
                     width / 2f + (ro * Math.cos(a)).toFloat(), height / 2f + (ro * Math.sin(a)).toFloat(), p
@@ -328,9 +352,13 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
         }
         p.color = pal.track
         c.drawArc(rect, start, sweep, false, p)
-        val over = lim != null && s > lim + 3
+        if (s > 0 && pal.light) {   // cienki kontur aktywnego łuku w jasnym trybie
+            p.color = argb(110, 24, 25, 28); p.strokeWidth = w + 3f * d
+            c.drawArc(rect, start, sweep * (s / maxKmh).coerceIn(0f, 1f), false, p)
+            p.strokeWidth = w
+        }
         if (s > 0) {
-            p.color = if (over) pal.danger else pal.accent
+            p.color = if (SpeedZones.zone(s.toInt(), lim) == SpeedZone.NONE) pal.accent else pal.speedColor(s.toInt(), lim)
             c.drawArc(rect, start, sweep * (s / maxKmh).coerceIn(0f, 1f), false, p)
         }
         if (lim != null) {
@@ -386,6 +414,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
                 it.layoutParams = LinearLayout.LayoutParams(-2, -2)
             }
             val mid = col(speedText, gravity = Gravity.CENTER_HORIZONTAL)
+            mid.translationY = ctx.resources.displayMetrics.density * 10f   // cyfry niżej w łuku
             addView(mid, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         val right = col(distLabel, distValue, gravity = Gravity.END)
@@ -435,8 +464,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 
         val speed = state.speedKmh
         val limit = p.speedLimitKmh
-        val over = limit != null && speed != null && speed > limit + 3
-        speedText.setTextColor(if (over) pal.danger else pal.text)
+        speedText.setTextColor(pal.speedColor(speed, limit))
         animateSpeed(speed)
         limitText.text = ""   // limit widać już na znaku u góry
         gauge.limit = limit
@@ -628,8 +656,7 @@ internal class CarIdlePanel(ctx: Context, private val density: Float) {
         val v = state.speedKmh ?: 0
         speed.text = v.toString()
         // Przekroczenie limitu: prędkość na czerwono, jak ostrzeżenie na telefonie
-        val over = info.limitKmh != null && v > info.limitKmh
-        speed.setTextColor(if (over) Cockpit.Danger.toArgb() else p.text)
+        speed.setTextColor(p.speedColor(v, info.limitKmh))
         limitSign.limit = info.limitKmh
         limitSign.visibility = if (info.limitKmh != null) View.VISIBLE else View.GONE
         val label = RoadPicker.join(info.road, info.place)

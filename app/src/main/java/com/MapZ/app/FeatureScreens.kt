@@ -162,7 +162,7 @@ fun PoiPanel(
                                 }
                             }
                             if (from != null) {
-                                Text(formatDistanceShort(Geo.distance(from, p.point)), fontFamily = NumberFont,
+                                Text(formatDistanceShort(Geo.distance(from, p.point)), fontFamily = NumberFont, style = TabularNums,
                                     fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Cockpit.Accent,
                                     modifier = Modifier.padding(start = 8.dp))
                             }

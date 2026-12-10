@@ -39,7 +39,6 @@ fun FreeDrivePanel(
     modifier: Modifier = Modifier
 ) {
     val v = speedKmh ?: 0
-    val over = limitKmh != null && v > limitKmh
     val label = RoadPicker.join(road, place)
     val time = remember(minuteNow) { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(minuteNow)) }
     val details = buildList {
@@ -51,7 +50,7 @@ fun FreeDrivePanel(
         Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(v.toString(), fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NumberFont, style = TabularNums,
-                    color = if (over) Cockpit.Danger else Cockpit.Text)
+                    color = speedColor(Cockpit.Text, speedKmh, limitKmh))
                 Spacer(Modifier.width(5.dp))
                 Text("km/h", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Cockpit.TextDim,
                     modifier = Modifier.padding(top = 14.dp))

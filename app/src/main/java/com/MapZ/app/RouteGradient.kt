@@ -119,6 +119,17 @@ object RouteGradient {
         return out
     }
 
+    /** Jednolity kolor trasy w punkcie [t] (0..1), taki jak środek gradientu: do krótkiego odcinka przy pojeździe. */
+    fun solidColorAt(stops: List<Pair<Double, Double>>, t: Double, dark: Boolean, vivid: Boolean, traffic: Boolean): Int {
+        val v = RouteNear.valueAt(stops, t)
+        if (traffic) {
+            return android.graphics.Color.parseColor(
+                if (v >= 1.5) "#FF3B30" else if (v >= 0.5) "#FF9F0A" else if (dark) "#8FD8FF" else CURVY_COOL
+            )
+        }
+        return colorFor(v, dark, vivid)
+    }
+
     fun apply(
         style: Style, stops: List<Pair<Double, Double>>, drawT: Double, dark: Boolean,
         passedT: Double = 0.0, vivid: Boolean = false, fadeT: Double = 0.0004, traffic: Boolean = false
@@ -150,7 +161,7 @@ object RouteGradient {
             if (t <= 0.0 || t >= 1.0) {
                 style.getLayer("route-glow-wide")?.setProperties(
                     PropertyFactory.lineGradient(lineExpr),
-                    PropertyFactory.lineOpacity(0.10f)
+                    PropertyFactory.lineOpacity(if (dark) 0.18f else 0.10f)
                 )
             }
             style.getLayer("route-shine")?.setProperties(
