@@ -44,7 +44,8 @@ fun NavFitText(
     fontFamily: FontFamily? = null,
     maxLines: Int = 1,
     textAlign: TextAlign? = null,
-    lineHeightFactor: Float = 1.08f
+    lineHeightFactor: Float = 1.08f,
+    shadow: androidx.compose.ui.graphics.Shadow? = null
 ) {
     // Rozmiar liczony od nowa tylko, gdy zmienia się długość tekstu (żeby liczby nie migały co sekundę)
     var size by remember(text.length, maxSize) { mutableStateOf(maxSize) }
@@ -60,7 +61,7 @@ fun NavFitText(
         softWrap = maxLines > 1,
         overflow = TextOverflow.Ellipsis,
         textAlign = textAlign,
-        style = TabularNums,
+        style = if (shadow != null) TabularNums.copy(shadow = shadow) else TabularNums,
         modifier = modifier.drawWithContent { if (ready) drawContent() },
         onTextLayout = { r ->
             if (r.hasVisualOverflow && size.value > minSize.value) {
@@ -83,9 +84,10 @@ fun NavFitText(
     fontFamily: FontFamily? = null,
     maxLines: Int = 1,
     textAlign: TextAlign? = null,
-    lineHeightFactor: Float = 1.08f
+    lineHeightFactor: Float = 1.08f,
+    shadow: androidx.compose.ui.graphics.Shadow? = null
 ) = NavFitText(AnnotatedString(text), color, maxSize, minSize, modifier, fontWeight, fontFamily,
-    maxLines, textAlign, lineHeightFactor)
+    maxLines, textAlign, lineHeightFactor, shadow)
 
 /** „35,8 km” z mniejszą jednostką: liczba w pełnym rozmiarze, jednostka ok. 55% wysokości. */
 fun numberWithUnit(number: String, unit: String, unitColor: Color): AnnotatedString = buildAnnotatedString {

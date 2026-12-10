@@ -30,23 +30,28 @@ internal fun carFont(ctx: Context, numbers: Boolean, weight: Int = 700): Typefac
     return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
 }
 
+// Własne rgb/argb zamiast android.graphics.Color: palety da się wtedy sprawdzić w teście jednostkowym (bez Androida).
+private fun rgb(r: Int, g: Int, b: Int): Int = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+private fun argb(a: Int, r: Int, g: Int, b: Int): Int = (a shl 24) or (r shl 16) or (g shl 8) or b
+
 internal class CarPalette(val light: Boolean) {
     // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
     private val amber = CockpitMode.amber
-    val card = if (amber) (if (light) Color.rgb(255, 255, 255) else Color.rgb(18, 22, 29))
-        else if (light) Color.rgb(250, 250, 248) else Color.rgb(28, 29, 32)
+    val card = if (amber) (if (light) rgb(255, 255, 255) else rgb(18, 22, 29))
+        else if (light) rgb(250, 250, 248) else rgb(28, 29, 32)
     // Cienka bursztynowa obwódka paneli (zamiast szarej): spójna z akcentem aplikacji
-    val outline = if (amber) (if (light) Color.argb(150, 154, 91, 0) else Color.argb(150, 246, 181, 60))
-        else if (light) Color.rgb(214, 214, 208) else Color.rgb(60, 62, 68)
-    val text = if (amber) (if (light) Color.rgb(10, 15, 22) else Color.rgb(244, 239, 231))
-        else if (light) Color.rgb(24, 25, 28) else Color.WHITE
-    val sub = if (amber) (if (light) Color.rgb(90, 99, 112) else Color.rgb(142, 149, 162))
-        else if (light) Color.rgb(110, 112, 118) else Color.rgb(160, 163, 170)
-    val track = if (amber) (if (light) Color.rgb(213, 218, 224) else Color.rgb(35, 41, 51))
-        else if (light) Color.rgb(226, 226, 220) else Color.rgb(58, 60, 66)
-    // Zieleń: w jasnym panelu ciemniejsza (limonka na bieli jest prawie niewidoczna), w ciemnym limonkowa jak na telefonie
-    val accent: Int = if (amber) (if (light) Color.rgb(154, 91, 0) else Color.rgb(246, 181, 60))
-        else if (light) Color.rgb(46, 125, 0) else Color.rgb(184, 242, 58)
+    val outline = if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
+        else if (light) rgb(214, 214, 208) else rgb(60, 62, 68)
+    val text = if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
+        else if (light) rgb(24, 25, 28) else Color.WHITE
+    val sub = if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
+        else if (light) rgb(85, 87, 92) else rgb(160, 163, 170)
+    val track = if (amber) (if (light) rgb(213, 218, 224) else rgb(35, 41, 51))
+        else if (light) rgb(226, 226, 220) else rgb(58, 60, 66)
+    // Akcent: w jasnym panelu ciemniejszy (>= 5,5:1; limonka i jasny bursztyn na bieli giną w słońcu), w ciemnym jak na telefonie.
+    // Kolory pilnuje ContrastTest.
+    val accent: Int = if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
+        else if (light) rgb(38, 104, 0) else rgb(184, 242, 58)
     val danger: Int get() = Cockpit.Danger.toArgb()
 }
 
