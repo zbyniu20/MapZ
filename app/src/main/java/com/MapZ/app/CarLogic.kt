@@ -18,6 +18,18 @@ import kotlin.math.pow
 internal object CarNight {
     fun resolve(theme: String, timeMs: Long, lat: Double?, lon: Double?, fallbackHour: Int): Boolean =
         SunTimes.isDark(theme, timeMs, lat?.let { Math.round(it * 2) / 2.0 }, lon?.let { Math.round(it * 2) / 2.0 }, fallbackHour)
+
+    /**
+     * Czy ekran auta ma być ciemny. „dark” i „light” (wybór w Ustawieniach) wygrywają zawsze. W trybie „auto” noc zgłasza
+     * host Android Auto ([hostDark]) ALBO słońce ([sunDark]): radia aftermarketowe nie zawsze zgłaszają noc, a jasna mapa
+     * po zmroku oślepia, więc wystarczy jeden sygnał nocy. Koszt: listy i okna rysowane przez hosta mogą zostać jasne przy
+     * ciemnej mapie.
+     */
+    fun carDark(theme: String, hostDark: Boolean?, sunDark: Boolean): Boolean = when (theme) {
+        "dark" -> true
+        "light" -> false
+        else -> hostDark == true || sunDark
+    }
 }
 
 /**
@@ -62,10 +74,11 @@ internal data class CarBanner(val text: String, val kind: CarBannerKind)
  * komunikat sesji ([message], z wygaszaniem), brak GPS, brak sieci. Brak GPS i sieci liczą się tylko w trakcie jazdy.
  */
 internal object CarStatusPicker {
-    fun pick(message: String?, navigating: Boolean, gpsStale: Boolean, online: Boolean): CarBanner? = when {
+    fun pick(message: String?, navigating: Boolean, gpsStale: Boolean, online: Boolean, lite: Boolean = false): CarBanner? = when {
         !message.isNullOrBlank() -> CarBanner(message, CarBannerKind.MESSAGE)
         navigating && gpsStale -> CarBanner("Brak GPS", CarBannerKind.NO_GPS)
         navigating && !online -> CarBanner("Brak sieci", CarBannerKind.OFFLINE)
+        lite -> CarBanner("Tryb uproszczony (słabe radio): mapa bez budynków", CarBannerKind.MESSAGE)
         else -> null
     }
 }

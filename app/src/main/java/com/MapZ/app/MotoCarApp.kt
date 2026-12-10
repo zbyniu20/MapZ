@@ -223,6 +223,10 @@ private object CarIcons {
                     c.drawLine(px, py, px - tx * len - nx * len * 0.7f, py - ty * len - ny * len * 0.7f, p)
                 }
             }
+            "more" -> {   // trzy kropki: pokaż schowane przyciski
+                p.style = Paint.Style.FILL
+                for (i in -1..1) c.drawCircle(s / 2 + i * s * 0.22f, s / 2, s * 0.075f, p)
+            }
             "blank" -> {   // prawie niewidoczna kropka: pusta bitmapa bywa odrzucana przez host
                 p.style = Paint.Style.FILL
                 p.color = android.graphics.Color.argb(24, 255, 255, 255)
@@ -295,12 +299,12 @@ class NavCarScreen(carContext: CarContext, private val renderer: CarMapRenderer)
     override fun build(): Template {
         val s = state
 
-        // Schowane przyciski (nawigacja bez dotyku od kilku sekund): host wymaga paska akcji, więc zostaje jeden przezroczysty przycisk (bez widocznej ikony),
-        // bez przycisków mapy; dotyk ekranu przywraca pełny pasek
+        // Schowane przyciski (nawigacja bez dotyku od kilku sekund): host wymaga paska akcji i rysuje na nim własne kółko, więc
+        // zostaje jeden przycisk „więcej” (trzy kropki), który przywraca pełny pasek (dotyk ekranu też); bez przycisków mapy
         if (s.navigating && renderer.controlsHidden) {
             return NavigationTemplate.Builder()
-                .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setIcon(CarIcons.get("blank"))
-                    .setOnClickListener { }.build()).build())
+                .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setIcon(CarIcons.get("more"))
+                    .setOnClickListener { renderer.revealControls() }.build()).build())
                 .build()
         }
 

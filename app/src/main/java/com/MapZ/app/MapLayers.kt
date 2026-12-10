@@ -208,14 +208,21 @@ object MapLayers {
         )
         // Tabliczki numerów dróg nad trasą (inaczej niebieska linia zakrywała cyfry)
         MapStyleTweaks.liftShields(style, "route-shine")
-        // Przejechany ślad tuż za znacznikiem: cienka szara nakładka od miejsca, do którego gradient już wyszarzył trasę,
-        // do pozycji znacznika (aktualizowana w każdej klatce, więc ślad nie ma opóźnienia jak gradient co kilkanaście metrów)
+        // Krótki odcinek trasy tuż przed pojazdem (od pojazdu do granicy dalekiej części, patrz RouteNear): jednolity kolor,
+        // odświeżany w każdej klatce, dzięki czemu przejechana droga znika natychmiast, a za pojazdem widać zwykłą ulicę
         style.addSource(GeoJsonSource(PASSED_HEAD_SOURCE))
         style.addLayer(
-            LineLayer("route-passed-head", PASSED_HEAD_SOURCE).withProperties(
-                PropertyFactory.lineColor("#7C828A"),
+            LineLayer("route-near-casing", PASSED_HEAD_SOURCE).withProperties(
+                PropertyFactory.lineColor("#FFFFFF"),
                 PropertyFactory.lineWidth(routeWidth(14f)),
-                PropertyFactory.lineOpacity(0f),   // przejechana droga wraca do zwykłego wyglądu mapy: bez szarej nakładki
+                PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
+            )
+        )
+        style.addLayer(
+            LineLayer("route-near-line", PASSED_HEAD_SOURCE).withProperties(
+                PropertyFactory.lineColor(curvyColor()),
+                PropertyFactory.lineWidth(routeWidth(10f)),
                 PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
             )

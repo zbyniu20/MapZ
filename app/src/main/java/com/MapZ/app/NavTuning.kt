@@ -10,16 +10,44 @@ object NavTuning {
     /** Poniżej tylu metrów do celu zaczynamy odliczać, czy nawigację zakończyć (GPS często staje 30-50 m przed celem). */
     const val ARRIVE_NEAR_M = 50.0
     /** Tyle trwa postój (prędkość poniżej [ARRIVE_STOPPED_KMH]) w pobliżu celu, zanim kończymy nawigację. */
-    const val ARRIVE_STOPPED_HOLD_MS = 6_000L
+    const val ARRIVE_STOPPED_HOLD_MS = 3_000L
     /** Najdłużej tyle wisimy w pobliżu celu (nawet w ruchu), potem kończymy: nie pokazujemy w nieskończoność „40 m do celu”. */
-    const val ARRIVE_NEAR_MAX_MS = 25_000L
+    const val ARRIVE_NEAR_MAX_MS = 12_000L
     const val ARRIVE_STOPPED_KMH = 5
+    /** Tyle po „Jesteś u celu” trwa ekran dojazdu, zanim nawigacja kończy się sama i pokazuje podsumowanie. */
+    const val ARRIVE_SCREEN_MS = 2_500L
 
     /** Czy należy uznać cel za osiągnięty, mimo że silnik trasy jeszcze go nie zgłosił ([nearSinceMs] = od kiedy jesteśmy w pobliżu, 0 = nie jesteśmy). */
     fun finishedNearDestination(remainingM: Double, nearSinceMs: Long, nowMs: Long, speedKmh: Int?): Boolean {
         if (remainingM >= ARRIVE_NEAR_M || nearSinceMs <= 0L) return false
         val held = nowMs - nearSinceMs
         return held >= ARRIVE_NEAR_MAX_MS || (held >= ARRIVE_STOPPED_HOLD_MS && (speedKmh ?: 0) <= ARRIVE_STOPPED_KMH)
+    }
+
+    /** Pozycja znacznika pojazdu w poziomie jako ułamek wysokości od góry (0,5 = środek, większa wartość = niżej, więcej mapy przed nim). */
+    const val LANDSCAPE_VEHICLE_Y = 0.70
+
+    // --- Karta manewru: zwijanie przy odległym skręcie (pion) ---
+
+    /** Najmniejsza odległość do manewru (m), od której karta jest pełna, niezależnie od prędkości. */
+    const val CARD_FULL_MIN_M = 1_200.0
+    /** Albo tyle sekund jazdy do manewru (przy dużej prędkości pełna karta wcześniej niż 1,2 km). */
+    const val CARD_FULL_SECONDS = 40.0
+    /** Zwiń dopiero po oddaleniu się o ten ułamek progu (histereza: karta nie miga na granicy). */
+    const val CARD_COLLAPSE_HYSTERESIS = 1.15
+    private const val CARD_FULL_MAX_M = 3_000.0
+
+    /** Od jakiej odległości do manewru karta jest pełna: max(1,2 km, 40 s jazdy), nie więcej niż 3 km. */
+    fun cardFullDistanceM(speedKmh: Int?): Double =
+        ((speedKmh ?: 0).coerceAtLeast(0) / 3.6 * CARD_FULL_SECONDS).coerceIn(CARD_FULL_MIN_M, CARD_FULL_MAX_M)
+
+    /**
+     * Czy karta manewru ma być zwinięta do jednej linii (strzałka, odległość, nazwa). [wasCollapsed] = poprzedni stan:
+     * rozwijamy przy progu, a zwijamy dopiero po przekroczeniu progu · [CARD_COLLAPSE_HYSTERESIS].
+     */
+    fun cardCollapsed(distanceM: Double, speedKmh: Int?, wasCollapsed: Boolean): Boolean {
+        val full = cardFullDistanceM(speedKmh)
+        return if (wasCollapsed) distanceM > full else distanceM > full * CARD_COLLAPSE_HYSTERESIS
     }
 
     // --- Ostrzeżenia o zagrożeniach i radarach (NavSession.checkHazards) ---

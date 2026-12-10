@@ -98,14 +98,15 @@ object CockpitManeuverIcons {
         }
     }
 
-    fun bitmap(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap =
-        cache.getOrPut("$sign-$sizePx-$color-$kind-${CockpitMode.amber}") { draw(sign, sizePx, color, kind) }
+    /** [weight] mnoży grubość linii trasy (auto w jasnym trybie: 1,2, bo cienka kreska słabo świeci na matowym ekranie radia). */
+    fun bitmap(sign: Int, sizePx: Int, color: Int, kind: Int = 0, weight: Float = 1f): Bitmap =
+        cache.getOrPut("$sign-$sizePx-$color-$kind-${CockpitMode.amber}-$weight") { draw(sign, sizePx, color, kind, weight) }
 
-    private fun draw(sign: Int, sizePx: Int, color: Int, kind: Int = 0): Bitmap {
+    private fun draw(sign: Int, sizePx: Int, color: Int, kind: Int = 0, weight: Float = 1f): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = sizePx.toFloat()
-        val width = s * 0.15f
+        val width = s * 0.15f * weight
 
         val route = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.color = color

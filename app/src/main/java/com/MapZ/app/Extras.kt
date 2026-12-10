@@ -873,5 +873,9 @@ fun curveSummaryShort(r: RouteResult): String {
     val n = e.curves.size
     val curvyM = e.curves.sumOf { it.endAlongM - it.startAlongM }
     val pct = if (e.totalM > 0) (curvyM / e.totalM * 100).toInt() else 0
-    return "$n zakr. · $pct% krętej"
+    return curveSummaryText(n, pct)
 }
+
+/** Tekst o krętości: bez zer, gdy trasa była prosta (karta „Dojechano” nie pokazuje pustych statystyk). */
+fun curveSummaryText(curves: Int, curvyPercent: Int): String =
+    if (curves == 0 && curvyPercent == 0) "Prosta, spokojna trasa: bez ostrych zakrętów" else "$curves zakr. · $curvyPercent% krętej"

@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 // =====================================================================
@@ -69,9 +70,10 @@ private val DarkPalette = CockpitPalette(
 private val LightPalette = CockpitPalette(
     accent = Color(0xFF3A6800), accentSoft = Color(0xFF5C8E00), onAccent = Color(0xFFFFFFFF),
     fill = Color(0xFF4A8000), etaText = Color(0xFF386600),
-    sunken = Color(0xFFE3E6EA), ground = Color(0xFFF4F5F7), panel = Color(0xFFFFFFFF),
-    panelHigh = Color(0xFFEEF0F3), inset = Color(0xFFDDE1E6), line = Color(0xFFD0D5DB),
-    text = Color(0xFF14181D), textDim = Color(0xFF4F5760),
+    // Ciepłe tło (lekko kremowe karty zamiast czystej bieli), grafitowy tekst, delikatna ciepła krawędź
+    sunken = Color(0xFFE6E4DC), ground = Color(0xFFF1F0EA), panel = Color(0xFFFBFAF6),
+    panelHigh = Color(0xFFF2F1EB), inset = Color(0xFFE0DED5), line = Color(0xFFD6D4CA),
+    text = Color(0xFF16191D), textDim = Color(0xFF4F5258),
     danger = Color(0xFFB3261E), cool = Color(0xFF0F5CB8), softRed = Color(0xFFB3261E)
 )
 
@@ -89,9 +91,10 @@ private val AmberDarkPalette = CockpitPalette(
 private val AmberLightPalette = CockpitPalette(
     accent = Color(0xFF8C5200), accentSoft = Color(0xFFB5710A), onAccent = Color(0xFF0A0F16),
     fill = Color(0xFFF6B53C), etaText = Color(0xFF8C5200),
-    sunken = Color(0xFFDDE1E6), ground = Color(0xFFE9ECEF), panel = Color(0xFFFFFFFF),
-    panelHigh = Color(0xFFF1F3F5), inset = Color(0xFFD5DAE0), line = Color(0xFFD5DAE0),
-    text = Color(0xFF0A0F16), textDim = Color(0xFF4A5360),
+    // Ciepłe aluminium: lekko kremowa karta, grafitowy tekst, bursztynowy akcent, delikatna krawędź
+    sunken = Color(0xFFE4DFD3), ground = Color(0xFFEDE9E0), panel = Color(0xFFFCF9F3),
+    panelHigh = Color(0xFFF3EFE6), inset = Color(0xFFDDD7C9), line = Color(0xFFD8D1C2),
+    text = Color(0xFF14171C), textDim = Color(0xFF514F4A),
     danger = Color(0xFFB8211A), cool = Color(0xFF3F5F8A), softRed = Color(0xFFB3261E)
 )
 
@@ -127,6 +130,9 @@ object Cockpit {
     val TextDim: Color get() = pal.textDim
     val Danger: Color get() = pal.danger
     val Cool: Color get() = pal.cool             // proste odcinki trasy
+    /** Liczba prędkości w limicie (zielona) i do 10 km/h ponad limit (żółta); powyżej czerwona ([Danger]). Patrz [SpeedZones]. */
+    val SpeedOk: Color get() = Color(SpeedZones.okArgb(CockpitMode.light))
+    val SpeedWarn: Color get() = Color(SpeedZones.warnArgb(CockpitMode.light))
     val AlertRed = Color(0xFFD93025)     // alarmy: fotoradar, przekroczenie prędkości, zakończenie
     val SoftRed: Color get() = pal.softRed       // czerwień tekstów błędów (jasna na ciemnym, ciemna na jasnym tle)
     val GoodGreen = Color(0xFF188038)    // zysk czasu, „dobrze” na jasnym tle
@@ -258,23 +264,27 @@ private val AmberShapes = Shapes(
     large = RoundedCornerShape(26.dp)
 )
 
+/**
+ * Typografia bez szerokiego śledzenia: domyślne style Material dodają do tekstu 0,1–0,5 sp odstępu między znakami, co w tych
+ * krojach rozsuwa litery i kropki („Wys . 3 m”). Szerokie śledzenie zostaje tylko w etykietach kapitalikowych (ustawianych jawnie).
+ */
 private fun cockpitTypography(number: FontFamily, text: FontFamily) = Typography().run {
     copy(
-        displayLarge = displayLarge.copy(fontFamily = number, fontWeight = FontWeight.Bold),
-        displayMedium = displayMedium.copy(fontFamily = number, fontWeight = FontWeight.Bold),
-        displaySmall = displaySmall.copy(fontFamily = number, fontWeight = FontWeight.Bold),
-        headlineLarge = headlineLarge.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
-        headlineMedium = headlineMedium.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
-        headlineSmall = headlineSmall.copy(fontFamily = number, fontWeight = FontWeight.SemiBold),
-        titleLarge = titleLarge.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
-        titleMedium = titleMedium.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
-        titleSmall = titleSmall.copy(fontFamily = text),
-        bodyLarge = bodyLarge.copy(fontFamily = text),
-        bodyMedium = bodyMedium.copy(fontFamily = text),
-        bodySmall = bodySmall.copy(fontFamily = text),
-        labelLarge = labelLarge.copy(fontFamily = text, fontWeight = FontWeight.SemiBold),
-        labelMedium = labelMedium.copy(fontFamily = text),
-        labelSmall = labelSmall.copy(fontFamily = text)
+        displayLarge = displayLarge.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.Bold),
+        displayMedium = displayMedium.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.Bold),
+        displaySmall = displaySmall.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.Bold),
+        headlineLarge = headlineLarge.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.SemiBold),
+        headlineMedium = headlineMedium.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.SemiBold),
+        headlineSmall = headlineSmall.copy(letterSpacing = 0.sp, fontFamily = number, fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(letterSpacing = 0.sp, fontFamily = text, fontWeight = FontWeight.SemiBold),
+        titleMedium = titleMedium.copy(letterSpacing = 0.sp, fontFamily = text, fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.copy(letterSpacing = 0.sp, fontFamily = text),
+        bodyLarge = bodyLarge.copy(letterSpacing = 0.sp, fontFamily = text),
+        bodyMedium = bodyMedium.copy(letterSpacing = 0.sp, fontFamily = text),
+        bodySmall = bodySmall.copy(letterSpacing = 0.sp, fontFamily = text),
+        labelLarge = labelLarge.copy(letterSpacing = 0.sp, fontFamily = text, fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.copy(letterSpacing = 0.sp, fontFamily = text),
+        labelSmall = labelSmall.copy(letterSpacing = 0.sp, fontFamily = text)
     )
 }
 

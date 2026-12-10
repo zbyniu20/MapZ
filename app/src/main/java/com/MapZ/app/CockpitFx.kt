@@ -208,7 +208,7 @@ fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifi
 fun CockpitTurnRing(frac: Float, urgent: Boolean, stroke: Dp, modifier: Modifier = Modifier) {
     val anim = animateFloatAsState(
         targetValue = frac.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 60f), label = "turnRing"
+        animationSpec = motionSpring(follow = true), label = "turnRing"
     )
     val pulse: State<Float>? = if (urgent) {
         rememberInfiniteTransition(label = "turnRingPulse").animateFloat(
@@ -262,7 +262,7 @@ fun CockpitSpeedGauge(
     val scale = if ((speedKmh ?: 0) > 150) 220f else 160f
     val anim = animateFloatAsState(
         targetValue = (speedKmh ?: 0).toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 70f), label = "speedGauge"
+        animationSpec = motionSpring(follow = true), label = "speedGauge"
     )
     Canvas(modifier = modifier) {
         val stroke = strokeDp.dp.toPx()

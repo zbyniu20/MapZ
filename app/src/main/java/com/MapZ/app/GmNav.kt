@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -90,6 +91,14 @@ data class GmPalette(
     val speedBg: Color,
     val speedText: Color
 )
+
+/** Kolor liczby prędkości: zielona w limicie, żółta do 10 km/h ponad, czerwona powyżej ([SpeedZones]); bez limitu [base]. */
+fun speedColor(base: Color, speedKmh: Int?, limitKmh: Int?): Color = when (SpeedZones.zone(speedKmh, limitKmh)) {
+    SpeedZone.OK -> Cockpit.SpeedOk
+    SpeedZone.WARN -> Cockpit.SpeedWarn
+    SpeedZone.OVER -> Cockpit.Danger
+    SpeedZone.NONE -> base
+}
 
 /** Delikatny cień liczby prędkości po przekroczeniu limitu: czerwień trzyma kontrast także na jasnej mapie w słońcu. */
 private val OverSpeedShadow = androidx.compose.ui.graphics.Shadow(
@@ -354,7 +363,7 @@ fun GmNavigationOverlay(
         val f = (1.0 - edgeDist.coerceIn(0.0, 300.0) / 300.0).toFloat()
         f * f
     }
-    val edgeTurn = animateFloatAsState(edgeTarget, spring(dampingRatio = 1f, stiffness = 40f), label = "edgeTurn")
+    val edgeTurn = animateFloatAsState(edgeTarget, motionSpring(follow = true), label = "edgeTurn")
     val speeding = !arrived && limit != null && speedKmh != null && speedKmh > limit + 20
     val edgeDangerBase = animateFloatAsState(if (speeding) 1f else 0f, tween(300), label = "edgeDanger")
     val edgePulse: State<Float>? = if (speeding) {
@@ -364,11 +373,11 @@ fun GmNavigationOverlay(
         )
     } else null
     // Postęp trasy (przejechany dystans do całości) na górnej krawędzi dolnego panelu
-    val tripTarget = progress?.let {
-        val total = it.alongM + it.remainingM
-        if (total > 0.0) (it.alongM / total).toFloat() else 0f
-    } ?: 0f
-    val tripAnim = animateFloatAsState(tripTarget.coerceIn(0f, 1f), spring(dampingRatio = 1f, stiffness = 30f), label = "trip")
+    // Licony od początku podróży (nie od ostatniego przeliczenia trasy), więc pasek tylko rośnie; zerowany przy końcu nawigacji
+    val tripProgress = remember { TripProgress() }
+    val tripTarget = progress?.let { tripProgress.update(NavSession.currentRouteGen(), it.alongM, it.remainingM) }
+        ?: run { tripProgress.reset(); 0f }
+    val tripAnim = animateFloatAsState(tripTarget.coerceIn(0f, 1f), motionSpring(follow = true), label = "trip")
 
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize()
@@ -380,7 +389,7 @@ fun GmNavigationOverlay(
             .enterMotion()
     ) {
         val land = maxWidth > maxHeight
-        val sideW = maxWidth * panelPrefs.widthFraction   // poziomo: lewa kolumna (większe napisy), reszta to mapa
+        val sideW = PanelPrefsLogic.panelWidthDp(maxWidth.value, panelPrefs.widthFraction).dp   // poziomo: wąska lewa kolumna (do ok. 40% i max 380 dp), reszta to mapa
         // Wycięcie aparatu (poziomo): panele i przyciski nie chowają się pod nim
         val cutout = WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)
 
@@ -400,7 +409,7 @@ fun GmNavigationOverlay(
             val camAhead = !arrived && (hazardKind == "camera" || hazardKind == "section")
             val camLimit = if (camAhead) hazardText?.let { Regex("ograniczenie (\\d+)").find(it)?.groupValues?.get(1)?.toIntOrNull() } else null
             CockpitTurnCard(next, progress, arrived, rerouting, land, rideMode, c, approach,
-                signLimit = camLimit ?: limit, signCamera = camAhead)
+                signLimit = camLimit ?: limit, signCamera = camAhead, speedKmh = speedKmh)
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
@@ -550,7 +559,7 @@ fun GmNavigationOverlay(
                         Spacer(Modifier.width(6.dp))
                         // Przyjazd
                         Column(modifier = Modifier.width(78.dp)) {
-                            Text("PRZYJAZD", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                            Text("PRZYJAZD", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                             if (progress != null && !arrived) {
                                 NavFitText(arrivalClock(panelTimeMs), c.sheetText, 28.sp, 20.sp,
                                     fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, lineHeightFactor = 1.0f)
@@ -560,7 +569,7 @@ fun GmNavigationOverlay(
                                 Text("—", fontFamily = NumberFont, fontSize = 26.sp, color = c.sheetText)
                             }
                             if (simulate) {
-                                Text("TEST", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
+                                Text("TEST", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
                             }
                         }
                         // Prędkościomierz
@@ -573,10 +582,10 @@ fun GmNavigationOverlay(
                             contentAlignment = Alignment.Center
                         ) {
                             CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
-                            val over = limit != null && speedKmh != null && speedKmh > limit + 3
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 12.dp)) {
+                            val over = SpeedZones.zone(speedKmh, limit) == SpeedZone.OVER
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 22.dp)) {
                                 NavFitText(
-                                    speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 76.sp, 50.sp,
+                                    speedKmh?.toString() ?: "—", speedColor(c.sheetText, speedKmh, limit), 76.sp, 50.sp,
                                     fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f,
                                     shadow = if (over) OverSpeedShadow else null
                                 )
@@ -589,7 +598,7 @@ fun GmNavigationOverlay(
                         }
                         // Do celu
                         Column(modifier = Modifier.widthIn(min = 78.dp), horizontalAlignment = Alignment.End) {
-                            Text(panelDistLabel, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                            Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                             if (progress != null && !arrived) {
                                 val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
                                 NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 28.sp, 18.sp,
@@ -633,19 +642,19 @@ private fun LandscapeCockpit(
 ) {
     Row(
         modifier = Modifier.cockpitDepth(28.dp).cockpitTripLine(fraction = tripFraction)
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
+            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Prędkościomierz
-        Box(modifier = Modifier.size(width = 132.dp, height = 112.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(width = 104.dp, height = 90.dp), contentAlignment = Alignment.Center) {
             CockpitSpeedGauge(speedKmh, limit, Modifier.fillMaxSize())
-            val over = limit != null && speedKmh != null && speedKmh > limit + 3
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 10.dp)) {
+            val over = SpeedZones.zone(speedKmh, limit) == SpeedZone.OVER
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 18.dp)) {
                 // Trzy cyfry (100+) mniejsze: przy 60 sp „100” dotykało kresek skali po bokach tarczy
                 val threeDigits = (speedKmh ?: 0) >= 100
-                NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText,
-                    if (threeDigits) 46.sp else 60.sp, if (threeDigits) 32.sp else 42.sp,
+                NavFitText(speedKmh?.toString() ?: "—", speedColor(c.sheetText, speedKmh, limit),
+                    if (threeDigits) 36.sp else 46.sp, if (threeDigits) 26.sp else 32.sp,
                     fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f,
                     shadow = if (over) OverSpeedShadow else null)
                 Text("KM/H", fontSize = 12.sp, fontWeight = FontWeight.Bold,
@@ -659,10 +668,10 @@ private fun LandscapeCockpit(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("PRZYJAZD", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (progress != null && !arrived) {
-                        NavFitText(arrivalClock(panelTimeMs), c.sheetText, 38.sp, 24.sp,
+                        NavFitText(arrivalClock(panelTimeMs), c.sheetText, 30.sp, 20.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.SemiBold)
                     } else {
-                        Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 28.sp, color = c.sheetText)
+                        Text(if (arrived) "u celu" else "—", fontFamily = NumberFont, fontSize = 24.sp, color = c.sheetText)
                     }
                 }
                 Spacer(Modifier.width(6.dp))
@@ -671,7 +680,7 @@ private fun LandscapeCockpit(
                     Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (progress != null && !arrived) {
                         val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                        NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 38.sp, 24.sp,
+                        NavFitText(numberWithUnit(num, unit, c.sheetSub), c.sheetText, 30.sp, 20.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End)
                     }
                 }
@@ -691,32 +700,28 @@ private fun LandscapeCockpit(
                     overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(6.dp))
-            // Przyciski mniejsze i ciche, żeby dane (prędkość, przyjazd, dystans) były na pierwszym planie:
-            // „Trasa” to sama ikona, „Zakończ” to czerwona ikona i dopiero po pierwszym stuknięciu rozwija się do „Potwierdź”
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.weight(1f))
-                HintBox("Cała trasa") {
-                    Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
-                        border = BorderStroke(1.dp, c.outline),
-                        modifier = Modifier.size(width = 52.dp, height = 40.dp)) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(AppIcon.Route, contentDescription = "Cała trasa", tint = c.sheetText, modifier = Modifier.size(20.dp))
-                        }
+            // Dwa podłużne przyciski pod „Przyjazd” i „Do celu” (te same szerokości kolumn): „Cała trasa” i „Zakończ”. Zakończenie
+            // wymaga drugiego stuknięcia: pierwsze zmienia przycisk w czerwone „Potwierdź”.
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()) {
+                Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
+                    border = BorderStroke(1.dp, c.outline), modifier = Modifier.weight(1f).height(36.dp)) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        Icon(AppIcon.Route, contentDescription = null, tint = c.sheetText, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Cała trasa", color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                     }
                 }
                 Surface(onClick = onStop, shape = CockpitShape.Pill,
                     color = if (stopArmed) Cockpit.Danger else Color.Transparent,
-                    border = BorderStroke(1.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.5f)),
-                    modifier = Modifier.height(40.dp).then(if (stopArmed) Modifier else Modifier.width(52.dp))) {
-                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = if (stopArmed) 14.dp else 0.dp)) {
-                        val fg = if (stopArmed) Color.White else Color(0xFFFF8A7F)
-                        Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
-                            tint = fg, modifier = Modifier.size(20.dp))
-                        if (stopArmed) {
-                            Spacer(Modifier.width(4.dp))
-                            Text("Potwierdź", color = fg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
-                        }
+                    border = BorderStroke(1.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
+                    modifier = Modifier.weight(1f).height(36.dp)) {
+                    Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        val fg = if (stopArmed) Color.White else Cockpit.SoftRed
+                        Icon(AppIcon.Close, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(if (stopArmed) "Potwierdź" else "Zakończ", color = fg, fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp, maxLines = 1)
                     }
                 }
             }
@@ -778,7 +783,7 @@ private fun SpeedSign(limit: Int?, camera: Boolean, land: Boolean) {
             Box(contentAlignment = Alignment.Center) {
                 if (limit != null) {
                     Text(limit.toString(), color = Color(0xFF111111), fontWeight = FontWeight.ExtraBold,
-                        fontFamily = NumberFont, fontSize = if (limit >= 100) (if (land) 20.sp else 26.sp) else (if (land) 24.sp else 32.sp),
+                        fontFamily = NumberFont, style = TabularNums, fontSize = if (limit >= 100) (if (land) 20.sp else 26.sp) else (if (land) 24.sp else 32.sp),
                         maxLines = 1)
                 } else {
                     Icon(AppIcon.Camera, contentDescription = "Fotoradar", tint = Cockpit.Danger, modifier = Modifier.size(28.dp))
@@ -808,30 +813,37 @@ private fun CockpitTurnCard(
     c: GmPalette,
     approach: String? = null,
     signLimit: Int? = null,      // limit na znaku (ograniczenie na drodze albo przy fotoradarze)
-    signCamera: Boolean = false  // fotoradar / odcinkowy pomiar przed nami
+    signCamera: Boolean = false, // fotoradar / odcinkowy pomiar przed nami
+    speedKmh: Int? = null        // prędkość: od niej zależy, jak wcześnie karta rozwija się do pełnej
 ) {
+    // Manewr daleko (> max(1,2 km, 40 s jazdy)), pion i poziom: karta zwinięta do strzałki, odległości i nazwy, żeby zostawić więcej mapy.
+    // Histereza (NavTuning.cardCollapsed) chroni przed miganiem na granicy; zmiana rozmiaru jest animowana.
+    var wasCollapsed by remember { mutableStateOf(false) }
+    val compact = !arrived && approach == null && !rerouting && progress != null &&
+        NavTuning.cardCollapsed(progress.distanceToNextM, speedKmh, wasCollapsed)
+    androidx.compose.runtime.SideEffect { wasCollapsed = compact }
     Surface(
         shape = cockpitPanelShape(24.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.outline),
         shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().animateContentSize(motionSpring())
     ) {
         // Poświata od strony skrętu: rośnie w miarę zbliżania się do manewru (czytana tylko przy rysowaniu)
         val glowDist = progress?.distanceToNextM ?: 0.0
         val glowFrac = if (arrived) 1f else (1.0 - glowDist.coerceAtMost(600.0) / 600.0).toFloat()
         val glowPower = animateFloatAsState(
             targetValue = if (arrived || next == null) 0f else glowFrac * glowFrac,
-            animationSpec = spring(dampingRatio = 1f, stiffness = 40f), label = "turnGlow"
+            animationSpec = motionSpring(follow = true), label = "turnGlow"
         )
         Row(
             modifier = Modifier
                 .cockpitAurora(side = turnSide(next?.sign), accent = Cockpit.Accent, power = { glowPower.value })
                 .cockpitDepth(24.dp)
-                .padding(if (land) 10.dp else 12.dp),
+                .padding(if (compact) 6.dp else if (land) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val ring = if (land) 68.dp else 84.dp
+            val ring = if (compact) 44.dp else if (land) 56.dp else 84.dp
             val dist = progress?.distanceToNextM ?: 0.0
             val frac = if (arrived) 1f else if (approach != null) 0f else (1.0 - dist.coerceAtMost(600.0) / 600.0).toFloat()
             Box(modifier = Modifier.size(ring), contentAlignment = Alignment.Center) {
@@ -849,9 +861,9 @@ private fun CockpitTurnCard(
                 }
                 // Własna ikona manewru w stylu Cockpit (limonkowa trasa + drogi skrzyżowania w tle);
                 // zjazd i wjazd na autostradę mają osobną ikonę (główna droga prosto, trasa odchodzi lub dołącza)
-                CockpitManeuverIcon(sign, if (land) 46 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text, sign))
+                CockpitManeuverIcon(sign, if (compact) 30 else if (land) 38 else 58, kind = if (arrived || approach != null) 0 else rampKind(next?.text, sign))
             }
-            Spacer(Modifier.width(if (land) 12.dp else 16.dp))
+            Spacer(Modifier.width(if (land || compact) 10.dp else 16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 when {
                     arrived -> Text("Jesteś u celu", color = c.sheetText, fontSize = if (land) 28.sp else 34.sp,
@@ -882,8 +894,8 @@ private fun CockpitTurnCard(
                         val (num, unit) = splitDistance(formatDistanceShort(dist))
                         NavFitText(
                             numberWithUnit(num, unit, c.sheetSub), c.sheetText,
-                            maxSize = if (land) 48.sp else if (rideMode) 68.sp else 62.sp,
-                            minSize = if (land) 34.sp else 44.sp,
+                            maxSize = if (compact) 26.sp else if (land) 38.sp else if (rideMode) 68.sp else 62.sp,
+                            minSize = if (compact) 20.sp else if (land) 26.sp else 44.sp,
                             fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f
                         )
                         // Jak w Mapach Google: duża nazwa drogi lub ulicy, pod nią kierunek; strzałka mówi, w którą stronę
@@ -907,13 +919,13 @@ private fun CockpitTurnCard(
                         }
                         NavFitText(
                             headline, c.sheetText,
-                            maxSize = if (land) 26.sp else 30.sp,
-                            minSize = if (land) 17.sp else 20.sp,
+                            maxSize = if (compact) 18.sp else if (land) 21.sp else 30.sp,
+                            minSize = if (compact) 14.sp else if (land) 15.sp else 20.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = if (land) 1 else 2
+                            maxLines = if (land || compact) 1 else 2
                         )
-                        if (subLine != null) {
-                            Text(subLine, color = c.sheetSub, fontSize = if (land) 15.sp else 18.sp,
+                        if (subLine != null && !compact) {
+                            Text(subLine, color = c.sheetSub, fontSize = if (land) 14.sp else 18.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         // Kolejny manewr („Potem”) pokazuje latarnia na mapie przy bieżącym skręcie,
@@ -921,8 +933,12 @@ private fun CockpitTurnCard(
                     }
                 }
                 if (rerouting) {
-                    Text("Wyznaczam nową trasę…", color = Cockpit.Accent, fontSize = if (land) 15.sp else 17.sp,
-                        fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        EdgeStateGlyph(EdgeState.REROUTING, Cockpit.Accent, Modifier.size(if (land) 16.dp else 18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Wyznaczam nową trasę…", color = Cockpit.Accent, fontSize = if (land) 15.sp else 17.sp,
+                            fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             // Wolne miejsce po prawej: znak ograniczenia / fotoradaru (nazwa ulicy w razie potrzeby się skraca)
@@ -977,8 +993,12 @@ fun RecordButton(
             Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
                 border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
                 modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
-                Box(contentAlignment = Alignment.Center) {
-                    Box(Modifier.size((size * 0.34f).dp).clip(CircleShape).border(2.5.dp, Cockpit.Accent, CircleShape))
+                // Pierścień z podpisem „REC”: jednoznacznie „nagraj przejazd”, a nie pusty znak bez znaczenia
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxSize()) {
+                    Box(Modifier.size((size * 0.30f).dp).clip(CircleShape).border(2.5.dp, Cockpit.Accent, CircleShape))
+                    Text("REC", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Cockpit.Accent,
+                        modifier = Modifier.padding(top = 2.dp))
                 }
             }
         }
@@ -1033,7 +1053,7 @@ private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land
                 bottom = if (land) 2.dp else 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("TEST", fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
+            Text("TEST", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub)
             Slider(
                 value = kmh.toFloat(),
                 onValueChange = { onChange(((it / 5f).toInt() * 5).coerceIn(10, 200)) },

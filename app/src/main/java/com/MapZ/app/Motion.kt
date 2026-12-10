@@ -23,6 +23,13 @@ object MotionTokens {
     val easing = FastOutSlowInEasing
 }
 
+/**
+ * Jedna wspólna sprężyna w całym interfejsie (krytyczne tłumienie, bez odbić): [follow] = false dla zmian układu (rozmiar
+ * karty), true dla wartości, które podążają za danymi (pierścień skrętu, prędkość, poświata, pasek postępu), wolniej i płynniej.
+ */
+fun <T> motionSpring(follow: Boolean = false) =
+    androidx.compose.animation.core.spring<T>(dampingRatio = 1f, stiffness = if (follow) 50f else 300f)
+
 /** Czas i krzywa wejścia / wyjścia / zmiany rozmiaru wg [MotionTokens]. */
 fun <T> motionEnter() = tween<T>(MotionTokens.ENTER_MS, easing = MotionTokens.easing)
 fun <T> motionExit() = tween<T>(MotionTokens.EXIT_MS, easing = MotionTokens.easing)

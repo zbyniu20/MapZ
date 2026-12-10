@@ -17,6 +17,8 @@ class ContrastTest {
         const val SECONDARY = 5.5
         const val ACCENT_WARNING = 5.5
         const val ICON = 4.5
+        /** Elementy graficzne bez tekstu (tor licznika, kreski): WCAG 1.4.11. */
+        const val GRAPHIC = 3.0
     }
 
     private val combos = listOf(
@@ -58,6 +60,8 @@ class ContrastTest {
             check(failures, name, Cockpit.Danger, c.sheet, ACCENT_WARNING, "czerwień ostrzeżeń")
             check(failures, name, Cockpit.SoftRed, c.sheet, ACCENT_WARNING, "czerwień błędów")
             check(failures, name, Cockpit.Cool, c.sheet, ACCENT_WARNING, "niebieski odcinków")
+            check(failures, name, Cockpit.SpeedOk, c.sheet, ACCENT_WARNING, "prędkość w limicie (zielona)")
+            check(failures, name, Cockpit.SpeedWarn, c.sheet, ACCENT_WARNING, "prędkość ponad limit do 10 km/h (żółta)")
             check(failures, name, c.buttonIcon, c.button, ICON, "ikona przycisku")
             check(failures, name, Cockpit.Text, Cockpit.Panel, MAIN_TEXT, "tekst na Panel")
             check(failures, name, Cockpit.TextDim, Cockpit.Inset, SECONDARY, "tekst pomocniczy na Inset")
@@ -76,6 +80,10 @@ class ContrastTest {
             check(failures, "auto $name", Color(p.sub), bg, SECONDARY, "tekst pomocniczy")
             check(failures, "auto $name", Color(p.accent), bg, ACCENT_WARNING, "akcent")
             check(failures, "auto $name", Color(p.danger), bg, ACCENT_WARNING, "czerwień ostrzeżeń")
+            check(failures, "auto $name", Color(p.speedOk), bg, ACCENT_WARNING, "prędkość zielona")
+            check(failures, "auto $name", Color(p.speedWarn), bg, ACCENT_WARNING, "prędkość żółta")
+            check(failures, "auto $name", Color(p.maneuver), bg, ACCENT_WARNING, "ikona manewru")
+            if (light) check(failures, "auto $name", Color(p.track), bg, GRAPHIC, "tor i nieaktywne kreski licznika")
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }
