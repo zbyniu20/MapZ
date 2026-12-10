@@ -91,21 +91,25 @@ data class GmPalette(
     val speedText: Color
 )
 
+/** Delikatny cień liczby prędkości po przekroczeniu limitu: czerwień trzyma kontrast także na jasnej mapie w słońcu. */
+private val OverSpeedShadow = androidx.compose.ui.graphics.Shadow(
+    color = Color.Black.copy(alpha = 0.35f), offset = Offset(0f, 2f), blurRadius = 4f)
+
 object GmColors {
-    // Panele zawsze grafitowe (jak wyświetlacz motocykla); w dzień trochę jaśniejsze (PanelHigh), w nocy Panel,
-    // z cieniem na jasnej mapie. Kolory ze wspólnej skali powierzchni Cockpit.
+    // Panele zależą od wyglądu z Ustawień: ciemny używa Panel (grafit jak wyświetlacz motocykla), jasny PanelHigh
+    // (jasny panel, z cieniem na mapie). Kolory ze wspólnej skali powierzchni Cockpit.
     // Palety są getterami (nie jednorazowymi wartościami): kolory Cockpit zależą od wyglądu paneli z Ustawień,
     // więc zmiana motywu musi działać od razu, bez restartu aplikacji.
     val Light: GmPalette get() = GmPalette(
         sheet = Cockpit.PanelHigh, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
-        eta = Cockpit.AccentSoft,
+        eta = Cockpit.EtaText,
         button = Cockpit.PanelHigh, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
         card = Cockpit.PanelHigh, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.PanelHigh, speedText = Cockpit.Text
     )
     val Dark: GmPalette get() = GmPalette(
         sheet = Cockpit.Panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
-        eta = Cockpit.AccentSoft,
+        eta = Cockpit.EtaText,
         button = Cockpit.Panel, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
         card = Cockpit.Panel, cardTab = Cockpit.Sunken, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.Panel, speedText = Cockpit.Text
@@ -573,7 +577,8 @@ fun GmNavigationOverlay(
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 12.dp)) {
                                 NavFitText(
                                     speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText, 76.sp, 50.sp,
-                                    fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f
+                                    fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f,
+                                    shadow = if (over) OverSpeedShadow else null
                                 )
                                 Text(
                                     "KM/H",
@@ -641,7 +646,8 @@ private fun LandscapeCockpit(
                 val threeDigits = (speedKmh ?: 0) >= 100
                 NavFitText(speedKmh?.toString() ?: "—", if (over) Cockpit.Danger else c.sheetText,
                     if (threeDigits) 46.sp else 60.sp, if (threeDigits) 32.sp else 42.sp,
-                    fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f)
+                    fontFamily = NumberFont, fontWeight = FontWeight.Bold, lineHeightFactor = 1.0f,
+                    shadow = if (over) OverSpeedShadow else null)
                 Text("KM/H", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     letterSpacing = 1.sp, color = c.sheetSub,
                     textAlign = TextAlign.Center)

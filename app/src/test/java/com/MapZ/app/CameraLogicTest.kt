@@ -26,12 +26,11 @@ class CameraLogicTest {
 
     // --- automatyczny powrót kamery ---
 
-    @Test fun autoReturn_navigation_idleOrNearManeuver() {
+    @Test fun autoReturn_navigation_never() {
         val idle = CameraReturn.IDLE_MS
         assertFalse(CameraReturn.due(true, 3_000, idle, 800.0, 50))
-        assertTrue(CameraReturn.due(true, 8_000, idle, 800.0, 50))
-        assertTrue(CameraReturn.due(true, 500, idle, 149.0, 50))      // tuż przed manewrem: od razu
-        assertFalse(CameraReturn.due(true, 500, idle, 150.0, 50))
+        assertFalse(CameraReturn.due(true, 60_000, idle, 800.0, 50))  // sama bezczynność nie cofa mapy w nawigacji
+        assertFalse(CameraReturn.due(true, 500, idle, 20.0, 50))      // nawet tuż przed manewrem
     }
 
     @Test fun autoReturn_freeDrive_onlyWhileMoving() {

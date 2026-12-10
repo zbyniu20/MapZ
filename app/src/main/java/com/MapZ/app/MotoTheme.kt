@@ -48,6 +48,7 @@ object CockpitMode {
 /** Zestaw kolorów jednego wyglądu (ciemnego albo jasnego). [fill] to kolor wypełnień (przyciski, tory przełączników). */
 private class CockpitPalette(
     val accent: Color, val accentSoft: Color, val onAccent: Color, val fill: Color = accent,
+    val etaText: Color = accentSoft,
     val sunken: Color, val ground: Color, val panel: Color, val panelHigh: Color,
     val inset: Color, val line: Color, val text: Color, val textDim: Color,
     val danger: Color, val cool: Color, val softRed: Color
@@ -58,18 +59,20 @@ private val DarkPalette = CockpitPalette(
     sunken = Color(0xFF0B0D10), ground = Color(0xFF0E1115), panel = Color(0xFF15181D),
     panelHigh = Color(0xFF1E2228), inset = Color(0xFF2A2F37), line = Color(0xFF2C3138),
     text = Color(0xFFF2F3F5), textDim = Color(0xFFA9AFB8),
-    danger = Color(0xFFFF4D3D), cool = Color(0xFF4DA3FF), softRed = Color(0xFFFF8A7F)
+    danger = Color(0xFFFF5F50), cool = Color(0xFF4DA3FF), softRed = Color(0xFFFF8A7F)
 )
 
 // Jasny: ciemniejsza limonka (żeby tekst i ikony w kolorze akcentu miały kontrast na bieli), biały tekst na akcencie.
 // Ta sama rodzina barw co limonka #A8DD24 z ciemnego wyglądu (odcień ok. 85°), więc obie wersje to jedna marka.
-// Kontrast białego tekstu na akcencie: ok. 4,8:1 (WCAG AA).
+// Kontrast białego tekstu na wypełnieniu [fill]: ok. 4,8:1 (WCAG AA). Akcent jako tekst i ikona oraz czas dojazdu
+// są ciemniejsze (>= 5,5:1 na PanelHigh), bo limonka na jasnym panelu ginie w słońcu; pilnuje tego ContrastTest.
 private val LightPalette = CockpitPalette(
-    accent = Color(0xFF4A8000), accentSoft = Color(0xFF5C8E00), onAccent = Color(0xFFFFFFFF),
+    accent = Color(0xFF3A6800), accentSoft = Color(0xFF5C8E00), onAccent = Color(0xFFFFFFFF),
+    fill = Color(0xFF4A8000), etaText = Color(0xFF386600),
     sunken = Color(0xFFE3E6EA), ground = Color(0xFFF4F5F7), panel = Color(0xFFFFFFFF),
     panelHigh = Color(0xFFEEF0F3), inset = Color(0xFFDDE1E6), line = Color(0xFFD0D5DB),
-    text = Color(0xFF14181D), textDim = Color(0xFF5A626D),
-    danger = Color(0xFFD93025), cool = Color(0xFF1A6FD6), softRed = Color(0xFFC5221F)
+    text = Color(0xFF14181D), textDim = Color(0xFF4F5760),
+    danger = Color(0xFFB3261E), cool = Color(0xFF0F5CB8), softRed = Color(0xFFB3261E)
 )
 
 // Styl Bursztyn, nocny: matowy węgiel, ciepła biel i jedno bursztynowe światło (jak podświetlenie zegarów).
@@ -77,19 +80,19 @@ private val AmberDarkPalette = CockpitPalette(
     accent = Color(0xFFF6B53C), accentSoft = Color(0xFFFFD27A), onAccent = Color(0xFF1A1203),
     sunken = Color(0xFF07080B), ground = Color(0xFF0C0F14), panel = Color(0xFF12161D),
     panelHigh = Color(0xFF1B2029), inset = Color(0xFF232933), line = Color(0xFF2B313C),
-    text = Color(0xFFF4EFE7), textDim = Color(0xFF8E95A2),
-    danger = Color(0xFFFF4A3D), cool = Color(0xFF7D93B2), softRed = Color(0xFFFF8A7F)
+    text = Color(0xFFF4EFE7), textDim = Color(0xFF9AA1AE),
+    danger = Color(0xFFFF5F50), cool = Color(0xFF7D93B2), softRed = Color(0xFFFF8A7F)
 )
 
 // Styl Bursztyn, dzienny (aluminium): atrament na chłodnym tle. Bursztyn jako wypełnienie (żółta farba drogowa)
-// z czarnym napisem, ok. 10:1; jako tekst i ikona ciemniejszy odcień (ok. 5:1 na białym), bo jasny żółty znikałby w słońcu.
+// z czarnym napisem, ok. 10:1; jako tekst i ikona ciemniejszy odcień (>= 5,5:1 na PanelHigh), bo jasny żółty znikałby w słońcu.
 private val AmberLightPalette = CockpitPalette(
-    accent = Color(0xFF9A5B00), accentSoft = Color(0xFFB5710A), onAccent = Color(0xFF0A0F16),
-    fill = Color(0xFFF6B53C),
+    accent = Color(0xFF8C5200), accentSoft = Color(0xFFB5710A), onAccent = Color(0xFF0A0F16),
+    fill = Color(0xFFF6B53C), etaText = Color(0xFF8C5200),
     sunken = Color(0xFFDDE1E6), ground = Color(0xFFE9ECEF), panel = Color(0xFFFFFFFF),
     panelHigh = Color(0xFFF1F3F5), inset = Color(0xFFD5DAE0), line = Color(0xFFD5DAE0),
-    text = Color(0xFF0A0F16), textDim = Color(0xFF5A6370),
-    danger = Color(0xFFD92B1E), cool = Color(0xFF3F5F8A), softRed = Color(0xFFC5221F)
+    text = Color(0xFF0A0F16), textDim = Color(0xFF4A5360),
+    danger = Color(0xFFB8211A), cool = Color(0xFF3F5F8A), softRed = Color(0xFFB3261E)
 )
 
 private val pal: CockpitPalette get() = when {
@@ -105,7 +108,10 @@ private val pal: CockpitPalette get() = when {
  */
 object Cockpit {
     val Accent: Color get() = pal.accent
+    /** Jaśniejszy akcent; sensowny tylko na ciemnych panelach. Na jasnych użyj [EtaText]. */
     val AccentSoft: Color get() = pal.accentSoft
+    /** Kolor czasu dojazdu: jasny na ciemnym panelu, ciemny (>= 5,5:1) na jasnym. */
+    val EtaText: Color get() = pal.etaText
     val OnAccent: Color get() = pal.onAccent
     /** Kolor wypełnień (przyciski, tory przełączników) z napisem [OnAccent]; w stylu Bursztyn jasnym jaśniejszy niż [Accent]. */
     val AccentFill: Color get() = pal.fill

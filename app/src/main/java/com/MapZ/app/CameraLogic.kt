@@ -44,16 +44,16 @@ enum class FollowMode {
 object CameraReturn {
     const val IDLE_MS = 8_000L              // bezczynność, po której kamera wraca do pojazdu
     const val OVERVIEW_IDLE_MS = 10_000L    // „Cała trasa” zostaje trochę dłużej
-    const val NEAR_MANEUVER_M = 150.0       // tuż przed manewrem wracamy od razu
     const val FREE_DRIVE_MIN_KMH = 5        // bez trasy wracamy tylko w ruchu: zaparkowany motocyklista może spokojnie oglądać mapę
     const val RETURN_ANIM_MS = 600
 
     /**
-     * Czy kamera ma wrócić do śledzenia. [idleMs] = czas od ostatniego dotyku mapy (albo od „Cała trasa”),
-     * [idleLimitMs] = ile bezczynności wystarcza. [distToNextM] = odległość do manewru (tylko w nawigacji).
+     * Czy kamera ma wrócić do śledzenia. W nawigacji nigdy (tylko przycisk „wyśrodkuj”), bez trasy po bezczynności w ruchu. [idleMs] = czas od ostatniego dotyku mapy (albo od „Cała trasa”),
+     * [idleLimitMs] = ile bezczynności wystarcza. [distToNextM] zostaje w sygnaturze dla zgodności (nieużywane).
      */
     fun due(navigating: Boolean, idleMs: Long, idleLimitMs: Long, distToNextM: Double, speedKmh: Int?): Boolean = when {
-        navigating -> distToNextM < NEAR_MANEUVER_M || idleMs >= idleLimitMs
+        // W nawigacji kamera nigdy nie wraca sama: kto ogląda mapę, wraca przyciskiem „wyśrodkuj”.
+        navigating -> false
         else -> idleMs >= idleLimitMs && (speedKmh ?: 0) >= FREE_DRIVE_MIN_KMH
     }
 }
