@@ -150,14 +150,18 @@ private object CarIcons {
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE
-            // Jedna siatka dla wszystkich ikon: pole robocze 0,2–0,8, linia 0,10, końce i złącza zaokrąglone
-            strokeWidth = size * 0.10f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            style = Paint.Style.STROKE
         }
         val s = size.toFloat()
+        // Dwa przebiegi: najpierw ciemny, szerszy obrys (ikona odcina się od szarego i od jasnego kółka hosta, w obu motywach),
+        // potem biała, pogrubiona ikona. Jedna siatka dla wszystkich ikon: pole robocze 0,2–0,8, linia 0,12
+        for (pass in 0..1) {
+        val halo = pass == 0
+        val extra = if (halo) size * 0.07f else 0f
+        p.color = if (halo) android.graphics.Color.argb(210, 0, 0, 0) else android.graphics.Color.WHITE
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = size * 0.12f + extra
         when (kind) {
             "plus" -> {
                 c.drawLine(s * 0.25f, s / 2, s * 0.75f, s / 2, p)
@@ -239,12 +243,13 @@ private object CarIcons {
                 }
                 c.drawPath(path, p)
                 // Początek: puste kółko (obrys cieńszy), meta: pełna kropka, więc da się je odróżnić
-                p.strokeWidth = size * 0.06f
+                p.strokeWidth = size * 0.07f + extra
                 c.drawCircle(s * 0.27f, s * 0.74f, s * 0.10f, p)
                 p.style = Paint.Style.FILL
-                c.drawCircle(s * 0.73f, s * 0.27f, s * 0.10f, p)
+                c.drawCircle(s * 0.73f, s * 0.27f, s * 0.10f + extra / 2, p)
             }
         }
+        }   // koniec przebiegów
         CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 }
@@ -517,6 +522,9 @@ class CarTestScreen(carContext: CarContext, private val renderer: CarMapRenderer
         val look = when (renderer.nightOverride) { 1 -> "dzień"; 2 -> "noc"; else -> "według motywu" }
         list.addItem(Row.Builder().setTitle("Wygląd: $look").addText("Stuknij, aby przełączyć: motyw, dzień, noc")
             .setOnClickListener { renderer.nightOverride = (renderer.nightOverride + 1) % 3; invalidate() }.build())
+        list.addItem(Row.Builder().setTitle("Test odtworzenia mapy")
+            .addText("Wymusza dwa błędy tworzenia mapy; trzecia próba ma ją odtworzyć (wpis w Diagnostyce)")
+            .setOnClickListener { renderer.testRecovery() }.build())
         return ListTemplate.Builder()
             .setTitle("Test")
             .setHeaderAction(Action.BACK)

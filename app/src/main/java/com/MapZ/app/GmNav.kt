@@ -775,9 +775,12 @@ private fun SpeedGauge(speedKmh: Int?, limit: Int?, modifier: Modifier = Modifie
  * Przy fotoradarze lub odcinkowym pomiarze dochodzi czerwona odznaka z aparatem; bez znanego limitu jest sam aparat.
  */
 @Composable
-private fun SpeedSign(limit: Int?, camera: Boolean, land: Boolean) {
+private fun SpeedSign(limit: Int?, camera: Boolean, land: Boolean, speedKmh: Int? = null) {
     val d = if (land) 58.dp else 72.dp
-    Box(Modifier.size(d + 8.dp), contentAlignment = Alignment.Center) {
+    // Obwódka wokół znaku w kolorze stanu prędkości: zielona w limicie, bursztynowa powyżej, czerwona przy dużym przekroczeniu
+    val state = if (camera && limit == null) SpeedState.NONE else RoadRef.speedState(speedKmh, limit)
+    val ringMod = if (state == SpeedState.NONE) Modifier else Modifier.border(3.dp, Color(RoadRef.stateColor(state)), CircleShape)
+    Box(Modifier.size(d + 12.dp).then(ringMod), contentAlignment = Alignment.Center) {
         Surface(shape = CircleShape, color = Color.White, border = BorderStroke(if (land) 5.dp else 6.dp, Cockpit.Danger),
             shadowElevation = 4.dp, modifier = Modifier.size(d)) {
             Box(contentAlignment = Alignment.Center) {
@@ -801,6 +804,32 @@ private fun SpeedSign(limit: Int?, camera: Boolean, land: Boolean) {
     }
 }
 
+/** Plakietka numeru drogi jak na tablicy (A7, N240, E22): kolorowe pole z jasną ramką; zastępuje tekst nagłówka. */
+@Composable
+private fun RoadPlaque(info: RoadRefInfo, land: Boolean) {
+    val bg = Color(RoadRef.background(info.kind))
+    val fg = Color(RoadRef.foreground(info.kind))
+    Box(
+        Modifier.background(bg, RoundedCornerShape(7.dp)).padding(2.5.dp)
+            .border(1.dp, fg.copy(alpha = 0.75f), RoundedCornerShape(5.dp))
+            .padding(horizontal = if (land) 8.dp else 11.dp, vertical = 1.dp)
+    ) {
+        Text(info.label, color = fg, fontWeight = FontWeight.ExtraBold, fontFamily = NumberFont,
+            fontSize = if (land) 17.sp else 24.sp, maxLines = 1)
+    }
+}
+
+/** „Wyznaczam nową trasę…” w jednej linii (zajmuje miejsce podpisu na karcie manewru). */
+@Composable
+private fun RerouteLine(land: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        EdgeStateGlyph(EdgeState.REROUTING, Cockpit.Accent, Modifier.size(if (land) 16.dp else 18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Wyznaczam nową trasę…", color = Cockpit.Accent, fontSize = if (land) 15.sp else 17.sp,
+            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 /** HUD skrętu: strzałka w pierścieniu, który zamyka się w miarę zbliżania do skrętu. */
 @Composable
 private fun CockpitTurnCard(
@@ -816,18 +845,16 @@ private fun CockpitTurnCard(
     signCamera: Boolean = false, // fotoradar / odcinkowy pomiar przed nami
     speedKmh: Int? = null        // prędkość: od niej zależy, jak wcześnie karta rozwija się do pełnej
 ) {
-    // Manewr daleko (> max(1,2 km, 40 s jazdy)), pion i poziom: karta zwinięta do strzałki, odległości i nazwy, żeby zostawić więcej mapy.
-    // Histereza (NavTuning.cardCollapsed) chroni przed miganiem na granicy; zmiana rozmiaru jest animowana.
-    var wasCollapsed by remember { mutableStateOf(false) }
-    val compact = !arrived && approach == null && !rerouting && progress != null &&
-        NavTuning.cardCollapsed(progress.distanceToNextM, speedKmh, wasCollapsed)
-    androidx.compose.runtime.SideEffect { wasCollapsed = compact }
+    // Karta ma zawsze jedną wielkość (NavTuning.TURN_CARD_HEIGHT_*): nie zwija się już przy dalekim manewrze, a treść
+    // (nazwa drogi, podpis, „Wyznaczam nową trasę…”) dopasowuje się do ramki zamiast ją zmieniać.
+    val compact = false
     Surface(
         shape = cockpitPanelShape(24.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.outline),
         shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth().animateContentSize(motionSpring())
+        modifier = Modifier.fillMaxWidth()
+            .height((if (land) NavTuning.TURN_CARD_HEIGHT_LANDSCAPE_DP else NavTuning.TURN_CARD_HEIGHT_PORTRAIT_DP).dp)
     ) {
         // Poświata od strony skrętu: rośnie w miarę zbliżania się do manewru (czytana tylko przy rysowaniu)
         val glowDist = progress?.distanceToNextM ?: 0.0
@@ -838,7 +865,12 @@ private fun CockpitTurnCard(
         )
         Row(
             modifier = Modifier
-                .cockpitAurora(side = turnSide(next?.sign), accent = Cockpit.Accent, power = { glowPower.value })
+                // Poświata tylko spod pierścienia ikony (lewy skraj karty: padding + połowa pierścienia), nie plama obok tekstu
+                .cockpitAurora(
+                    side = turnSide(next?.sign), accent = Cockpit.Accent, power = { glowPower.value },
+                    ringCenterX = if (land) 8.dp + 28.dp else 12.dp + 42.dp,
+                    ringRadius = if (land) 56.dp else 84.dp
+                )
                 .cockpitDepth(24.dp)
                 .padding(if (compact) 6.dp else if (land) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -883,7 +915,7 @@ private fun CockpitTurnCard(
                         NavFitText(
                             "Dojedź do startu trasy", c.sheetText,
                             maxSize = if (land) 26.sp else 30.sp, minSize = if (land) 17.sp else 20.sp,
-                            fontWeight = FontWeight.Bold, maxLines = if (land) 1 else 2
+                            fontWeight = FontWeight.Bold, maxLines = 1
                         )
                         Text("Nawigacja ruszy na początku trasy", color = c.sheetSub, fontSize = if (land) 15.sp else 18.sp,
                             fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -917,34 +949,37 @@ private fun CockpitTurnCard(
                                 RouteApi.ENTRY_LEAD + (parts.road?.let { " $it" } ?: "")
                             else -> parts.headline
                         }
-                        NavFitText(
-                            headline, c.sheetText,
-                            maxSize = if (compact) 18.sp else if (land) 21.sp else 30.sp,
-                            minSize = if (compact) 14.sp else if (land) 15.sp else 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = if (land || compact) 1 else 2
-                        )
-                        if (subLine != null && !compact) {
-                            Text(subLine, color = c.sheetSub, fontSize = if (land) 14.sp else 18.sp,
+                        val roadRef = RoadRef.parse(headline)
+                        if (roadRef != null) {
+                            RoadPlaque(roadRef, land)
+                        } else {
+                            NavFitText(
+                                headline, c.sheetText,
+                                maxSize = if (compact) 18.sp else if (land) 21.sp else 30.sp,
+                                minSize = if (compact) 14.sp else if (land) 15.sp else 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        // Linia podpisu jest zawsze zarezerwowana (nawet pusta), więc nazwa drogi nie skacze w pionie.
+                        // W trakcie przeliczania trasy zajmuje ją „Wyznaczam nową trasę…”
+                        if (rerouting) {
+                            RerouteLine(land)
+                        } else {
+                            Text(subLine ?: " ", color = c.sheetSub, fontSize = if (land) 14.sp else 18.sp,
                                 fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         // Kolejny manewr („Potem”) pokazuje latarnia na mapie przy bieżącym skręcie,
                         // więc na karcie nie powtarzamy go w osobnym wierszu.
                     }
                 }
-                if (rerouting) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        EdgeStateGlyph(EdgeState.REROUTING, Cockpit.Accent, Modifier.size(if (land) 16.dp else 18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Wyznaczam nową trasę…", color = Cockpit.Accent, fontSize = if (land) 15.sp else 17.sp,
-                            fontWeight = FontWeight.SemiBold)
-                    }
-                }
+                // Poza zwykłym stanem nawigacji (np. dojazd do startu) komunikat o nowej trasie idzie pod treścią
+                if (rerouting && (approach != null || arrived || progress == null)) RerouteLine(land)
             }
             // Wolne miejsce po prawej: znak ograniczenia / fotoradaru (nazwa ulicy w razie potrzeby się skraca)
             if (!arrived && approach == null && progress != null && (signLimit != null || signCamera)) {
                 Spacer(Modifier.width(8.dp))
-                SpeedSign(signLimit, signCamera, land)
+                SpeedSign(signLimit, signCamera, land, speedKmh)
             }
         }
     }

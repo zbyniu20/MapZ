@@ -163,7 +163,11 @@ private object AuroraShader {
  * [power] (0..1) jest czytane tylko podczas rysowania. Animacja czasu działa wyłącznie, gdy poświata jest widoczna.
  * Android 13+: shader AGSL z płynącymi falami. Starsze: zwykły gradient o tym samym znaczeniu.
  */
-fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifier = composed {
+fun Modifier.cockpitAurora(
+    side: Int, accent: Color, power: () -> Float,
+    /** Gdy podane: poświata wychodzi wyłącznie spod pierścienia ikony (środek x od lewej krawędzi, promień), bez plamy obok tekstu. */
+    ringCenterX: androidx.compose.ui.unit.Dp? = null, ringRadius: androidx.compose.ui.unit.Dp? = null
+): Modifier = composed {
     val powerNow by rememberUpdatedState(power)
     val shader: Any? = remember { if (Build.VERSION.SDK_INT >= 33) AuroraShader.create() else null }
     val time = remember { mutableStateOf(0f) }
@@ -187,6 +191,19 @@ fun Modifier.cockpitAurora(side: Int, accent: Color, power: () -> Float): Modifi
         // Jasny wygląd: słabsza poświata, żeby nie „brudziła” białej karty
         val p = powerNow().coerceIn(0f, 1f) * (if (CockpitMode.light) 0.3f else 1f)
         if (p <= 0.02f) return@drawBehind
+        if (ringCenterX != null && ringRadius != null) {
+            // Poświata przypięta do pierścienia: miękki gradient promienisty wokół jego środka, nic poza nim
+            val r = ringRadius.toPx()
+            drawCircle(
+                Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.5f * p), accent.copy(alpha = 0.18f * p), Color.Transparent),
+                    center = Offset(ringCenterX.toPx(), size.height / 2f),
+                    radius = r
+                ),
+                radius = r, center = Offset(ringCenterX.toPx(), size.height / 2f)
+            )
+            return@drawBehind
+        }
         val brush = if (shader != null && Build.VERSION.SDK_INT >= 33) {
             AuroraShader.brush(shader, size.width, size.height, time.value, side.toFloat(), p, accent)
         } else {

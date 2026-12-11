@@ -67,7 +67,10 @@ internal class CarLaneRow(ctx: Context, density: Float) {
             val n = lanes.size
             val lanesW = pad * 2 + n * laneW + (n - 1).coerceAtLeast(0) * sepW
             val hintW = hint?.let { hintPaint.measureText(it) + pad * 2 } ?: 0f
-            setMeasuredDimension(maxOf(lanesW, hintW).toInt() + 1, (laneH + pad * 2 + hintH).toInt() + 1)
+            // W slocie pod kartą manewru dostajemy jej szerokość (EXACTLY): kafle zostają wyśrodkowane, krawędzie karty się zgadzają
+            val natural = maxOf(lanesW, hintW).toInt() + 1
+            val w = if (MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY) maxOf(natural, MeasureSpec.getSize(wSpec)) else natural
+            setMeasuredDimension(w, (laneH + pad * 2 + hintH).toInt() + 1)
         }
 
         override fun onDraw(c: Canvas) {
@@ -158,6 +161,9 @@ internal class LimitSignView(ctx: Context) : View(ctx) {
         set(v) { if (v != field) { field = v; invalidate() } }
     var camera = false
         set(v) { if (v != field) { field = v; invalidate() } }
+    /** Stan prędkości względem limitu: kolor obwódki wokół znaku (zielony / bursztynowy / czerwony). */
+    var speedState = SpeedState.NONE
+        set(v) { if (v != field) { field = v; invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
     override fun onDraw(c: Canvas) {
@@ -165,7 +171,15 @@ internal class LimitSignView(ctx: Context) : View(ctx) {
         val s = minOf(width, height).toFloat()
         val cx = width / 2f
         val cy = height / 2f
-        val r = s / 2f * 0.94f
+        // Znak ma stały rozmiar; obwódka stanu leży na zewnątrz niego, w zarezerwowanym pierścieniu
+        val r = s / 2f * 0.84f
+        if (speedState != SpeedState.NONE) {
+            val hw = s * 0.055f
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = hw
+            p.color = RoadRef.stateColor(speedState)
+            c.drawCircle(cx, cy, s / 2f - hw / 2f - s * 0.01f, p)
+        }
         p.style = Paint.Style.FILL
         p.color = Color.WHITE
         p.setShadowLayer(s * 0.05f, 0f, s * 0.015f, 0x55000000)
@@ -367,5 +381,56 @@ internal class EdgeGlowView(ctx: Context) : View(ctx) {
             )
         }
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+    }
+}
+
+/**
+ * Plakietka numeru drogi jak na tablicach (A7, N240, E22): kolorowe pole z jasną ramką wewnątrz.
+ * Zastępuje zwykły tekst nagłówka karty, gdy nazwa drogi to sam numer.
+ */
+internal class RoadPlaqueView(ctx: Context, private val density: Float) : View(ctx) {
+    private var info: RoadRefInfo? = null
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+
+    init { p.typeface = carFont(ctx, true, 800) }
+
+    fun set(i: RoadRefInfo?) {
+        if (i == info) return
+        info = i
+        requestLayout(); invalidate()
+    }
+
+    private fun textSizePx() = 26f * density
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val i = info
+        p.textSize = textSizePx()
+        val w = if (i == null) 0 else (p.measureText(i.label) + 28f * density).toInt()
+        val h = MeasureSpec.getSize(heightSpec).takeIf { it > 0 } ?: (36f * density).toInt()
+        setMeasuredDimension(w, h)
+    }
+
+    override fun onDraw(c: Canvas) {
+        val i = info ?: return
+        val r = 8f * density
+        rect.set(0f, 0f, width.toFloat(), height.toFloat())
+        p.style = Paint.Style.FILL
+        p.color = RoadRef.background(i.kind)
+        c.drawRoundRect(rect, r, r, p)
+        // Cienka jasna ramka wewnątrz, jak na tablicach drogowych
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.6f * density
+        p.color = RoadRef.foreground(i.kind)
+        p.alpha = 190
+        val inset = 3f * density
+        rect.inset(inset, inset)
+        c.drawRoundRect(rect, r - inset * 0.6f, r - inset * 0.6f, p)
+        p.alpha = 255
+        p.style = Paint.Style.FILL
+        p.color = RoadRef.foreground(i.kind)
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = textSizePx()
+        c.drawText(i.label, width / 2f, height / 2f - (p.fontMetrics.ascent + p.fontMetrics.descent) / 2f, p)
     }
 }

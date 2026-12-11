@@ -642,13 +642,14 @@ object RouteApi {
                 // Numer zjazdu z serwera zostaje tylko wtedy, gdy zgadza się z kierunkiem (patrz Roundabout.lead)
                 val roundDir = if (insSign == Sign.ROUNDABOUT) {
                     val iv = ins.getJSONArray("interval")
-                    val turn = when {
+                    val exitNo = ins.optInt("exit_number", 0)
+                    when {
                         !ins.optBoolean("exited", true) -> null   // trasa kończy się na rondzie: nie ma zjazdu, więc nie ma kierunku
                         ins.has("turn_angle") && !ins.isNull("turn_angle") && !ins.optDouble("turn_angle").isNaN() ->
-                            Roundabout.turnDegFromRingAngle(ins.getDouble("turn_angle"))
-                        else -> Roundabout.turnDeg(routePoints, iv.getInt(0), iv.optInt(1, -1))
+                            Roundabout.directionOf(Roundabout.turnDegFromRingAngle(ins.getDouble("turn_angle")))
+                        // Geometria trasy: przy niepewnym skręcie (blisko granicy „prosto”) wygrywa numer zjazdu z serwera
+                        else -> Roundabout.resolveDirection(Roundabout.turnDeg(routePoints, iv.getInt(0), iv.optInt(1, -1)), exitNo)
                     }
-                    turn?.let { Roundabout.directionOf(it) }
                 } else null
                 Instruction(
                     text = conciseText(ins, insSign, isExit, isEntry, roundDir) ?: ins.optString("text", ""),

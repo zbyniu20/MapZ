@@ -1526,9 +1526,9 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Znacznik pozycji: w nawigacji duży, poza nawigacją delikatnie mniejszy
-    LaunchedEffect(mapStyle, nav.navigating) {
+    LaunchedEffect(mapStyle, nav.navigating, settings.vehicleIcon) {
         mapStyle?.getLayer(ME_ARROW_LAYER)?.setProperties(
-            PropertyFactory.iconSize(if (nav.navigating) 1.35f else 1.05f)
+            PropertyFactory.iconSize((if (nav.navigating) 1.35f else 1.05f) * CockpitMarker.vehicleScale(settings.vehicleIcon))
         )
         // Stożek światła przed pojazdem: tylko w nawigacji
         val beamOn = nav.navigating
@@ -2309,7 +2309,10 @@ fun MapScreen(mapView: MapView) {
         // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
         // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
         val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
-        val zoomForRoad = laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext)
+        val zoomForRoad = rampZoomCap(roundaboutZoomCap(
+            laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext),
+            nav.progress?.nextInstruction?.sign
+        ), nav.progress?.nextInstruction?.text)
         // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
         // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
         val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET

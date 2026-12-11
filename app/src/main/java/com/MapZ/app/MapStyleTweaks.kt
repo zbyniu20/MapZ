@@ -40,7 +40,7 @@ object MapStyleTweaks {
     private val DAY = Palette(
         background = "#EDE9E0",
         water = "#CFDDE3", waterway = "#C0D3DD",
-        landcover = "#DDE3D0", building = "#E6E1D7",
+        landcover = "#DDE3D0", building = "#B8B1A2",   // kontrast względem tła ok. 1,8:1 jak w nocnej palecie (wcześniej #E6E1D7 niemal zlewał się z tłem)
         // Wyraźna hierarchia w neutralnych odcieniach (bursztyn zostaje dla trasy, znacznika i interfejsu):
         // główne drogi ciepła biel z mocną szarą obwódką, średnie białe, lokalne szare
         major = "#FBF7EC", mid = "#FFFDF8", minor = "#EFEBE2",
@@ -207,6 +207,14 @@ object MapStyleTweaks {
     fun apply(style: Style, styleName: String, car: Boolean = false) {
         val p = if (styleName == "dark") (if (car) NIGHT_CAR else NIGHT) else DAY
         try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { }
+        // Ekran auta: duże jednolite pola (tło, woda) dostają ledwie widoczną fakturę, a tereny zielone cienkie obrysy pól
+        val texBg = TEX_BG + p.background
+        val texWater = TEX_WATER + p.water
+        if (car) try {
+            // Nazwa zależy od koloru: MapLibre trzyma wzory w atlasie pod nazwą, więc po zmianie motywu stary wzór by zostawał
+            style.addImage(texBg, noiseTile(p.background))
+            style.addImage(texWater, noiseTile(p.water))
+        } catch (e: Exception) { }
         // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
         lastStyle = style
         buildingsOn = false
@@ -229,14 +237,24 @@ object MapStyleTweaks {
         try {
             for (layer in style.layers) {
                 when (layer) {
-                    is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor(p.background))
+                    is BackgroundLayer -> {
+                        layer.setProperties(PropertyFactory.backgroundColor(p.background))
+                        if (car) layer.setProperties(PropertyFactory.backgroundPattern(texBg))
+                    }
 
                     is FillLayer -> when (layer.sourceLayer) {
-                        "water" -> layer.setProperties(PropertyFactory.fillColor(p.water))
-                        "landcover", "park" -> layer.setProperties(
-                            PropertyFactory.fillColor(p.landcover),
-                            PropertyFactory.fillOpacity(0.85f)
-                        )
+                        "water" -> {
+                            layer.setProperties(PropertyFactory.fillColor(p.water))
+                            if (car) layer.setProperties(PropertyFactory.fillPattern(texWater))
+                        }
+                        "landcover", "park" -> {
+                            layer.setProperties(
+                                PropertyFactory.fillColor(p.landcover),
+                                PropertyFactory.fillOpacity(0.85f)
+                            )
+                            // Cienki obrys wielokąta (granice pól i parków) w nieco ciemniejszym odcieniu terenu
+                            if (car) layer.setProperties(PropertyFactory.fillOutlineColor(shade(p.landcover, 0.82f)))
+                        }
                         "building" -> layer.setProperties(
                             PropertyFactory.fillColor(p.building),
                             PropertyFactory.fillOpacity(0.6f)   // mniej szumu w tle
@@ -295,9 +313,23 @@ object MapStyleTweaks {
                             PropertyFactory.textHaloWidth(0.8f),
                             PropertyFactory.textSize(Expression.interpolate(
                                 Expression.linear(), Expression.zoom(),
-                                Expression.stop(11, 8f), Expression.stop(15, 9.5f), Expression.stop(18, 11f))),
+                                Expression.stop(11, 7.5f), Expression.stop(15, 9f), Expression.stop(18, 10.5f))),
                             PropertyFactory.textAllowOverlap(false),
                             PropertyFactory.textPadding(10f)
+                        )
+                        // Nazwy kanałów i rzek (warstwa liniowa wód) miały rozmiar ze stylu bazowego i dominowały nad drogami:
+                        // jedna mała, przygaszona nazwa, bez rozstrzelenia liter
+                        "waterway" -> layer.setProperties(
+                            PropertyFactory.textColor(p.waterLabel),
+                            PropertyFactory.textOpacity(0.65f),
+                            PropertyFactory.textHaloColor(p.halo),
+                            PropertyFactory.textHaloWidth(0.8f),
+                            PropertyFactory.textLetterSpacing(0.02f),
+                            PropertyFactory.textSize(Expression.interpolate(
+                                Expression.linear(), Expression.zoom(),
+                                Expression.stop(12, 6.5f), Expression.stop(15, 8f), Expression.stop(18, 9.5f))),
+                            PropertyFactory.textAllowOverlap(false),
+                            PropertyFactory.textPadding(14f)
                         )
                         "poi" -> {
                             layer.setProperties(
@@ -329,6 +361,31 @@ object MapStyleTweaks {
         } catch (e: Exception) {
             // Gdy styl ma inną budowę, zostawiamy go bez zmian
         }
+    }
+
+    private const val TEX_BG = "mz-tex-bg"
+    private const val TEX_WATER = "mz-tex-water"
+
+    /** Kolor przyciemniony (f < 1) albo rozjaśniony (f > 1) o stały mnożnik kanałów. */
+    private fun shade(hex: String, f: Float): String {
+        val col = Color.parseColor(hex)
+        fun ch(v: Int) = (v * f).toInt().coerceIn(0, 255)
+        return String.format("#%02X%02X%02X", ch(Color.red(col)), ch(Color.green(col)), ch(Color.blue(col)))
+    }
+
+    /**
+     * Kafelek faktury 64x64: kolor bazowy z lekkim szumem jasności (±7 poziomów). Przy powtarzaniu daje ziarno, które nie
+     * rzuca się w oczy, ale łamie jednolitą płaszczyznę na dużych polach (woda, tło).
+     */
+    private fun noiseTile(hex: String): android.graphics.Bitmap {
+        val size = 64
+        val base = Color.parseColor(hex)
+        val rnd = java.util.Random(7)
+        val px = IntArray(size * size) {
+            val d = rnd.nextInt(15) - 7
+            Color.rgb((Color.red(base) + d).coerceIn(0, 255), (Color.green(base) + d).coerceIn(0, 255), (Color.blue(base) + d).coerceIn(0, 255))
+        }
+        return android.graphics.Bitmap.createBitmap(px, size, size, android.graphics.Bitmap.Config.ARGB_8888)
     }
 
     /** Główne drogi wyraźne, lokalne subtelne, dojazdy i ścieżki najciszej. */

@@ -214,6 +214,23 @@ internal fun laneJunctionZoom(zoom: Double, lanes: List<Lane>?, toNextM: Double)
 }
 
 /**
+ * Sufit zoomu przed rondem ([NavTuning.ROUNDABOUT_ZOOM_CAP]): na rondzie ma być widać cały pierścień i drogę przed i za nim.
+ * Stosować na końcu (po [laneJunctionZoom]), żeby i zbliżenie na pasy nie przekraczało sufitu. [nextSign] = Sign następnego manewru.
+ */
+internal fun roundaboutZoomCap(zoom: Double, nextSign: Int?): Double =
+    if (nextSign == Sign.ROUNDABOUT) minOf(zoom, NavTuning.ROUNDABOUT_ZOOM_CAP) else zoom
+
+/**
+ * Sufit zoomu przed rampą autostradową ([NavTuning.RAMP_ZOOM_CAP]): wjazd na autostradę i zjazd z niej. Rampę rozpoznajemy po tekście
+ * następnego manewru (lead zaczyna się od [RouteApi.ENTRY_LEAD] albo „Zjedź zjazdem”). Stosować po [roundaboutZoomCap].
+ */
+internal fun rampZoomCap(zoom: Double, nextText: String?): Double {
+    val lead = nextText?.let { parseInstruction(it).lead } ?: return zoom
+    val ramp = lead.startsWith(RouteApi.ENTRY_LEAD) || lead.startsWith("Zjedź zjazdem")
+    return if (ramp) minOf(zoom, NavTuning.RAMP_ZOOM_CAP) else zoom
+}
+
+/**
  * Kolor cienkiej linii wariantu trasy (pod styl Cockpit). Wybrana trasa ma własny, gruby, niebieski rysunek,
  * więc cienkie linie unikają niebieskiego i limonki: Najszybsza = stalowa szarość, Kręta = pomarańcz, Bardzo kręta = fiolet.
  */

@@ -123,7 +123,7 @@ class ZoomFilter {
     companion object {
         const val ZOOM_IN_TAU_S = 0.6        // zbliżanie: szybko
         const val ZOOM_TAU_S = 1.2           // oddalanie: wolniej niż pozycja kamery (CAMERA_TAU_S = 0,35 s)
-        const val HOLD_MS = 3_000L           // podtrzymanie przybliżenia po manewrze
+        const val HOLD_MS = 1_500L           // podtrzymanie przybliżenia po manewrze (krótko, żeby wyjazd z ronda nie był przybliżony)
         const val HOLD_ABOVE_ZOOM = 17.5     // „zoom manewrowy”: od tego poziomu w górę podtrzymujemy
     }
 }
@@ -350,8 +350,10 @@ object Roundabout {
     private const val STRAIGHT_LIMIT_DEG = 45.0
     private const val PROBE_M = 20.0
     private const val MIN_PROBE_M = 8.0
-    /** Pierścień ronda ma najwyżej tyle metrów łuku do zjazdu; dalej zaczyna się już droga za rondem. */
-    private const val MAX_RING_M = 40.0
+    /** Pierścień ronda ma najwyżej tyle metrów łuku do zjazdu (większe ronda to już skrzyżowania, nie rondo z punktu widzenia ikony). */
+    private const val MAX_RING_M = 400.0
+    private const val STRAIGHT_RUN_DEG = 6.0
+    private const val UNCERTAIN_MARGIN_DEG = 20.0
 
     /**
      * Skręt (wjazd → wyjazd) w stopniach, dodatni w prawo, z pola `turn_angle` GraphHoppera (radiany, obrót po pierścieniu:
@@ -373,16 +375,19 @@ object Roundabout {
      */
     fun turnDeg(points: List<GeoPoint>, start: Int, end: Int): Double? {
         if (start !in points.indices || end !in points.indices || end <= start) return null
-        // Zjazd: ostatni punkt w granicach pierścienia (najpóźniej w MAX_RING_M m łuku od wjazdu, najdalej w [end])
-        var exit = start
+        // Zjazd: pierwszy punkt za wjazdem, od którego trasa idzie już prosto (dwa kolejne odcinki ok. PROBE_M o tym samym
+        // kursie). Na pierścieniu kurs stale się zmienia (im mniejszy promień, tym szybciej), więc nie zależy to od wielkości ronda.
+        // Szukamy najdalej w [end] i w MAX_RING_M m łuku; bez prostego odcinka kierunek jest niepewny (null)
+        var exit = -1
         var along = 0.0
-        while (exit < end) {
-            val step = Geo.distance(points[exit], points[exit + 1])
-            if (along + step > MAX_RING_M) break
-            along += step
-            exit++
+        var i = start + 1
+        while (i <= end && i < points.size) {
+            along += Geo.distance(points[i - 1], points[i])
+            if (along > MAX_RING_M) break
+            if (straightAhead(points, i)) { exit = i; break }
+            i++
         }
-        if (exit == start) return null
+        if (exit < 0) return null
         var a = start
         while (a > 0 && Geo.distance(points[a], points[start]) < PROBE_M) a--
         var b = exit
@@ -393,11 +398,52 @@ object Roundabout {
         return ((outB - inB + 540.0) % 360.0) - 180.0
     }
 
+    private const val RUN_PROBE_M = 10.0
+    private const val RUN_PERSIST_M = 12.0
+
+    /** 1 = od punktu [i] trasa idzie prosto, 0 = skręca, -1 = za mało punktów, żeby ocenić. */
+    private fun straightness(points: List<GeoPoint>, i: Int): Int {
+        var b1 = i
+        while (b1 < points.size - 1 && Geo.distance(points[i], points[b1]) < RUN_PROBE_M) b1++
+        var b2 = b1
+        while (b2 < points.size - 1 && Geo.distance(points[b1], points[b2]) < RUN_PROBE_M) b2++
+        if (Geo.distance(points[i], points[b1]) < MIN_PROBE_M || Geo.distance(points[b1], points[b2]) < MIN_PROBE_M) return -1
+        val d = Math.abs(((Geo.bearing(points[b1], points[b2]) - Geo.bearing(points[i], points[b1]) + 540.0) % 360.0) - 180.0)
+        return if (d < STRAIGHT_RUN_DEG) 1 else 0
+    }
+
+    /**
+     * Czy trasa od punktu [i] idzie prosto i tak zostaje przez [RUN_PERSIST_M] m. Pojedynczy „prosty” punkt na pierścieniu
+     * (cięciwy dwóch odcinków wypadają przypadkiem równolegle) nie wystarcza; brak danych na końcu trasy nie przekreśla.
+     */
+    private fun straightAhead(points: List<GeoPoint>, i: Int): Boolean {
+        if (straightness(points, i) != 1) return false
+        var j = i + 1
+        while (j < points.size && Geo.distance(points[i], points[j]) <= RUN_PERSIST_M) {
+            if (straightness(points, j) == 0) return false
+            j++
+        }
+        return true
+    }
+
     /** Kierunek ([DIR_RIGHT], [DIR_STRAIGHT], [DIR_LEFT]) ze skrętu w stopniach (dodatni = w prawo). */
     fun directionOf(turnDeg: Double): Int = when {
         turnDeg > STRAIGHT_LIMIT_DEG -> DIR_RIGHT
         turnDeg < -STRAIGHT_LIMIT_DEG -> DIR_LEFT
         else -> DIR_STRAIGHT
+    }
+
+    /**
+     * Kierunek ronda z geometrii ([turnDeg], null = nieznana) i numeru zjazdu z serwera ([exit], 0 = brak). Geometria decyduje,
+     * gdy numeru nie ma albo jest wyraźna; gdy skręt leży blisko granicy „prosto” ([UNCERTAIN_MARGIN_DEG]) i numer wskazuje inny
+     * kierunek, ufamy numerowi. Bez geometrii kierunek wynika z numeru (null, gdy nie ma żadnego).
+     */
+    fun resolveDirection(turnDeg: Double?, exit: Int): Int? {
+        if (turnDeg == null) return if (exit > 0) directionOfExit(exit) else null
+        val geo = directionOf(turnDeg)
+        if (exit <= 0) return geo
+        val uncertain = Math.abs(Math.abs(turnDeg) - STRAIGHT_LIMIT_DEG) < UNCERTAIN_MARGIN_DEG
+        return if (uncertain) directionOfExit(exit) else geo
     }
 
     /** Kierunek, który wynikałby z numeru zjazdu przy założeniach [sweepDeg]. */

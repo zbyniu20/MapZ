@@ -129,7 +129,8 @@ object CockpitMarker {
      * Sylwetki mają cień, poświatę w kolorze akcentu i ciemny kontur, jak strzałka.
      */
     fun vehicle(kind: String, sizePx: Int): Bitmap {
-        if (kind != "bike" && kind != "car") return puck(sizePx)
+        if (kind == "bike") return bike(sizePx)
+        if (kind != "car") return puck(sizePx)
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(sizePx / 128f, sizePx / 128f)
@@ -145,11 +146,6 @@ object CockpitMarker {
             }
             over.add(RectF(47f, 34f, 81f, 52f) to 6f)    // przednia szyba
             over.add(RectF(47f, 82f, 81f, 94f) to 5f)    // tylna szyba
-        } else {
-            body.addRoundRect(RectF(54f, 36f, 74f, 98f), 10f, 10f, Path.Direction.CW)   // zbiornik i korpus
-            under.add(RectF(58f, 6f, 70f, 40f) to 5f)     // przednie koło
-            under.add(RectF(57f, 92f, 71f, 124f) to 5f)   // tylne koło
-            under.add(RectF(30f, 44f, 98f, 52f) to 4f)    // kierownica
         }
         c.save(); c.translate(0f, 5f)
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xC0000000.toInt(); maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL) })
@@ -162,13 +158,115 @@ object CockpitMarker {
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xF2FFFFFF.toInt(); style = Paint.Style.STROKE; strokeWidth = 11f; strokeJoin = Paint.Join.ROUND })
         for ((r, rad) in under) c.drawRoundRect(r, rad, rad, darkPaint)
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dark; style = Paint.Style.STROKE; strokeWidth = 7f; strokeJoin = Paint.Join.ROUND })
+        // Jasne wypełnienie (biel z chłodnym cieniem): na ciemnej mapie odcina się od tła, na jasnej trzyma go ciemny kontur.
+        // Kolor marki zostaje w akcentach (kask, pasek na baku), więc znacznik ma dwa wyraźne kolory zamiast jednego.
         c.drawPath(body, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(40f, 12f, 88f, 116f, LIME,
-                if (CockpitMode.amber) 0xFFB87A10.toInt() else 0xFF5E8410.toInt(), Shader.TileMode.CLAMP)
+            shader = LinearGradient(40f, 12f, 88f, 116f, 0xFFFFFFFF.toInt(), 0xFFC9D3DE.toInt(), Shader.TileMode.CLAMP)
         })
         for ((r, rad) in over) c.drawRoundRect(r, rad, rad, darkPaint)
-        if (kind == "bike") c.drawCircle(64f, 70f, 8f, darkPaint)   // kask jeźdźca
+        c.drawRoundRect(RectF(60f, 24f, 68f, 104f), 3f, 3f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (CockpitMode.amber) 0xFFFFB000.toInt() else LIME; alpha = 200
+        })   // pas w kolorze marki wzdłuż auta
         return bmp
+    }
+
+    /**
+     * Motocykl z góry (dziobem do góry), w proporcjach prawdziwej maszyny: wąskie koła, błotnik, widelec, owiewka z reflektorem,
+     * kierownica z lusterkami, zbiornik w kolorze marki, kanapa, boki silnika i podnóżki. Sam motocykl, bez kierowcy.
+     * Każda część dostaje jasny obrys i ciemny kontur całej sylwetki, jak strzałka: czytelnie na ciemnej i jasnej mapie.
+     */
+    private fun bike(sizePx: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(sizePx / 128f, sizePx / 128f)
+        val dark = 0xFF12161B.toInt()
+        val silver = 0xFFE3E8EE.toInt()
+        val steel = 0xFF8B95A1.toInt()
+        val accent = if (CockpitMode.amber) 0xFFFFB000.toInt() else LIME
+
+        class Part(val path: Path, val color: Int, val stroke: Float = 0f)
+        val parts = ArrayList<Part>()
+        fun rr(l: Float, t: Float, r: Float, b: Float, rad: Float, col: Int) {
+            parts.add(Part(Path().apply { addRoundRect(RectF(l, t, r, b), rad, rad, Path.Direction.CW) }, col))
+        }
+        fun oval(cx: Float, cy: Float, rx: Float, ry: Float, col: Int) {
+            parts.add(Part(Path().apply { addOval(RectF(cx - rx, cy - ry, cx + rx, cy + ry), Path.Direction.CW) }, col))
+        }
+        fun line(w: Float, col: Int, vararg xy: Float) {
+            parts.add(Part(Path().apply { moveTo(xy[0], xy[1]); var i = 2; while (i < xy.size) { lineTo(xy[i], xy[i + 1]); i += 2 } }, col, w))
+        }
+        // Wielokąt z zaokrąglonymi rogami: dwa kroki cięcia narożników (Chaikin)
+        fun poly(col: Int, vararg xy: Float) {
+            var pts = List(xy.size / 2) { xy[it * 2] to xy[it * 2 + 1] }
+            repeat(2) {
+                val out = ArrayList<Pair<Float, Float>>()
+                for (i in pts.indices) {
+                    val p = pts[i]; val q = pts[(i + 1) % pts.size]
+                    out.add((0.75f * p.first + 0.25f * q.first) to (0.75f * p.second + 0.25f * q.second))
+                    out.add((0.25f * p.first + 0.75f * q.first) to (0.25f * p.second + 0.75f * q.second))
+                }
+                pts = out
+            }
+            parts.add(Part(Path().apply { moveTo(pts[0].first, pts[0].second); for (i in 1 until pts.size) lineTo(pts[i].first, pts[i].second); close() }, col))
+        }
+
+        // Tył: wydech, tylna opona, tył z kanapą, światło
+        line(3.4f, steel, 76.5f, 92f, 77.5f, 113f)
+        rr(58.5f, 95f, 69.5f, 125f, 5.5f, dark)
+        poly(silver, 55f, 84f, 73f, 84f, 71f, 100f, 67.5f, 112f, 60.5f, 112f, 57f, 100f)
+        rr(60.5f, 108f, 67.5f, 111.5f, 1.7f, 0xFFFF3B30.toInt())
+        // Przód: opona, błotnik, widelec, owiewka z reflektorem
+        rr(60.5f, 3f, 67.5f, 36f, 3.5f, dark)
+        rr(58.2f, 8.5f, 69.8f, 25f, 5.2f, silver)
+        line(2.4f, steel, 61.4f, 26f, 61.4f, 44f)
+        line(2.4f, steel, 66.6f, 26f, 66.6f, 44f)
+        poly(silver, 64f, 27f, 69.5f, 33f, 72.5f, 42f, 71f, 50f, 57f, 50f, 55.5f, 42f, 58.5f, 33f)
+        oval(64f, 36.5f, 3.4f, 2.6f, 0xFFFFF1A8.toInt())
+        // Kierownica z lusterkami i manetkami (lewa i lustrzana prawa strona)
+        line(2.4f, dark, 44f, 46.2f, 53f, 42.5f, 64f, 42f)
+        line(2.4f, dark, 84f, 46.2f, 75f, 42.5f, 64f, 42f)
+        line(1.3f, dark, 48.5f, 43.2f, 46.5f, 36.5f)
+        line(1.3f, dark, 79.5f, 43.2f, 81.5f, 36.5f)
+        oval(46f, 33.6f, 3.5f, 2.2f, dark)
+        oval(82f, 33.6f, 3.5f, 2.2f, dark)
+        // Boki silnika i podnóżki
+        oval(51.2f, 78f, 3.2f, 6f, steel)
+        oval(76.8f, 78f, 3.2f, 6f, steel)
+        oval(50f, 91f, 3.6f, 1.8f, dark)
+        oval(78f, 91f, 3.6f, 1.8f, dark)
+        // Zbiornik w kolorze marki z korkiem, potem kanapa i manetki
+        poly(accent, 64f, 44f, 72.5f, 47.5f, 76f, 56f, 74.5f, 66f, 71f, 75f, 57f, 75f, 53.5f, 66f, 52f, 56f, 55.5f, 47.5f)
+        oval(64f, 51.5f, 3.1f, 2.3f, dark)
+        poly(0xFF2A323C.toInt(), 58f, 73f, 70f, 73f, 72.5f, 83f, 70.5f, 95f, 57.5f, 95f, 55.5f, 83f)
+        oval(43.5f, 46.2f, 2.6f, 2.1f, dark)
+        oval(84.5f, 46.2f, 2.6f, 2.1f, dark)
+
+        // Pędzel części: wypełnienie albo kreska; extra poszerza o obrys (FILL_AND_STROKE ze zaokrągleniem = obrys całej sylwetki)
+        fun paint(part: Part, extra: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND
+            if (part.stroke > 0f) { style = Paint.Style.STROKE; strokeWidth = part.stroke + extra }
+            else { style = if (extra > 0f) Paint.Style.FILL_AND_STROKE else Paint.Style.FILL; strokeWidth = extra }
+        }
+        // Cień, potem poświata w kolorze marki
+        val blurShadow = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
+        c.save(); c.translate(0f, 5f)
+        for (pt in parts) c.drawPath(pt.path, paint(pt, 4f, 0xC0000000.toInt()).apply { maskFilter = blurShadow })
+        c.restore()
+        val glow = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        for (pt in parts) c.drawPath(pt.path, paint(pt, 10f, lime(0x66)).apply { maskFilter = glow })
+        // Jasny obrys, ciemny kontur, na końcu kolory części
+        for (pt in parts) c.drawPath(pt.path, paint(pt, 10f, 0xF2FFFFFF.toInt()))
+        for (pt in parts) c.drawPath(pt.path, paint(pt, 4.8f, dark))
+        for (pt in parts) c.drawPath(pt.path, paint(pt, 0f, pt.color))
+        return bmp
+    }
+
+    /** Skala znacznika na mapie względem strzałki: sylwetki są smuklejsze od grotu, więc rysujemy je większe (jak w Mapach Google). */
+    fun vehicleScale(kind: String): Float = when (kind) {
+        "bike" -> 1.45f
+        "car" -> 1.35f
+        else -> 1f
     }
 
     fun puck(sizePx: Int): Bitmap {
