@@ -557,6 +557,8 @@ object LaneAssist {
         for (i in 0 until elements.length()) {
             val el = elements.getJSONObject(i)
             val tags = el.optJSONObject("tags") ?: continue
+            // Pierścień ronda w promieniu zapytania ma własne turn:lanes (pasy na rondzie), które nie opisują dojazdu
+            if (tags.optString("junction") in setOf("roundabout", "circular")) continue
             val geom = el.optJSONArray("geometry") ?: continue
             var d = Double.MAX_VALUE
             var segBearing = 0.0

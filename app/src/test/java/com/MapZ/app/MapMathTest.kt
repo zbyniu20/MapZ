@@ -78,6 +78,25 @@ class MapMathTest {
         assertTrue(roadClassZoom(120, 120, 250.0) > roadClassZoom(120, 120, 800.0))
     }
 
+    @Test fun roundaboutZoomCap_neverExceedsCap_phoneAndCar() {
+        val cap = NavTuning.ROUNDABOUT_ZOOM_CAP
+        val wrongLane = listOf(Lane("↑", true), Lane("→", false))
+        for (speed in listOf(0, 30, 50, 90)) {
+            for (toNext in listOf(20.0, 80.0, 150.0, 250.0, 400.0)) {
+                val cruise = roadClassZoom(speed, null, Double.MAX_VALUE)
+                // Telefon: PhoneZoom.approach + pasy; auto: roadClassZoom z odległością do manewru + pasy
+                val phone = roundaboutZoomCap(laneJunctionZoom(PhoneZoom.approach(cruise, speed, toNext, Double.MAX_VALUE, false), wrongLane, toNext), Sign.ROUNDABOUT)
+                val car = roundaboutZoomCap(laneJunctionZoom(roadClassZoom(speed, null, toNext), wrongLane, toNext), Sign.ROUNDABOUT)
+                assertTrue("telefon v=$speed d=$toNext zoom=$phone", phone <= cap + 1e-9)
+                assertTrue("auto v=$speed d=$toNext zoom=$car", car <= cap + 1e-9)
+            }
+        }
+        // Inne manewry bez zmian; sufit nie przybliża
+        assertEquals(18.9, roundaboutZoomCap(18.9, Sign.LEFT), 1e-9)
+        assertEquals(16.0, roundaboutZoomCap(16.0, Sign.ROUNDABOUT), 1e-9)
+        assertEquals(18.9, roundaboutZoomCap(18.9, null), 1e-9)
+    }
+
     @Test fun laneJunctionZoom_onlyWithLanesAndCloseToManeuver() {
         val lanes = listOf(Lane("↑", true), Lane("↱", false))
         assertEquals(16.0, laneJunctionZoom(16.0, null, 100.0), 1e-9)          // brak pasów
@@ -147,5 +166,16 @@ class MapMathTest {
         assertEquals(0, rampKind(RouteApi.ENTRY_LEAD + " na A2"))
         assertEquals(0, rampKind("Skręć w prawo"))
         assertEquals(0, rampKind(null))
+    }
+
+    @Test fun rampZoomCap_limitsOnlyHighwayEntryAndExit() {
+        val cap = NavTuning.RAMP_ZOOM_CAP
+        assertEquals(cap, rampZoomCap(19.0, RouteApi.ENTRY_LEAD + " na A7 › Hoorn"), 1e-9)
+        assertEquals(cap, rampZoomCap(19.0, "Zjedź zjazdem na A7"), 1e-9)
+        // niżej niż sufit: bez zmian
+        assertEquals(15.0, rampZoomCap(15.0, RouteApi.ENTRY_LEAD + " na A7"), 1e-9)
+        // zwykły skręt i brak tekstu: bez sufitu
+        assertEquals(19.0, rampZoomCap(19.0, "Skręć w prawo na Havenweg"), 1e-9)
+        assertEquals(19.0, rampZoomCap(19.0, null), 1e-9)
     }
 }

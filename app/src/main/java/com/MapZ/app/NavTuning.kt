@@ -72,6 +72,22 @@ object NavTuning {
     /** Docelowy zoom przy skrzyżowaniu z pasami (widać układ pasów). */
     const val LANE_ZOOM_TARGET = 18.9
 
+    /** Karta manewru na telefonie ma stałą wysokość (dp), niezależnie od treści: pion i poziom. Treść dopasowuje się do ramki. */
+    const val TURN_CARD_HEIGHT_PORTRAIT_DP = 148
+    const val TURN_CARD_HEIGHT_LANDSCAPE_DP = 96
+
+    /**
+     * Sufit zoomu drogowego (przed przesunięciem [CAR_ZOOM_OFFSET]/[PHONE_ZOOM_OFFSET], czyli ok. 16,0 na ekranie), gdy następnym
+     * manewrem jest rondo: bez niego mapa pokazywała prawie samo rondo. Do strojenia na drodze: ±0,3.
+     */
+    const val ROUNDABOUT_ZOOM_CAP = 17.6
+
+    /**
+     * Sufit zoomu drogowego (jak [ROUNDABOUT_ZOOM_CAP]), gdy następnym manewrem jest wjazd na autostradę albo zjazd z niej: na rampie
+     * trzeba widzieć całą rampę i pas włączenia się, a przy 130 km/h za bliski kadr zostawia mało drogi przed pojazdem. Niżej niż rondo.
+     */
+    const val RAMP_ZOOM_CAP = 16.8
+
     // --- Android Auto ---
 
     /** Auto widzi mapę z większej odległości niż telefon: przesunięcie zoomu względem telefonu. */

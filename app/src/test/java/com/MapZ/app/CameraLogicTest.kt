@@ -236,6 +236,46 @@ class CameraLogicTest {
         assertEquals(Roundabout.DIR_STRAIGHT, dirOf(10.0 to 25.0, 9.0 to 20.0))
     }
 
+    /**
+     * Rondo o promieniu [r] m: wjazd z południa (0,0) kursem na północ, obieg przeciwnie do ruchu wskazówek, zjazd po obrocie
+     * o [sweep]° i prosta droga w głąb przez 80 m. Punkty co ok. 4 m, jak w gęstej trasie z serwera.
+     */
+    private fun ringRoute(r: Double, sweep: Int): List<GeoPoint> {
+        val pts = mutableListOf(m(0.0, -60.0), m(0.0, -40.0), m(0.0, -20.0), m(0.0, 0.0))   // start = 3
+        val steps = Math.ceil(Math.toRadians(sweep.toDouble()) * r / 4.0).toInt()
+        for (k in 1..steps) {
+            val th = Math.toRadians(-90.0 + sweep * k / steps.toDouble())
+            pts += m(r * Math.cos(th), r + r * Math.sin(th))
+        }
+        val th = Math.toRadians(-90.0 + sweep)
+        val cx = r * Math.cos(th); val cy = r + r * Math.sin(th)
+        // Droga zjazdowa idzie promieniście od środka ronda
+        for (d in 4..80 step 4) pts += m(cx + Math.cos(th) * d, cy + Math.sin(th) * d)
+        return pts
+    }
+
+    @Test fun roundabout_directionIndependentOfRingRadius() {
+        for (r in listOf(15.0, 25.0, 40.0, 60.0)) {
+            for ((sweep, want) in listOf(90 to Roundabout.DIR_RIGHT, 180 to Roundabout.DIR_STRAIGHT, 270 to Roundabout.DIR_LEFT)) {
+                val pts = ringRoute(r, sweep)
+                val t = Roundabout.turnDeg(pts, 3, pts.size - 1)
+                assertNotNull("R=$r sweep=$sweep", t)
+                assertEquals("R=$r sweep=$sweep turn=$t", want, Roundabout.directionOf(t!!))
+            }
+        }
+    }
+
+    @Test fun roundabout_uncertainGeometryTrustsServerExitNumber() {
+        // Skręt ok. 50° leży tuż za granicą „prosto”: przy numerze zjazdu 2 (prosto) ufamy numerowi
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.resolveDirection(50.0, 2))
+        // Wyraźna sprzeczność (geometria 90° w prawo, numer 2): rozstrzyga geometria, jak dotąd (przypadek Verlaat)
+        assertEquals(Roundabout.DIR_RIGHT, Roundabout.resolveDirection(90.0, 2))
+        // Bez numeru decyduje geometria; bez geometrii numer
+        assertEquals(Roundabout.DIR_RIGHT, Roundabout.resolveDirection(50.0, 0))
+        assertEquals(Roundabout.DIR_STRAIGHT, Roundabout.resolveDirection(null, 2))
+        assertNull(Roundabout.resolveDirection(null, 0))
+    }
+
     @Test fun roundabout_turnNullWithoutPointsOnBothSides() {
         val pts = roundaboutRoute(0.0 to 25.0, 0.0 to 20.0)
         assertNull(Roundabout.turnDeg(pts, 0, 4))                        // brak dojazdu przed startem

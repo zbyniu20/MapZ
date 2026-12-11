@@ -373,6 +373,7 @@ object MapLayers {
         style.addLayer(
             SymbolLayer("fuel-circle", FUEL_SOURCE).withProperties(
                 PropertyFactory.iconImage(Expression.get("img")),
+                // Dziobek kafelka wskazuje dokładnie punkt stacji, więc kotwica zostaje na dolnej krawędzi (bez przesunięcia)
                 PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 PropertyFactory.iconAllowOverlap(false),
                 PropertyFactory.iconIgnorePlacement(false),
@@ -562,7 +563,10 @@ object MapLayers {
                 // Kierunek jazdy z właściwości „b” punktu (ustawianej razem z pozycją w każdej klatce)
                 PropertyFactory.iconRotate(Expression.toNumber(Expression.get("b"))),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
+                // Pojazd ma pierwszeństwo przed etykietami POI (stacje paliw): zajmuje miejsce w kolizjach (ta warstwa leży
+                // wyżej, więc jest rozmieszczana pierwsza) i ma zapas wokół, żeby pigułka nie siadała tuż przy strzałce
+                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.iconPadding(24f),
                 PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                 PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP)
             ).also { it.setFilter(Expression.neq(Expression.get("k"), Expression.literal(0))) }   // kierunek niewiarygodny (k = 0): bez strzałki

@@ -171,7 +171,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         appliedShift = target
         // Host zawsze rysuje jeden przycisk w lewym górnym rogu (pasek akcji jest wymagany): karta manewru zjeżdża pod niego
         val density = overlayBox?.resources?.displayMetrics?.density ?: 1f
-        val dropY = if (controlsHidden) 76f * density else 0f
+        // Przycisk hosta ma rozmiar zależny od ekranu, a nie od naszej skali: dolna krawędź ok. 14,5% wysokości powierzchni (z odstępem),
+        // karta stoi 16 dp od góry, więc zjeżdża o różnicę
+        val dropY = if (controlsHidden) (0.145f * surfaceHeight - 16f * density).coerceAtLeast(0f) else 0f
         val items = listOf<Pair<android.view.View?, Float>>(topStack to dropY, tripPanel?.view to 0f, idlePanel?.view to 0f)
         for ((v, dy) in items) {
             v ?: continue
@@ -229,6 +231,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private fun showResumePrompt() {
         val p = stationPrompt ?: return
         val a = resumeOffer ?: return
+        // Trasa już jedzie (np. wznowiona na telefonie przed połączeniem z autem): pytanie jest nieaktualne
+        if (NavSession.state.value.navigating) { resumeOffer = null; return }
         resumePromptActive = true
         stopPromptActive = false
         promptStation = null
@@ -284,6 +288,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     // Liczenie gradientu trasy poza głównym wątkiem (jak na telefonie)
     private val background = Executors.newSingleThreadExecutor()
     private var visibleArea: Rect? = null
+    private var slotBox: FrameLayout? = null
     private var surfaceWidth = 0
     private var surfaceHeight = 0
     private var carScale = 1f          // skala interfejsu względem 1280x720 (patrz createMap)
@@ -325,7 +330,97 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var diagMapErrors = 0
     private var diagLastMapError = "brak"
 
+    // Samoleczenie czarnego ekranu (zimny start radia): watchdog klatek i ponawianie tworzenia mapy, patrz CarMapRecovery
+    private val diagPrefs by lazy { carContext.getSharedPreferences("car_map_diag", android.content.Context.MODE_PRIVATE) }
+    @Volatile private var frameSeen = false
+    private var surfaceContainer: SurfaceContainer? = null
+    private var mapRetry = 0
+    private var mapProblem: String? = null
+
+    /** Test ręczny: tyle najbliższych wywołań createMap rzuci wyjątek (patrz [testRecovery]). */
+    @Volatile var testFailCreates = 0
+
+    private val mapWatchdog = Runnable {
+        if (frameSeen) return@Runnable
+        recordMapError("brak klatek", null, mapRetry + 1)
+        if (!scheduleRetry()) {
+            // Mapę zostawiamy (klatki mogą jeszcze ruszyć), ale mówimy kierowcy, że coś jest nie tak
+            mapProblem = CarMapRecovery.GIVE_UP_MESSAGE
+            lastState?.let { updateOverlay(it) }
+        }
+    }
+
+    private val retryMap = Runnable {
+        val c = surfaceContainer ?: return@Runnable
+        if (c.surface?.isValid != true) return@Runnable
+        startMap(c)
+    }
+
+    /** Zapisuje ostatni błąd mapy (klasa, komunikat, godzina, numer próby), żeby było widać go w diagnostyce po fakcie. */
+    private fun recordMapError(stage: String, t: Throwable?, attempt: Int) {
+        android.util.Log.w("CarMapRenderer", "Błąd mapy ($stage), próba $attempt", t)
+        try {
+            diagPrefs.edit()
+                .putString("cls", t?.javaClass?.name ?: "brak")
+                .putString("msg", (t?.message ?: "").take(160))
+                .putString("stage", stage)
+                .putLong("at", System.currentTimeMillis())
+                .putInt("attempt", attempt)
+                .apply()
+        } catch (_: Throwable) { }
+    }
+
+    private fun lastMapErrorText(): String = try {
+        val at = diagPrefs.getLong("at", 0L)
+        if (at == 0L) "brak" else {
+            val time = java.text.SimpleDateFormat("d.MM HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(at))
+            val msg = diagPrefs.getString("msg", "").orEmpty()
+            "${diagPrefs.getString("stage", "?")}: ${diagPrefs.getString("cls", "?")}" + (if (msg.isNotEmpty()) " ($msg)" else "") +
+                " · $time · próba ${diagPrefs.getInt("attempt", 0)}"
+        }
+    } catch (_: Throwable) { "niedostępny" }
+
+    /** Tworzy mapę; przy wyjątku (także Error) zapisuje przyczynę i planuje ponowienie. Nigdy nie rzuca. */
+    private fun startMap(container: SurfaceContainer) {
+        frameSeen = false
+        try {
+            if (testFailCreates > 0) { testFailCreates--; throw IllegalStateException("test: wymuszony błąd createMap") }
+            createMap(container)
+            handler.removeCallbacks(mapWatchdog)
+            handler.postDelayed(mapWatchdog, CarMapRecovery.WATCHDOG_MS)   // po destroyMap, który czyści kolejkę
+        } catch (t: Throwable) {
+            recordMapError("createMap", t, mapRetry + 1)
+            try { destroyMap() } catch (_: Throwable) { }
+            if (!scheduleRetry()) mapProblem = CarMapRecovery.GIVE_UP_MESSAGE
+        }
+    }
+
+    /** Niszczy mapę i planuje nową z rosnącym odstępem. False, gdy limit prób wyczerpany (nic wtedy nie niszczy). */
+    private fun scheduleRetry(): Boolean {
+        val next = mapRetry + 1
+        val delay = CarMapRecovery.backoffMs(next) ?: return false
+        mapRetry = next
+        try { destroyMap() } catch (_: Throwable) { }
+        handler.postDelayed(retryMap, delay)
+        return true
+    }
+
+    /** Test ręczny z ekranu „Test”: wymusza dwa błędy tworzenia mapy i sprawdza, że trzecia próba ją odtworzy. */
+    fun testRecovery() {
+        val c = surfaceContainer ?: return
+        testFailCreates = 2
+        mapRetry = 0
+        mapProblem = null
+        startMap(c)
+    }
+
     private fun diagFrameRendered() {
+        if (!frameSeen) {
+            frameSeen = true
+            mapRetry = 0
+            handler.removeCallbacks(mapWatchdog)
+            if (mapProblem != null) { mapProblem = null; lastState?.let { updateOverlay(it) } }
+        }
         val now = android.os.SystemClock.elapsedRealtime()
         if (diagWindowStartMs == 0L) diagWindowStartMs = now
         diagFrames++
@@ -395,6 +490,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             "Wydajność" to "%.0f klatek/s (limit %d)".format(diagFps, if (liteMode) CAR_LITE_FPS else CAR_MAX_FPS) +
                 " · tryb uproszczony: " + (if (liteMode) "włączony (słabe radio)" else "wyłączony") +
                 " · telefon: " + thermalText(),
+            "Ostatni błąd mapy" to lastMapErrorText(),
             "Mapa" to "błędy ładowania: $diagMapErrors (ostatni: $diagLastMapError) · puste niebieskie pola = brak płytek w tym zoomie, nie tryb uproszczony (ten wyłącza tylko budynki 3D i poświatę)",
             "Dotyk i powiadomienia" to "stuknięcia $diagClicks, przesunięcia $diagScrolls, szczypanie $diagScales (ostatni: $diagLastTouch)" +
                 " · powiadomienia " + (if (notif) "włączone" else "WYŁĄCZONE: nawigacja nie pokaże się na ekranie blokady")
@@ -459,16 +555,27 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
 
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
-            // Błąd przy rysowaniu mapy nie może rozłączyć Android Auto
+            // Błąd przy rysowaniu mapy nie może rozłączyć Android Auto: startMap łapie też Error i ponawia z limitem prób
             try {
-                createMap(surfaceContainer)
-            } catch (e: Exception) {
-                try { destroyMap() } catch (e2: Exception) { }
+                this@CarMapRenderer.surfaceContainer = surfaceContainer
+                mapRetry = 0
+                mapProblem = null
+                handler.removeCallbacks(retryMap)
+                startMap(surfaceContainer)
+            } catch (t: Throwable) {
+                android.util.Log.w("CarMapRenderer", "onSurfaceAvailable", t)
             }
         }
 
         override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
-            try { destroyMap() } catch (e: Exception) { }
+            try {
+                this@CarMapRenderer.surfaceContainer = null
+                mapRetry = 0
+                mapProblem = null
+                destroyMap()   // czyści też kolejkę: watchdog i ponowienie nie przeżyją powierzchni
+            } catch (t: Throwable) {
+                android.util.Log.w("CarMapRenderer", "onSurfaceDestroyed", t)
+            }
         }
 
         // Gesty (Android Auto z ekranem dotykowym i tryb przesuwania z przycisku PAN): ręczna kamera wyłącza śledzenie,
@@ -505,6 +612,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     override fun onDestroy(owner: LifecycleOwner) {
         handler.removeCallbacksAndMessages(null)   // odroczone zadania nie mogą odpalić się na zniszczonym rendererze
+        surfaceContainer = null
         destroyMap()
         background.shutdownNow()
     }
@@ -694,8 +802,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // a przy tej samej rozdzielczości dawało to inny wygląd. Podbijamy gęstość wirtualnego ekranu, więc wszystko
         // (karty, teksty w sp, marginesy) rośnie razem; kafelki i latarnia mają tę samą skalę.
         // Mnożnik z Ustawień („Rozmiar interfejsu w aucie”): małe = jak dawniej, normalne = domyślnie większe, duże = największe
-        val uiK = when (settings(force = true).carUiSize) { "small" -> 1.0f; "large" -> 1.3f; else -> 1.12f }
-        carScale = (container.height / 720f * uiK).coerceIn(0.8f, 3.0f)
+        val uiK = when (settings(force = true).carUiSize) { "small" -> 0.72f; "large" -> 1.0f; else -> 0.85f }
+        carScale = (container.height / 720f * uiK).coerceIn(0.6f, 3.0f)
         val display = displayManager.createVirtualDisplay(
             "MotoNavCar", container.width, container.height, (160 * carScale).toInt(),
             surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
@@ -731,7 +839,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val curve = CarCurveCard(ctx, density)
         val trip = CarTripPanel(ctx, density)
         val gap = (8 * density).toInt()
-        box.addView(curve.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        // Ostrzeżenie o zakręcie stoi w drugorzędnym slocie pod kartą manewru (jak na telefonie), nie w prawym dolnym rogu
         root.addView(box, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END))
         val prompt = CarStationPrompt(ctx, density)
@@ -768,12 +876,19 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val stack = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         val alt = CarAltOfferCard(ctx, density)
         val status = CarStatusBanner(ctx, density)
-        stack.addView(top.view, LinearLayout.LayoutParams(-2, -2))
+        stack.addView(top.view, top.layoutParams(false))
+        // Ostrzeżenie o prędkości tuż pod kartą manewru: jest w tym samym stosie, więc rusza się razem z nią (np. zjazd pod przycisk hosta)
+        stack.addView(warn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
+        // Drugorzędny slot o stałej wysokości: pasy, zagrożenie, ostrzeżenie o zakręcie albo uwaga (jedno naraz, patrz updateOverlay)
+        val slot = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
+        for (v in listOf(lanes.view, hazard.view, curve.view, top.noteView)) {
+            // Wspólna kolumna: slot ma szerokość karty manewru z trasą, a jego zawartość wypełnia ją (ta sama lewa i prawa krawędź)
+            slot.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        }
+        slotBox = slot
+        stack.addView(slot, LinearLayout.LayoutParams(top.layoutParams(true).width, (CarDims.SECONDARY_SLOT_HEIGHT_DP * density).toInt()).apply { topMargin = gap })
         stack.addView(alt.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         stack.addView(status.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
-        stack.addView(lanes.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
-        stack.addView(warn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
-        stack.addView(hazard.view, LinearLayout.LayoutParams(-2, -2).apply { topMargin = gap })
         root.addView(stack, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.START))
         topStack = stack
@@ -932,6 +1047,18 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             sl.topMargin = margin
             s.layoutParams = sl
         }
+        // Wąski układ: z prawej zostaje miejsce na 3 przyciski hosta (ok. 210 dp), karta i slot mają jedną, przyciętą szerokość
+        topCard?.let { tc ->
+            val right = if (area != null && surfaceWidth > 0) area.right else surfaceWidth
+            val avail = right - leftBase - margin - (210 * density).toInt()
+            tc.maxWidthPx = if (surfaceWidth > 0 && avail > 0) avail else Int.MAX_VALUE
+            slotBox?.let { sb ->
+                val lp2 = sb.layoutParams
+                val w = tc.layoutParams(true).width
+                if (lp2 != null && lp2.width != w) { lp2.width = w; sb.layoutParams = lp2 }
+            }
+            tc.view.requestLayout()
+        }
 
         // Ostrzeżenie o przekroczeniu prędkości: tej samej szerokości co karta manewru (jak na telefonie)
         warnView?.let { w ->
@@ -1021,6 +1148,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     // ---------------------------------------------------------------
 
     fun update(state: NavSession.State) {
+        // Nawigacja ruszyła w międzyczasie (z telefonu albo z auta): zdejmujemy ofertę wznowienia razem z pytaniem na ekranie
+        if (state.navigating && resumeOffer != null) {
+            resumeOffer = null
+            if (resumePromptActive) dismissStationPrompt()
+        }
         try {
             updateUnsafe(state)
         } catch (e: Exception) {
@@ -1131,7 +1263,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         if (state.navigating != navLook) {
             navLook = state.navigating
             val k = minOf(carScale, 1.6f)    // marker pojazdu rośnie z ekranem, ale nie przesadnie
-            st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(PropertyFactory.iconSize((if (state.navigating) 1.35f else 1.05f) * k))
+            st.getLayer(MapLayers.ME_ARROW_LAYER)?.setProperties(
+                PropertyFactory.iconSize((if (state.navigating) 1.35f else 1.05f) * k * CockpitMarker.vehicleScale(settings().vehicleIcon)))
             st.getLayer("me-beam")?.setProperties(
                 PropertyFactory.iconSize((if (state.navigating) 1f else 0.7f) * k),
                 PropertyFactory.iconOpacity(if (state.navigating) 1f else 0f)
@@ -1160,7 +1293,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
             val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
             val nearest = minOf(toNext, toCurve)
-            val roadZoom = laneJunctionZoom(roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest), state.lanes, toNext)
+            val roadZoom = rampZoomCap(roundaboutZoomCap(
+                laneJunctionZoom(roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest), state.lanes, toNext),
+                state.progress?.nextInstruction?.sign
+            ), state.progress?.nextInstruction?.text)
             val zoom = (roadZoom + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
             val tilt = navTilt(state.speedKmh, nearest)
             val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
@@ -1538,7 +1674,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Komunikat sesji (z wygaszaniem po stronie auta), brak GPS, brak sieci, problem z usługą w tle
         val nowMs = android.os.SystemClock.uptimeMillis()
         val visibleMsg = messageFader.visible(state.message ?: NavForegroundService.issue.value, nowMs)
-        val banner = CarStatusPicker.pick(if (state.navigating) visibleMsg else null, state.navigating, state.gpsStale, state.online, liteMode)
+        val banner = mapProblem?.let { CarBanner(it, CarBannerKind.MESSAGE) }
+            ?: CarStatusPicker.pick(if (state.navigating) visibleMsg else null, state.navigating, state.gpsStale, state.online, liteMode)
         statusBanner?.update(banner, light, (420 * (topStack?.resources?.displayMetrics?.density ?: carScale)).toInt())
         handler.removeCallbacks(statusRefresh)
         if (visibleMsg != null) handler.postDelayed(statusRefresh, messageFader.remainingMs(nowMs) + 50L)
@@ -1570,6 +1707,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Zakręty pokazuje karta serii zakrętów.
         laneRow?.update(state, light)
         hazardPill?.update(state, light)
+        // Slot pod kartą pokazuje jedno naraz: pasy > zagrożenie > zakręt > uwaga (reszta chowa się, układ się nie przesuwa)
+        val shown = listOfNotNull(laneRow?.view, hazardPill?.view, curveCard?.view, topCard?.noteView)
+            .firstOrNull { it.visibility == View.VISIBLE }
+        for (v in listOfNotNull(laneRow?.view, hazardPill?.view, curveCard?.view, topCard?.noteView)) {
+            if (v !== shown && v.visibility == View.VISIBLE) v.visibility = View.GONE
+        }
     }
 
     private fun fitBounds(points: List<GeoPoint>) {

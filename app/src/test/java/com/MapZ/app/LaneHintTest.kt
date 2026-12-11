@@ -46,6 +46,13 @@ class LaneHintTest {
         assertEquals("Dowolny pas", laneHintOrAny(LaneAssist.lanesFromTags(roundaboutTags, LaneAssist.wantedFor(Sign.ROUNDABOUT, Roundabout.DIR_STRAIGHT)!!)!!))
     }
 
+    @Test fun roundabout_straight_twoLanes_bothHighlightedWithAnyLaneHint() {
+        // Prosto przez rondo, dwa pasy, oba dopuszczają jazdę prosto: oba podświetlone, podpowiedź „Dowolny pas”
+        val lanes = LaneAssist.lanesFromTags("through;left|through;right", LaneAssist.wantedFor(Sign.ROUNDABOUT, Roundabout.DIR_STRAIGHT)!!)!!
+        assertEquals(listOf(true, true), lanes.map { it.valid })
+        assertEquals("Dowolny pas", laneHintOrAny(lanes))
+    }
+
     @Test fun roundabout_left_highlightsInnerLaneOnly() {
         assertEquals(listOf(true, false), roundaboutLanes(Roundabout.DIR_LEFT))
     }

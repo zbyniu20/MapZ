@@ -114,6 +114,15 @@ internal object CarDims {
     const val PANEL_RADIUS_DP = 24f
     const val HAIRLINE_DP = 1
     const val ACCENT_STROKE_DP = 2
+
+    /** Górna karta manewru ma zawsze ten sam rozmiar (dp przy gęstości auta, więc skaluje się z carScale); treść mieści się w ramce. */
+    const val TOP_CARD_HEIGHT_DP = 120
+    const val TOP_CARD_NAV_WIDTH_DP = 540
+    /** Bez trasy host rysuje u góry po prawej pasek Dom/Praca/Pętla/Cel: karta musi skończyć się przed nim. */
+    const val TOP_CARD_IDLE_WIDTH_DP = 400
+
+    /** Drugorzędny slot pod kartą (pasy, zagrożenie, zakręt albo uwaga): stała wysokość, żeby reszta układu się nie przesuwała. */
+    const val SECONDARY_SLOT_HEIGHT_DP = 112
 }
 
 internal fun View.carPanel(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int) {
@@ -162,6 +171,38 @@ internal class TurnRingView(ctx: Context) : View(ctx) {
 }
 
 /**
+ * Jedna linia tekstu, której czcionka zmniejsza się od [maxSp] do [minSp], aż tekst zmieści się w szerokości widoku.
+ * (Wbudowane auto-zmniejszanie TextView na ekranie auta spadało do minimum, więc liczymy sami.)
+ */
+internal class FitTextView(ctx: Context) : TextView(ctx) {
+    var maxSp = 28f
+    var minSp = 16f
+
+    fun refit() {
+        val w = width - compoundPaddingLeft - compoundPaddingRight
+        val t = text?.toString().orEmpty()
+        if (w <= 0 || t.isEmpty()) return
+        var sp = maxSp
+        while (sp > minSp) {
+            paint.textSize = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+            if (paint.measureText(t) <= w) break
+            sp -= 1f
+        }
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, sp)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        refit()
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, lengthBefore: Int, lengthAfter: Int) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        refit()
+    }
+}
+
+/**
  * Karta u góry jak na telefonie (Cockpit): pierścień z ikoną manewru, duża odległość do skrętu, nazwa ulicy i kierunek.
  * Zastępuje kartę hosta Android Auto (jej wyglądu nie da się zmienić); ten sam widok pokazuje komunikaty
  * („Dokąd jedziemy?”, „Wyznaczam trasę…”, „Jesteś u celu”).
@@ -170,35 +211,76 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
     private val ring = TurnRingView(ctx)
     private val icon = android.widget.ImageView(ctx)
     private val dist = TextView(ctx).apply { includeFontPadding = false; typeface = carFont(ctx, true, 800) }
-    private val head = TextView(ctx).apply {
+    private val head = FitTextView(ctx).apply {
         includeFontPadding = false; typeface = carFont(ctx, true, 800)
-        maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
     }
     private val sub = TextView(ctx).apply {
         includeFontPadding = false; typeface = carFont(ctx, false, 600)
-        maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
     }
-    private val note = TextView(ctx).apply { includeFontPadding = false; typeface = carFont(ctx, false, 700) }
+    /** Uwaga (nowa trasa, opóźnienie) w osobnym wąskim pasku: renderer wstawia go do drugorzędnego slotu pod kartą. */
+    val noteView = TextView(ctx).apply {
+        includeFontPadding = false; typeface = carFont(ctx, false, 700); textSize = 20f
+        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (8 * density).toInt())
+        visibility = View.GONE
+    }
     private val limitSign = LimitSignView(ctx)
+    private val plaque = RoadPlaqueView(ctx, density).apply { visibility = View.GONE }
     val view = LinearLayout(ctx)
     private var iconKey = ""
+    private var headMaxSp = 0
+
+    /** Stały rozmiar karty: wysokość zawsze ta sama, szerokość zależna tylko od trybu (z trasą albo bez, patrz [CarDims]). */
+    /** Górny limit szerokości w px: w wąskim układzie (mapa obok odtwarzacza) karta nie może wejść pod przyciski hosta. */
+    var maxWidthPx: Int = Int.MAX_VALUE
+
+    fun layoutParams(navigating: Boolean): LinearLayout.LayoutParams = LinearLayout.LayoutParams(
+        minOf((((if (navigating) CarDims.TOP_CARD_NAV_WIDTH_DP else CarDims.TOP_CARD_IDLE_WIDTH_DP)) * density).toInt(), maxWidthPx),
+        (CarDims.TOP_CARD_HEIGHT_DP * density).toInt()
+    )
+
+    private fun fixSize(navigating: Boolean) {
+        val want = layoutParams(navigating)
+        val lp = view.layoutParams
+        if (lp != null && (lp.width != want.width || lp.height != want.height)) {
+            lp.width = want.width; lp.height = want.height
+            view.layoutParams = lp
+        }
+    }
+
+    /** Nazwa drogi w jednej linii: czcionka zmniejsza się do minimum, zamiast zwiększać kartę. */
+    private fun fitHead(maxSp: Int) {
+        if (maxSp == headMaxSp) return
+        headMaxSp = maxSp
+        head.maxSp = maxSp.toFloat()
+        head.refit()
+    }
 
     init {
         val d = density
         view.orientation = LinearLayout.HORIZONTAL
         view.gravity = Gravity.CENTER_VERTICAL
         view.setPadding((14 * d).toInt(), (12 * d).toInt(), (22 * d).toInt(), (12 * d).toInt())
-        listOf(dist, head, sub, note).forEach { it.maxWidth = (400 * d).toInt() }
         val ringBox = android.widget.FrameLayout(ctx).apply {
             addView(ring, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(icon, android.widget.FrameLayout.LayoutParams((66 * d).toInt(), (66 * d).toInt(), Gravity.CENTER))
         }
         val texts = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            addView(dist); addView(head); addView(sub); addView(note)
+            addView(dist, LinearLayout.LayoutParams(-1, -2))
+            // Stała wysokość pola: auto-zmniejszanie czcionki potrzebuje ramki, przy wrap_content spadało do minimum
+            // Nagłówek: tekst albo (gdy nazwa drogi to numer, np. N240) kolorowa plakietka w tym samym polu
+            addView(android.widget.FrameLayout(ctx).apply {
+                addView(head, android.widget.FrameLayout.LayoutParams(-1, -1))
+                addView(plaque, android.widget.FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
+            }, LinearLayout.LayoutParams(-1, (36 * d).toInt()))
+            addView(sub, LinearLayout.LayoutParams(-1, -2))
         }
         view.addView(ringBox, LinearLayout.LayoutParams((100 * d).toInt(), (100 * d).toInt()))
-        view.addView(texts, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = (14 * d).toInt() })
+        // Teksty zajmują całą resztę szerokości stałej karty (waga 1), więc nic nie rozciąga ramki
+        view.addView(texts, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = (14 * d).toInt() })
         // Duży znak ograniczenia prędkości po prawej (tylko w nawigacji, gdy limit jest znany)
         limitSign.visibility = View.GONE
         view.addView(limitSign, LinearLayout.LayoutParams((92 * d).toInt(), (92 * d).toInt()).apply { leftMargin = (18 * d).toInt() })
@@ -215,23 +297,29 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         val pal = CarPalette(light)
         view.carPanel(density, CarDims.PANEL_RADIUS_DP, pal.card, pal.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         ring.pal = pal
-        dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); note.setTextColor(pal.accent)
+        dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); noteView.setTextColor(pal.accent)
+        fixSize(state.navigating)
         val p = state.progress
         val signLimit = if (state.navigating && !state.arrived) p?.speedLimitKmh else null
         limitSign.limit = signLimit
+        limitSign.speedState = RoadRef.speedState(state.speedKmh, signLimit)
         limitSign.camera = signLimit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
-        limitSign.visibility = if (signLimit != null) View.VISIBLE else View.GONE
+        // W nawigacji miejsce na znak limitu jest zawsze zarezerwowane (INVISIBLE), żeby teksty nie zmieniały szerokości
+        limitSign.visibility = if (signLimit != null) View.VISIBLE else if (state.navigating) View.INVISIBLE else View.GONE
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
-            // Bez trasy host rysuje u góry po prawej pasek Dom/Praca/Pętla/Cel: karta musi skończyć się przed nim
-            val textMax = ((if (state.navigating) 400 else 250) * density).toInt()
-            listOf(dist, head, sub, note).forEach { it.maxWidth = textMax }
-            if (distText != null) { dist.text = distText; dist.textSize = 52f }
+            if (distText != null) { dist.text = distText; dist.textSize = 44f }
             head.text = headline
-            head.textSize = if (distText != null) 28f else 32f
+            val ref = RoadRef.parse(headline)
+            plaque.set(ref)
+            plaque.visibility = if (ref != null) View.VISIBLE else View.GONE
+            head.visibility = if (ref != null) View.INVISIBLE else View.VISIBLE
+            fitHead(if (distText != null) 28 else 32)
+            // Podpis: jedna linia z wielokropkiem; bez odległości (komunikaty) są dwie, bo jest na nie miejsce
+            sub.maxLines = if (distText != null) 1 else 2
             sub.text = subline ?: ""
-            sub.textSize = 20f
+            sub.textSize = 18f
             sub.visibility = if (subline.isNullOrBlank()) View.GONE else View.VISIBLE
             ring.frac = frac; ring.urgent = urgent; ring.invalidate()
             setIcon(sign, kind, if (urgent) pal.danger else pal.maneuver, pal.maneuverWeight)
@@ -274,20 +362,14 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
                     kind = rampKind(next?.text, next?.sign ?: Int.MIN_VALUE))
             }
         }
-        // „Potem”: manewr zaraz po bieżącym (jak na telefonie), żeby kierowca wiedział, co czeka po zakręcie
-        val thenLine = state.progress?.takeIf { state.navigating && !state.arrived }?.let { pr ->
-            pr.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }?.let { t ->
-                "Potem: " + parseInstruction(t.text).headline.replaceFirstChar { c -> c.lowercase() } +
-                    " za " + formatDistanceShort(pr.thenDistanceM)
-            }
-        }
-        note.text = when {
+        // Manewr „Potem” pokazuje latarnia na mapie (CarMapRenderer), nie ta karta
+        noteView.text = when {
             state.rerouting && state.navigating -> "Wyznaczam nową trasę…"
-            state.navigating && !state.arrived -> listOfNotNull(thenLine, state.delayNote?.takeIf { it.isNotBlank() }).joinToString("\n")   // opóźnienie po przeliczeniu trasy, jak na telefonie
+            state.navigating && !state.arrived -> state.delayNote?.takeIf { it.isNotBlank() }?.replace('\n', ' ') ?: ""   // opóźnienie po przeliczeniu trasy, jak na telefonie
             else -> ""
         }
-        note.textSize = 20f
-        note.visibility = if (note.text.isEmpty()) View.GONE else View.VISIBLE
+        noteView.visibility = if (noteView.text.isEmpty()) View.GONE else View.VISIBLE
+        noteView.carPanel(density, 16f, pal.card, pal.accent, (CarDims.ACCENT_STROKE_DP * density).toInt())
     }
 }
 

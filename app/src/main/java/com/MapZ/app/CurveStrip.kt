@@ -183,7 +183,9 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             // Dwie linie zamiast trzech: odległość dołączona do podpisu
-            Text("$label · $where", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp, color = tone, maxLines = 1)
+            // Odległość na początku: gdy linia jest za wąska, ucina się koniec etykiety, a nie liczba metrów
+            Text("$where · $label", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = tone, maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Text(main, fontFamily = NumberFont, style = TabularNums, fontSize = 24.sp, fontWeight = FontWeight.SemiBold,
                 color = Cockpit.Text, maxLines = 1)
         }
