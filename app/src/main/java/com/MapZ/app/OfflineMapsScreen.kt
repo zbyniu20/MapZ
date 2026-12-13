@@ -97,6 +97,7 @@ fun OfflineMapsScreen(
     onBack: () -> Unit
 ) {
     val busy = controller.downloadingName != null
+    var areaToDelete by remember { mutableStateOf<OfflineArea?>(null) }
     ScreenScaffold(title = "Mapy offline", onBack = onBack) {
         Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text(
@@ -183,11 +184,28 @@ fun OfflineMapsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { controller.delete(area.ids) }) {
-                            Icon(AppIcon.Delete, contentDescription = "Usuń",
+                        // Mapy ważą setki MB, a ponowne pobranie zwykle wymaga Wi-Fi: usuwamy dopiero po potwierdzeniu
+                        IconButton(onClick = { areaToDelete = area }) {
+                            Icon(AppIcon.Delete, contentDescription = "Usuń mapę ${area.name}",
                                 tint = Cockpit.TextDim)
                         }
                     }
+                }
+            }
+            areaToDelete?.let { area ->
+                CockpitDialog(
+                    kicker = "MAPY OFFLINE",
+                    title = "Usunąć mapę?",
+                    onDismiss = { areaToDelete = null },
+                    actions = {
+                        CockpitGhostButton("Anuluj", { areaToDelete = null }, Modifier.weight(1f))
+                        CockpitGhostButton("Usuń", {
+                            controller.delete(area.ids)
+                            areaToDelete = null
+                        }, Modifier.weight(1f))
+                    }
+                ) {
+                    Text(offlineDeleteMessage(area.name, area.sizeBytes), color = Cockpit.TextDim)
                 }
             }
         }
@@ -213,3 +231,8 @@ private fun OfflineOption(title: String, subtitle: String, enabled: Boolean, onC
         }
     }
 }
+
+/** Pytanie przed usunięciem mapy offline: ile miejsca zwolni i że ponowne pobranie wymaga internetu. */
+fun offlineDeleteMessage(name: String, sizeBytes: Long): String =
+    "„$name” (" + String.format(Locale.US, "%.0f MB", sizeBytes / 1_048_576.0) +
+            ") zniknie z telefonu. Ponowne pobranie wymaga internetu, najlepiej Wi-Fi."
