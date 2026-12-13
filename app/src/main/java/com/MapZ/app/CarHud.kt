@@ -117,12 +117,20 @@ internal object CarDims {
 
     /** Górna karta manewru ma zawsze ten sam rozmiar (dp przy gęstości auta, więc skaluje się z carScale); treść mieści się w ramce. */
     const val TOP_CARD_HEIGHT_DP = 120
+    /** Cienka karta (daleki manewr, patrz [TopCardMode]): ta sama szerokość, mniejsza wysokość, jeden wiersz treści. */
+    const val TOP_CARD_COMPACT_HEIGHT_DP = 66
     const val TOP_CARD_NAV_WIDTH_DP = 540
     /** Bez trasy host rysuje u góry po prawej pasek Dom/Praca/Pętla/Cel: karta musi skończyć się przed nim. */
     const val TOP_CARD_IDLE_WIDTH_DP = 400
 
     /** Drugorzędny slot pod kartą (pasy, zagrożenie, zakręt albo uwaga): stała wysokość, żeby reszta układu się nie przesuwała. */
     const val SECONDARY_SLOT_HEIGHT_DP = 112
+    // Wstęga zakrętów (CarCornerRibbon): slot dalszych zakrętów, slot najbliższego (większy) i odstęp między slotami
+    const val RIBBON_W_DP = 116
+    const val RIBBON_H_DP = 76
+    const val RIBBON_NEAR_W_DP = 174
+    const val RIBBON_NEAR_H_DP = 114
+    const val RIBBON_GAP_DP = 6
 }
 
 internal fun View.carPanel(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int) {
@@ -229,8 +237,20 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
     private val limitSign = LimitSignView(ctx)
     private val plaque = RoadPlaqueView(ctx, density).apply { visibility = View.GONE }
     val view = LinearLayout(ctx)
+    private val ringBox = android.widget.FrameLayout(ctx)
+    private val headBox = android.widget.FrameLayout(ctx)
+    private val texts = LinearLayout(ctx)
     private var iconKey = ""
     private var headMaxSp = 0
+    private var iconPx = 0
+
+    /** Daleki manewr: cienka karta (histereza w [TopCardMode]). Komunikaty i dojazd zawsze w pełnej. */
+    private var compact = false
+    private var appliedCompact: Boolean? = null
+    private var heightAnim: android.animation.ValueAnimator? = null
+    private var animTargetH = -1
+    /** Wołane, gdy zmienia się wysokość karty: renderer przelicza wtedy układ płytek i kolizje. */
+    var onLayoutChanged: (() -> Unit)? = null
 
     /** Stały rozmiar karty: wysokość zawsze ta sama, szerokość zależna tylko od trybu (z trasą albo bez, patrz [CarDims]). */
     /** Górny limit szerokości w px: w wąskim układzie (mapa obok odtwarzacza) karta nie może wejść pod przyciski hosta. */
@@ -238,16 +258,56 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
 
     fun layoutParams(navigating: Boolean): LinearLayout.LayoutParams = LinearLayout.LayoutParams(
         minOf((((if (navigating) CarDims.TOP_CARD_NAV_WIDTH_DP else CarDims.TOP_CARD_IDLE_WIDTH_DP)) * density).toInt(), maxWidthPx),
-        (CarDims.TOP_CARD_HEIGHT_DP * density).toInt()
+        ((if (compact) CarDims.TOP_CARD_COMPACT_HEIGHT_DP else CarDims.TOP_CARD_HEIGHT_DP) * density).toInt()
     )
 
+    /** Szerokość od razu, wysokość płynnie (220 ms): karta zwęża się do cienkiej i rośnie do pełnej bez skoku. */
     private fun fixSize(navigating: Boolean) {
         val want = layoutParams(navigating)
-        val lp = view.layoutParams
-        if (lp != null && (lp.width != want.width || lp.height != want.height)) {
-            lp.width = want.width; lp.height = want.height
-            view.layoutParams = lp
+        val lp = view.layoutParams ?: return
+        if (lp.width != want.width) { lp.width = want.width; view.layoutParams = lp }
+        if (want.height == animTargetH) return
+        val first = animTargetH < 0
+        animTargetH = want.height
+        heightAnim?.cancel()
+        if (first || lp.height == want.height) {
+            if (lp.height != want.height) { lp.height = want.height; view.layoutParams = lp }
+        } else {
+            heightAnim = android.animation.ValueAnimator.ofInt(lp.height, want.height).apply {
+                duration = 220L
+                interpolator = android.view.animation.DecelerateInterpolator()
+                addUpdateListener { a ->
+                    val l = view.layoutParams ?: return@addUpdateListener
+                    l.height = a.animatedValue as Int
+                    view.layoutParams = l
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) { onLayoutChanged?.invoke() }
+                })
+                start()
+            }
         }
+        onLayoutChanged?.invoke()
+    }
+
+    /** Przełącza rozmiary i układ treści między kartą pełną a cienką (jeden wiersz: strzałka, odległość, droga, limit). */
+    private fun applyMode(c: Boolean) {
+        if (appliedCompact == c) return
+        appliedCompact = c
+        val d = density
+        fun px(dp: Int) = (dp * d).toInt()
+        if (c) view.setPadding(px(12), px(6), px(16), px(6)) else view.setPadding(px(14), px(12), px(22), px(12))
+        ringBox.layoutParams = LinearLayout.LayoutParams(px(if (c) 50 else 100), px(if (c) 50 else 100))
+        iconPx = px(if (c) 34 else 66)
+        icon.layoutParams = android.widget.FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER)
+        texts.orientation = if (c) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        texts.gravity = if (c) Gravity.CENTER_VERTICAL else Gravity.START or Gravity.TOP
+        texts.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(if (c) 10 else 14) }
+        dist.layoutParams = LinearLayout.LayoutParams(if (c) -2 else -1, -2).apply { rightMargin = if (c) px(12) else 0 }
+        headBox.layoutParams = if (c) LinearLayout.LayoutParams(0, px(30), 1f) else LinearLayout.LayoutParams(-1, px(36))
+        limitSign.layoutParams = LinearLayout.LayoutParams(px(if (c) 50 else 92), px(if (c) 50 else 92)).apply { leftMargin = px(if (c) 12 else 18) }
+        iconKey = ""
+        headMaxSp = 0
     }
 
     /** Nazwa drogi w jednej linii: czcionka zmniejsza się do minimum, zamiast zwiększać kartę. */
@@ -263,19 +323,21 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         view.orientation = LinearLayout.HORIZONTAL
         view.gravity = Gravity.CENTER_VERTICAL
         view.setPadding((14 * d).toInt(), (12 * d).toInt(), (22 * d).toInt(), (12 * d).toInt())
-        val ringBox = android.widget.FrameLayout(ctx).apply {
+        iconPx = (66 * d).toInt()
+        ringBox.apply {
             addView(ring, android.widget.FrameLayout.LayoutParams(-1, -1))
-            addView(icon, android.widget.FrameLayout.LayoutParams((66 * d).toInt(), (66 * d).toInt(), Gravity.CENTER))
+            addView(icon, android.widget.FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER))
         }
-        val texts = LinearLayout(ctx).apply {
+        // Stała wysokość pola: auto-zmniejszanie czcionki potrzebuje ramki, przy wrap_content spadało do minimum
+        // Nagłówek: tekst albo (gdy nazwa drogi to numer, np. N240) kolorowa plakietka w tym samym polu
+        headBox.apply {
+            addView(head, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(plaque, android.widget.FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
+        }
+        texts.apply {
             orientation = LinearLayout.VERTICAL
             addView(dist, LinearLayout.LayoutParams(-1, -2))
-            // Stała wysokość pola: auto-zmniejszanie czcionki potrzebuje ramki, przy wrap_content spadało do minimum
-            // Nagłówek: tekst albo (gdy nazwa drogi to numer, np. N240) kolorowa plakietka w tym samym polu
-            addView(android.widget.FrameLayout(ctx).apply {
-                addView(head, android.widget.FrameLayout.LayoutParams(-1, -1))
-                addView(plaque, android.widget.FrameLayout.LayoutParams(-2, -1, Gravity.START or Gravity.CENTER_VERTICAL))
-            }, LinearLayout.LayoutParams(-1, (36 * d).toInt()))
+            addView(headBox, LinearLayout.LayoutParams(-1, (36 * d).toInt()))
             addView(sub, LinearLayout.LayoutParams(-1, -2))
         }
         view.addView(ringBox, LinearLayout.LayoutParams((100 * d).toInt(), (100 * d).toInt()))
@@ -287,10 +349,10 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
     }
 
     private fun setIcon(sign: Int, kind: Int, color: Int, weight: Float) {
-        val key = "$sign/$kind/$color/$weight"
+        val key = "$sign/$kind/$color/$weight/$iconPx"
         if (key == iconKey) return
         iconKey = key
-        icon.setImageBitmap(CockpitManeuverIcons.bitmap(sign, (66 * density).toInt(), color, kind, weight))
+        icon.setImageBitmap(CockpitManeuverIcons.bitmap(sign, iconPx, color, kind, weight))
     }
 
     fun update(state: NavSession.State, light: Boolean) {
@@ -298,8 +360,12 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         view.carPanel(density, CarDims.PANEL_RADIUS_DP, pal.card, pal.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         ring.pal = pal
         dist.setTextColor(pal.text); head.setTextColor(pal.text); sub.setTextColor(pal.sub); noteView.setTextColor(pal.accent)
-        fixSize(state.navigating)
         val p = state.progress
+        // Cienka karta tylko w zwykłej jeździe z trasą i znanym manewrem; komunikaty, planowanie i dojazd zawsze w pełnej
+        val driving = state.navigating && !state.arrived && !state.planning && p != null
+        compact = driving && TopCardMode.compact(compact, p!!.distanceToNextM)
+        applyMode(compact)
+        fixSize(state.navigating)
         val signLimit = if (state.navigating && !state.arrived) p?.speedLimitKmh else null
         limitSign.limit = signLimit
         limitSign.speedState = RoadRef.speedState(state.speedKmh, signLimit)
@@ -309,18 +375,18 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
-            if (distText != null) { dist.text = distText; dist.textSize = 44f }
+            if (distText != null) { dist.text = distText; dist.textSize = if (compact) 30f else 44f }
             head.text = headline
             val ref = RoadRef.parse(headline)
             plaque.set(ref)
             plaque.visibility = if (ref != null) View.VISIBLE else View.GONE
             head.visibility = if (ref != null) View.INVISIBLE else View.VISIBLE
-            fitHead(if (distText != null) 28 else 32)
+            fitHead(if (compact) 22 else if (distText != null) 28 else 32)
             // Podpis: jedna linia z wielokropkiem; bez odległości (komunikaty) są dwie, bo jest na nie miejsce
             sub.maxLines = if (distText != null) 1 else 2
             sub.text = subline ?: ""
             sub.textSize = 18f
-            sub.visibility = if (subline.isNullOrBlank()) View.GONE else View.VISIBLE
+            sub.visibility = if (compact || subline.isNullOrBlank()) View.GONE else View.VISIBLE
             ring.frac = frac; ring.urgent = urgent; ring.invalidate()
             setIcon(sign, kind, if (urgent) pal.danger else pal.maneuver, pal.maneuverWeight)
         }
@@ -452,11 +518,14 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
     }
 }
 
+private const val SPEED_SP_2 = 86f
+private const val SPEED_SP_3 = 66f
+
 /** Dolny panel jak na telefonie: PRZYJAZD · prędkościomierz z limitem · DO CELU. */
 internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val pal0 = CarPalette(true)
     private val gauge = SpeedGaugeView(ctx)
-    private val speedText = text(ctx, 60f, true)
+    private val speedText = text(ctx, SPEED_SP_2, true)
     private val limitText = text(ctx, 16f, true)
     // Ta sama hierarchia co na telefonie: duża godzina przyjazdu, pod nią mniejszy czas do celu; podpisy czytelne z fotela kierowcy
     private val etaLabel = text(ctx, 22f, true)
@@ -495,9 +564,10 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
                 it.textAlignment = View.TEXT_ALIGNMENT_CENTER
                 it.layoutParams = LinearLayout.LayoutParams(-2, -2)
             }
-            val mid = col(speedText, gravity = Gravity.CENTER_HORIZONTAL)
-            mid.translationY = ctx.resources.displayMetrics.density * 10f   // cyfry niżej w łuku
-            addView(mid, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            // Dokładnie w środku koła (bez przesunięcia): luka łuku jest na dole, ale koło z ząbkami jest symetryczne
+            // Ramka tekstu ma miejsce na descendery, więc same cyfry wypadają ok. 2,5 dp nad środkiem: korekta optyczna
+            speedText.translationY = d * 2.5f
+            addView(speedText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         }
         val right = col(distLabel, distValue, gravity = Gravity.END)
         // Pola na całą szerokość kolumny, tekst wyśrodkowany: dystans w prawo, ale nie przyklejony do krawędzi
@@ -555,6 +625,17 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
 
     private var shownSpeed = -1f
     private var speedAnim: android.animation.ValueAnimator? = null
+    private var speedDigits = 2
+
+    /** Duże cyfry w kole; trzy cyfry (100+) mniejsze, żeby mieściły się w łuku. */
+    private fun setSpeedText(t: String) {
+        speedText.text = t
+        val digits = if (t.length >= 3) 3 else 2
+        if (digits != speedDigits) {
+            speedDigits = digits
+            speedText.textSize = if (digits == 3) SPEED_SP_3 else SPEED_SP_2
+        }
+    }
 
     /** Zwolnienie zasobów przy zniszczeniu mapy auta: animacja prędkości nie może żyć dalej bez widoku. */
     fun release() {
@@ -567,7 +648,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     private fun animateSpeed(target: Int?) {
         if (target == null) {
             speedAnim?.cancel(); shownSpeed = -1f
-            speedText.text = "—"; gauge.speed = null; gauge.invalidate()
+            setSpeedText("—"); gauge.speed = null; gauge.invalidate()
             return
         }
         if (shownSpeed < 0f) shownSpeed = target.toFloat()
@@ -578,7 +659,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             addUpdateListener {
                 shownSpeed = it.animatedValue as Float
                 val v = shownSpeed.toInt()
-                speedText.text = v.toString()
+                setSpeedText(v.toString())
                 gauge.speed = v
                 gauge.invalidate()
             }

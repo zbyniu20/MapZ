@@ -88,6 +88,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var topCard: CarTopCard? = null
     private var tripPanel: CarTripPanel? = null
     private var curveCard: CarCurveCard? = null
+    private var cornerRibbon: CarCornerRibbon? = null
     private var hazardPill: CarHazardPill? = null
     private var laneRow: CarLaneRow? = null
     private var topStack: LinearLayout? = null
@@ -868,6 +869,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // zagrożenia (fotoradar, odcinek, korek): jeden stos, więc nic na siebie nie nachodzi
         val top = CarTopCard(ctx, density)
         topCard = top
+        top.onLayoutChanged = { overlayDirty = true }   // zmiana wysokości karty: przelicz płytki i kolizje
         val lanes = CarLaneRow(ctx, density)
         val hazard = CarHazardPill(ctx, density)
         // Dolny panel jak na telefonie: przyjazd, prędkościomierz z limitem, dystans do celu
@@ -905,6 +907,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         root.addView(stack, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.START))
         topStack = stack
+        val ribbon = CarCornerRibbon(ctx, density).also { it.onLayoutChanged = { overlayDirty = true } }
+        // Przy prawej krawędzi widocznego obszaru, nad panelem prędkości; położenie ustawia placeOverlay
+        root.addView(ribbon.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END))
+        cornerRibbon = ribbon
         laneRow = lanes
         altCard = alt
         statusBanner = status
@@ -1052,6 +1059,19 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             il.leftMargin = leftBase
             il.bottomMargin = lp.bottomMargin
             iv.layoutParams = il
+        }
+        // Wstęga zakrętów: przy prawej krawędzi widocznego obszaru, od góry (pod atrybucją „i”), najbliższy zakręt na górze
+        cornerRibbon?.let { rb ->
+            val rl = rb.view.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            val rightGap = if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0
+            val topReserve = (area?.top ?: 0) + (56 * density).toInt()
+            // Nad dolnym marginesem: ok. 90 dp od dołu widocznego obszaru (kółko prędkości i znak limitu)
+            val bottomReserve = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin + (90 * density).toInt()
+            rl.rightMargin = rightGap + margin
+            rl.topMargin = topReserve
+            rl.bottomMargin = 0
+            rb.view.layoutParams = rl
+            rb.fitHeight(surfaceHeight - topReserve - bottomReserve)   // od góry pod atrybucją; dół zostawia zapas
         }
         // Stos u góry po lewej: karta manewru, pasy, ostrzeżenie o prędkości, pastylka zagrożenia
         topStack?.let { s ->
@@ -1576,7 +1596,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val rect = android.graphics.RectF(left, p.y - h, left + w, p.y)
         val origin = IntArray(2).also { mv.getLocationInWindow(it) }
         val pad = if (beaconHiddenNow) 16f * mv.resources.displayMetrics.density else 0f   // histereza: wraca dopiero z zapasem
-        val under = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
+        val under = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, cornerRibbon?.view, laneRow?.view, warnView, hazardPill?.view)
             .filter { it.visibility == View.VISIBLE && it.width > 0 }
             .any { v ->
                 val l = IntArray(2).also { v.getLocationInWindow(it) }
@@ -1607,7 +1627,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             return
         }
         val origin = IntArray(2).also { mv.getLocationInWindow(it) }
-        val cards = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, laneRow?.view, warnView, hazardPill?.view)
+        val cards = listOfNotNull(topCard?.view, altCard?.view, statusBanner?.view, tripPanel?.view, curveCard?.view, cornerRibbon?.view, laneRow?.view, warnView, hazardPill?.view)
             .filter { it.visibility == View.VISIBLE && it.width > 0 }
             .map { v ->
                 val l = IntArray(2).also { v.getLocationInWindow(it) }
@@ -1705,6 +1725,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         }
         idlePanel?.update(state, light, freeInfo)
         curveCard?.update(state, light)
+        cornerRibbon?.update(state, light)
+        // Wstęga pokazuje zakręty, więc karta serii zakrętów po lewej jest wtedy zbędna: chowamy ją całkowicie
+        if (cornerRibbon?.view?.visibility == View.VISIBLE) curveCard?.view?.visibility = View.GONE
         // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
         warnView?.let {
             val tooFarOver = limit != null && speed != null && speed > limit + 20
@@ -1752,6 +1775,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Animacje widoków zatrzymujemy przed zerowaniem referencji, inaczej żyłyby dalej bez ekranu
         tripPanel?.release()
         hazardPill?.release()
+        cornerRibbon?.release()
         edgeGlow?.release()
         stationPrompt?.hide()
         promptStation = null
@@ -1771,6 +1795,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         topCard = null
         tripPanel = null
         curveCard = null
+        cornerRibbon = null
         hazardPill = null
         laneRow = null
         topStack = null

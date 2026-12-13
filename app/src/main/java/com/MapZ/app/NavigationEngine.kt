@@ -338,6 +338,16 @@ class NavigationEngine(val route: RouteResult, computeCurves: Boolean = true) {
         return result
     }
 
+    /**
+     * Miejsca manewrów (skrzyżowania, ronda): para (odległość od startu, margines w m). Skręt na skrzyżowaniu wygląda w
+     * geometrii jak ostry łuk, więc wykrywanie zakrętów (też wstęga w aucie) pomija łuki, które na nie wypadają.
+     */
+    val maneuverZones: List<Pair<Double, Double>> by lazy {
+        route.instructions
+            .filter { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH && it.startIndex < cum.size }
+            .map { Pair(cum[it.startIndex], if (it.sign == Sign.ROUNDABOUT) 70.0 else 30.0) }
+    }
+
     /** distance = prawdziwa odległość od trasy (do wykrywania zjechania), score = odległość z karą za zły kierunek (do wyboru odcinka). */
     private data class Match(val segment: Int, val t: Double, val distance: Double, val score: Double)
 
