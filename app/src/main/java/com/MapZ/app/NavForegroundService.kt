@@ -44,6 +44,8 @@ class NavForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Zawsze START_NOT_STICKY: po ubiciu procesu NavSession jest pusty, więc wskrzeszona usługa trzymałaby powiadomienie
+    // bez jazdy i GPS-u. Wznowienie robi oferta „Wznów nawigację?” (zapisany stan jazdy), nie system.
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             if (NavSession.state.value.navigating) NavSession.stop()

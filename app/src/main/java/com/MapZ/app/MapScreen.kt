@@ -65,10 +65,14 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -165,37 +169,27 @@ fun MapScreen(mapView: MapView) {
     val storage = remember { AppStorage(context) }
 
     // --- Nawigacja (działa w tle, wspólna z Android Auto) ---
-    val nav by NavSession.state.collectAsStateWithLifecycle()
-
+    val navState = NavSession.state.collectAsStateWithLifecycle()
+    val nav = remember { NavView(navState) }
     // --- Ustawienia i zapisane dane ---
     var settings by remember { mutableStateOf(storage.loadSettings()) }
     var home by remember { mutableStateOf(storage.loadHome()) }
     var work by remember { mutableStateOf(storage.loadWork()) }
     // Zapisane listy wczytywane w tle (niżej), żeby nie opóźniać pierwszego obrazu mapy
-    val favorites = remember { mutableStateListOf<Place>() }
-    val recentPlaces = remember { mutableStateListOf<Place>() }
-    val recentRoutes = remember { mutableStateListOf<SavedRoute>() }
+    // Prosty stan ekranu w jednej klasie: jedno remember zamiast ok. 80 (limit ART 16383 instrukcji na metodę, patrz NavView.kt)
+    val ui = remember { MapUiState() }
+    with(ui) {
 
     // --- Ekrany, menu, okna ---
-    var screen by remember { mutableStateOf(Screen.MAP) }
-    var searchPurpose by remember { mutableStateOf(SearchPurpose.DESTINATION) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    var drawerOrigin by remember { mutableStateOf(false) }   // ekran otwarto z menu bocznego: „wstecz” wraca do menu
-    var showOptions by remember { mutableStateOf(false) }
-    var showRoundTrip by remember { mutableStateOf(false) }
-    var showFuel by remember { mutableStateOf(false) }
 
     // --- Wybrane miejsce (karta miejsca) ---
-    var selectedPlace by remember { mutableStateOf<Place?>(null) }
+    // rememberSaveable: adres i plan trasy przeżywają ubicie procesu przez system
+    var selectedPlace by rememberSaveable(saver = SelectedPlaceSaver) { mutableStateOf<Place?>(null) }
 
     // --- Planowanie trasy ---
-    val waypoints = remember { mutableStateListOf<Waypoint>() }
-    var profile by remember { mutableStateOf(settings.defaultProfile) }
-    var routes by remember { mutableStateOf<Map<String, RouteResult>>(emptyMap()) }
-    var importedTrack by remember { mutableStateOf<RouteResult?>(null) } // dokładny ślad z GPX
-    var loading by remember { mutableStateOf(false) }
-    var errorText by remember { mutableStateOf<String?>(null) }
-    var routeRetry by remember { mutableStateOf(0) }   // zmiana wartości ponownie liczy trasę po błędzie
+    val waypoints = rememberSaveable(saver = WaypointListSaver) { mutableStateListOf<Waypoint>() }
+    var profile by rememberSaveable { mutableStateOf(settings.defaultProfile) }
     // Komunikat o błędzie sam znika po 8 s (można też zamknąć go przyciskiem); nie zostaje na mapie na zawsze
     // Gdy trwa planowanie trasy (są punkty), błąd zostaje w arkuszu planowania: tam wyjaśnia, czemu nie ma trasy
     LaunchedEffect(errorText, waypoints.size) {
@@ -204,75 +198,29 @@ fun MapScreen(mapView: MapView) {
             errorText = null
         }
     }
-    var pendingStart by remember { mutableStateOf(false) }
     val route = routes[profile]
 
     // --- Dodatki przy planowaniu: stacje (podgląd), pogoda, pętle ---
-    var planFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }
-    var planFuelLoading by remember { mutableStateOf(false) }
-    var viewFuel by remember { mutableStateOf<List<FuelStation>>(emptyList()) }   // stacje z kafelków mapy w widocznym obszarze
-    var cameraIdleTick by remember { mutableStateOf(0) }                          // zmienia się po każdym zatrzymaniu mapy
-    var planFuelError by remember { mutableStateOf<String?>(null) }
-    val planFuelGen = remember { IntArray(1) }   // numer wersji planu: odrzuca spóźnione wyniki stacji
     // Podgląd wariantów: wybrana trasa gruba, pozostałe rodzaje (Najszybsza, Kręta, Bardzo kręta) cienkimi
     // liniami w swoich kolorach z dymkami czasu; stuknięcie w linię lub dymek wybiera wariant.
     // Wszystkie trzy rodzaje liczą się naraz (wybrany pierwszy w kolejce).
     val showVariantPreview = true
     val planProfiles = listOf("auto", "kreta", "bardzo")
-    val planPending = remember { HashMap<String, kotlinx.coroutines.Deferred<RouteResult>>() }   // liczone w tle
-    var planFitKey by remember { mutableStateOf("") }
-    val planCache = remember { HashMap<String, RouteResult>() }   // trasy już wyznaczone dla bieżącego planu, po rodzaju
-    var planCacheKey by remember { mutableStateOf("") }            // punkty + opcje, dla których cache jest ważny
-    var loopInfo by remember { mutableStateOf<Pair<Int, String>?>(null) }   // długość (km) i rodzaj ostatniej pętli
     // Informacja o pętli obowiązuje tylko, dopóki trasa jest pętlą; zwykła trasa nie pokazuje „Inna pętla” i „Zapisz pętlę”
     val isLoopRoute = waypoints.any { it.label == "Meta (start pętli)" }
     LaunchedEffect(isLoopRoute) { if (!isLoopRoute) loopInfo = null }
-    var movingIndex by remember { mutableStateOf<Int?>(null) }              // punkt czekający na nowe miejsce na mapie
-    var setPointIndex by remember { mutableStateOf<Int?>(null) }            // punkt wpisywany w wyszukiwarce
-    var drawnPts by remember { mutableStateOf<List<GeoPoint>>(emptyList()) }  // punkty ostatniej ręcznie narysowanej trasy (kierunek jazdy z kolejności punktów)
-    var drawMode by remember { mutableStateOf(false) }                      // własna trasa: stuknięcia dodają punkty
     // Kategorie w pobliżu
-    var poiCategory by remember { mutableStateOf<PoiCategory?>(null) }
-    val poiResults = remember { mutableStateListOf<Place>() }
-    var poiLoading by remember { mutableStateOf(false) }
-    var poiError by remember { mutableStateOf<String?>(null) }
     // Moje trasy, przejazdy, profil wysokości
-    val library = remember { mutableStateListOf<SavedRoute>() }
-    var showSaveRoute by remember { mutableStateOf(false) }
-    var routeElevation by remember { mutableStateOf<List<Pair<Double, Double>>>(emptyList()) }
-    var rides by remember { mutableStateOf<List<Ride>>(emptyList()) }
-    var ridesLoading by remember { mutableStateOf(false) }
-    var openRide by remember { mutableStateOf<Ride?>(null) }
-    var shownRide by remember { mutableStateOf<List<GeoPoint>?>(null) }
-    var pendingRideExport by remember { mutableStateOf<Ride?>(null) }
-    var sheetCollapsed by remember { mutableStateOf(true) }                 // dolny panel trasy: domyślnie uproszczony (czas, dystans, Start)
-    var topPanelPx by remember { mutableStateOf(0) }                         // wysokość górnego panelu
-    var navPanelPx by remember { mutableStateOf(0) }                         // wysokość licznika w nawigacji
-    var topStackPx by remember { mutableStateOf(0) }                         // wysokość górnego stosu (karta + pasy + ostrzeżenia)
-    var topStackBasePx by remember { mutableStateOf(0) }                     // najmniejsza dotąd widziana (sama karta manewru)
-    var bottomPanelPx by remember { mutableStateOf(0) }                      // wysokość dolnego panelu
-    var pendingFuel by remember { mutableStateOf<Pair<String, GeoPoint>?>(null) }  // stacja wybrana na mapie w nawigacji
-    val loops = remember { mutableStateListOf<SavedRoute>() }
-    var weather by remember { mutableStateOf<List<WeatherPoint>>(emptyList()) }
-    var planIncidents by remember { mutableStateOf<List<TrafficIncident>>(emptyList()) }
-    var roundTripLoading by remember { mutableStateOf(false) }
 
     // --- Mapa ---
-    var map by remember { mutableStateOf<MapLibreMap?>(null) }
-    var mapStyle by remember { mutableStateOf<Style?>(null) }
     val minuteNow = rememberMinuteNow()   // zegar do automatycznego motywu (dzień / noc według słońca)
     // Śledzenie kamery: wyłączone / północ u góry / kierunek jazdy. W nawigacji domyślnie wg zapamiętanego wyboru (kompas).
-    var followMode by remember { mutableStateOf(FollowMode.OFF) }
-    var chipsCollapsed by remember { mutableStateOf(false) }                       // skróty nad mapą chowają się na czas przesuwania mapy
     val following = followMode.tracking
     val uiPrefs = remember { context.getSharedPreferences("motonav", android.content.Context.MODE_PRIVATE) }
     var navNorthUp by remember { mutableStateOf(uiPrefs.getBoolean(NAV_NORTH_UP_KEY, false)) }
     val lastInteractionMs = remember { longArrayOf(android.os.SystemClock.uptimeMillis()) }   // ostatni dotyk mapy (gest, koniec animacji)
     val returnLimitMs = remember { longArrayOf(CameraReturn.IDLE_MS) }                         // po ilu ms bezczynności kamera wraca
-    val returning = remember { booleanArrayOf(false) }        // trwa animowany powrót do śledzenia: klatki followera nie nadpisują kamery
-    val lastFrame = remember { arrayOfNulls<FollowFrame>(1) } // ostatnia klatka followera (cel animowanego powrotu)
     val farBoundary = remember { doubleArrayOf(-1.0) }        // granica (m) dalekiej części trasy w jeździe; -1 = pełna linia
-    val farCtx = remember { arrayOfNulls<FarRouteCtx>(1) }    // trasa, przystanki gradientu i kolory dla dalekiej części
 
     // --- Mapy offline ---
     val offline = remember { OfflineMapsController(context) }
@@ -1183,8 +1131,8 @@ fun MapScreen(mapView: MapView) {
 
     // Styl mapy (także "auto": ciemna od 20:00 do 7:00) + rozjaśnione drogi w ciemnym stylu
     // Pozycja do liczenia słońca zaokrąglona do 0,5° (ok. 50 km): styl mapy nie przeliczany przy każdym odczycie GPS
-    val sunLat = nav.location?.let { Math.round(it.lat * 2) / 2.0 }
-    val sunLon = nav.location?.let { Math.round(it.lon * 2) / 2.0 }
+    val sunLat by remember { derivedStateOf { nav.location?.let { Math.round(it.lat * 2) / 2.0 } } }
+    val sunLon by remember { derivedStateOf { nav.location?.let { Math.round(it.lon * 2) / 2.0 } } }
     // Jeden motyw (Auto / Jasny / Ciemny) dla mapy i paneli; Auto = słońce w Twoim miejscu i dniu roku (zimą ciemno już po 16),
     // bez pozycji: stałe godziny
     // Zmienia się najwyżej raz na minutę: bez remember liczone (z alokacją Calendar) przy każdym odczycie GPS
@@ -1463,7 +1411,8 @@ fun MapScreen(mapView: MapView) {
 
     // Strzałka manewru jak farba na asfalcie (ManeuverCarpet): geometria raz na zmianę linii, a widoczność rośnie
     // wraz ze zbliżaniem się do skrętu (od 220 m do pełnej przy 110 m, bo dalej kamera i tak go nie pokazuje)
-    val carpetDist by androidx.compose.runtime.rememberUpdatedState(nav.progress?.distanceToNextM ?: 1000.0)
+    // derivedStateOf czytany dopiero w korutynie efektu: zmiana odległości nie odświeża całego MapScreen
+    val carpetDist by remember { derivedStateOf { nav.progress?.distanceToNextM ?: 1000.0 } }
     LaunchedEffect(mapStyle, nav.maneuverLine, nav.navigating) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(MAN_LINE_SOURCE) ?: return@LaunchedEffect
@@ -1507,21 +1456,23 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Start: po uzyskaniu lokalizacji mapa pokazuje okolicę użytkownika
-    var centeredOnStart by remember { mutableStateOf(false) }
-    LaunchedEffect(map, nav.location) {
+    LaunchedEffect(map) {
         val m = map ?: return@LaunchedEffect
-        val loc = nav.location ?: return@LaunchedEffect
-        if (!centeredOnStart && waypoints.isEmpty() && !nav.navigating) {
-            centeredOnStart = true
-            // Start: widok obejmuje promień 1,5 km wokół Twojej lokalizacji (więcej mapy w trybie swobodnym)
-            val dLat = 1500.0 / 111_320.0
-            val dLon = 1500.0 / (111_320.0 * Math.cos(Math.toRadians(loc.lat)))
-            val bounds = LatLngBounds.Builder()
-                .include(LatLng(loc.lat + dLat, loc.lon + dLon))
-                .include(LatLng(loc.lat - dLat, loc.lon - dLon))
-                .build()
-            val pad = with(density) { 24.dp.roundToPx() }
-            m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad), 900)
+        // snapshotFlow: kolejne odczyty GPS nie odświeżają całego MapScreen, a efekt i tak działa tylko raz
+        snapshotFlow { nav.location }.collect { loc ->
+            if (loc == null) return@collect
+            if (!centeredOnStart && waypoints.isEmpty() && !nav.navigating) {
+                centeredOnStart = true
+                // Start: widok obejmuje promień 1,5 km wokół Twojej lokalizacji (więcej mapy w trybie swobodnym)
+                val dLat = 1500.0 / 111_320.0
+                val dLon = 1500.0 / (111_320.0 * Math.cos(Math.toRadians(loc.lat)))
+                val bounds = LatLngBounds.Builder()
+                    .include(LatLng(loc.lat + dLat, loc.lon + dLon))
+                    .include(LatLng(loc.lat - dLat, loc.lon - dLon))
+                    .build()
+                val pad = with(density) { 24.dp.roundToPx() }
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, pad), 900)
+            }
         }
     }
 
@@ -1582,7 +1533,6 @@ fun MapScreen(mapView: MapView) {
 
     // Trasa: płynny gradient krętości wzdłuż całej linii i animacja „rysowania” od startu do mety
     val shownRouteForLine = if (nav.navigating) nav.route else route
-    val lastDrawnRoute = remember { arrayOfNulls<RouteResult>(1) }
     // Tryb „ruch”: odcinki z utrudnieniem na trasie kolorowane na pomarańczowo i czerwono zamiast gradientu krętości
     val trafficColors = settings.routeColorMode == "traffic" && settings.showTraffic && settings.tomtomKey.isNotBlank()
     val lineIncidents: List<TrafficIncident> =
@@ -1626,31 +1576,27 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Nagrywany przejazd: czerwona linia na mapie, odświeżana przy każdym nowym punkcie nagrania
-    LaunchedEffect(mapStyle, nav.recordedCount) {
+    LaunchedEffect(mapStyle) {
         val st = mapStyle ?: return@LaunchedEffect
-        MapLayers.setRecordedTrack(st, if (nav.recording) NavSession.recordedTrack() else emptyList())
+        snapshotFlow { nav.recordedCount to nav.recording }.collect { (_, rec) ->
+            MapLayers.setRecordedTrack(st, if (rec) NavSession.recordedTrack() else emptyList())
+        }
     }
 
     // Mapa przy skrzyżowaniu: w stylu GM latarnia pokazuje NASTĘPNY manewr po bieżącym (bieżący pokazuje górna karta
     // i strzałka na drodze); w stylu klasycznym zostaje dymek z nazwą ulicy bieżącego skrętu
     fun streetOf(i: Instruction?): String? = beaconStreetOf(i)   // wspólne z Android Auto (BeaconText.kt)
-    val thenInstr = nav.progress?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH }
+    val thenInstrD by remember { derivedStateOf { nav.progress?.thenInstruction?.takeIf { it.sign != Sign.CONTINUE && it.sign != Sign.FINISH } } }
+    val thenInstr = thenInstrD   // zwykła kopia: smart cast nie działa na delegowanej właściwości
     val nextStreet = streetOf(thenInstr)
     // Latarnia stoi przy BIEŻĄCYM skręcie (zawsze na ekranie), a opisuje manewr PO nim: ikona, odległość między skrętami, ulica
-    val nextPoint = nav.turnArrows.firstOrNull()?.first
-    val beaconDist = beaconDistanceRounded(nav.progress?.thenDistanceM)
+    val nextPointD by remember { derivedStateOf { nav.turnArrows.firstOrNull()?.first } }
+    val beaconDistD by remember { derivedStateOf { beaconDistanceRounded(nav.progress?.thenDistanceM) } }
+    val nextPoint = nextPointD
+    val beaconDist = beaconDistD
     val beaconSign = thenInstr?.sign
     // Pozycja latarni i to, czy jest teraz ukryta: callback klatek kamery chowa ją, gdy wypada pod dolnym panelem
-    val beaconPoint = remember { arrayOfNulls<LatLng>(1) }
     val beaconPlacement = remember { BeaconPlacement() }
-    val beaconHidden = remember { booleanArrayOf(false) }
-    val beaconSideRef = remember { intArrayOf(0) }            // strona, po której latarnia jest teraz narysowana (1 = w prawo, -1 = w lewo)
-    val beaconWidthRef = remember { floatArrayOf(0f) }
-    val beaconForced = remember { arrayOfNulls<Pair<GeoPoint, Int>>(1) }   // strona wymuszona, gdy punkt dojechał do krawędzi ekranu
-    var beaconFlip by remember { mutableIntStateOf(0) }
-    val cameraPts = remember { mutableListOf<LatLng>() }          // położenia fotoradarów na mapie (do ukrywania ściętych plakietek)
-    val cameraAlong = remember { mutableListOf<Double>() }        // położenie każdego radaru wzdłuż trasy (okno widoczności)
-    val cameraHidden = remember { arrayOf("") }                 // aktualnie ukryte indeksy (klucz, by nie ustawiać filtra co klatkę)
     LaunchedEffect(mapStyle, nav.navigating, nextStreet, nextPoint, effectiveStyle, beaconDist, beaconSign, beaconFlip) {
         val st = mapStyle ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(NEXT_STREET_SOURCE) ?: return@LaunchedEffect
@@ -1751,48 +1697,56 @@ fun MapScreen(mapView: MapView) {
     // Stacje widoczne cały czas: poza nawigacją pokazujemy też stacje z kafelków mapy w kadrze (bez trasy też)
     val viewFuelOn = settings.showFuel && !nav.navigating
     // Skróty wracają po chwili bez ruchu mapy (kamera stanęła)
-    LaunchedEffect(cameraIdleTick, chipsCollapsed) {
-        if (chipsCollapsed) { delay(2500); chipsCollapsed = false }
+    // cameraIdleTick rośnie nawet co klatkę (kamera śledząca): czytany przez snapshotFlow, a nie jako klucz efektu,
+    // żeby nie odświeżać całego MapScreen przy każdym zatrzymaniu kamery
+    LaunchedEffect(chipsCollapsed) {
+        snapshotFlow { cameraIdleTick }.collectLatest {
+            if (chipsCollapsed) { delay(2500); chipsCollapsed = false }
+        }
     }
-    LaunchedEffect(cameraIdleTick, mapStyle, viewFuelOn) {
+    LaunchedEffect(mapStyle, viewFuelOn) {
+        snapshotFlow { cameraIdleTick }.collectLatest {
         val st = mapStyle
         val m = map
         if (!viewFuelOn || st == null || m == null) {
             if (viewFuel.isNotEmpty()) viewFuel = emptyList()
-            return@LaunchedEffect
+            return@collectLatest
         }
         // Kafelki mogą jeszcze się doczytywać: druga próba po chwili, gdy pierwsza nic nie znalazła
         for (waitMs in longArrayOf(300L, 1200L)) {
             delay(waitMs)
             if (m.cameraPosition.zoom < 12.0) {
                 if (viewFuel.isNotEmpty()) viewFuel = emptyList()
-                return@LaunchedEffect
+                return@collectLatest
             }
             val found = PoiSearch.fuelInView(st, m.projection.visibleRegion.latLngBounds)
             viewFuel = found
-            if (found.isNotEmpty()) return@LaunchedEffect
+            if (found.isNotEmpty()) return@collectLatest
+        }
         }
     }
     // Stałe ikony wybranych kategorii (Ustawienia → „Ikony na mapie na stałe”), z kafelków w kadrze; stacje mają własne kafelki
     val pinnedSet = remember(settings.pinnedCategories, settings.showFuel) {
         PoiCategory.parseSet(settings.pinnedCategories).let { if (settings.showFuel) it - PoiCategory.FUEL else it }
     }
-    LaunchedEffect(cameraIdleTick, mapStyle, pinnedSet) {
+    LaunchedEffect(mapStyle, pinnedSet) {
         val st = mapStyle ?: return@LaunchedEffect
         val m = map ?: return@LaunchedEffect
         val src = st.getSourceAs<GeoJsonSource>(MapLayers.PINNED_SOURCE) ?: return@LaunchedEffect
         val empty = FeatureCollection.fromFeatures(emptyList<Feature>())
-        if (pinnedSet.isEmpty()) { src.setGeoJson(empty); return@LaunchedEffect }
+        snapshotFlow { cameraIdleTick }.collectLatest {
+        if (pinnedSet.isEmpty()) { src.setGeoJson(empty); return@collectLatest }
         for (waitMs in longArrayOf(300L, 1200L)) {
             delay(waitMs)
-            if (m.cameraPosition.zoom < MapLayers.PINNED_MIN_ZOOM - 0.5) { src.setGeoJson(empty); return@LaunchedEffect }
+            if (m.cameraPosition.zoom < MapLayers.PINNED_MIN_ZOOM - 0.5) { src.setGeoJson(empty); return@collectLatest }
             val found = PoiSearch.pinnedInView(st, m.projection.visibleRegion.latLngBounds, pinnedSet)
             src.setGeoJson(FeatureCollection.fromFeatures(found.map { p ->
                 Feature.fromGeometry(Point.fromLngLat(p.point.lon, p.point.lat)).also {
                     it.addStringProperty("name", p.name); it.addStringProperty("cat", p.category.name)
                 }
             }))
-            if (found.isNotEmpty()) return@LaunchedEffect
+            if (found.isNotEmpty()) return@collectLatest
+        }
         }
     }
     val fuelOnMap = remember(settings.showFuel, nav.navigating, nav.fuel, nav.stopsAhead, planFuel, viewFuel, shownRoute) {
@@ -1811,7 +1765,7 @@ fun MapScreen(mapView: MapView) {
     val shownWaypoints = if (nav.navigating) nav.waypoints.takeLast(1) else waypoints.toList()
     val favoritesSnapshot = favorites.toList()
     // Pozycja zaokrąglona do ok. 55 m: odznaki zapisanych miejsc przy samym pojeździe znikają bez odświeżania przy każdym odczycie GPS
-    val nearCell = nav.location?.let { Math.round(it.lat * 2000) * 1_000_000L + Math.round(it.lon * 2000) }
+    val nearCell by remember { derivedStateOf { nav.location?.let { Math.round(it.lat * 2000) * 1_000_000L + Math.round(it.lon * 2000) } } }
     LaunchedEffect(mapStyle, shownRoute, altRoutes, shownWaypoints, nav.stopsAhead, selectedPlace, fuelOnMap, camerasOnMap, nav.ndwHazards, home, work, favoritesSnapshot, nav.navigating, nearCell) {
         val style = mapStyle ?: return@LaunchedEffect
         // Zapisane miejsca (Dom, Praca, ulubione) są zawsze widoczne na mapie, także w trakcie jazdy
@@ -1903,8 +1857,6 @@ fun MapScreen(mapView: MapView) {
     }
 
     // Dymki z czasem przy wariantach trasy (jak w Mapach Google): stuknięcie w dymek wybiera wariant
-    var routeLabelPoints by remember { mutableStateOf<Map<String, GeoPoint>>(emptyMap()) }
-    var routeDups by remember { mutableStateOf<Set<String>>(emptySet()) }   // warianty praktycznie identyczne z najszybszym (pokrycie > 95%)
     LaunchedEffect(routes) {
         if (!showVariantPreview || routes.size < 2) {
             routeLabelPoints = emptyMap()
@@ -2001,10 +1953,8 @@ fun MapScreen(mapView: MapView) {
     // Płynny ruch: znacznik i kamera dochodzą do pozycji GPS w każdej klatce
     val frameGate = remember { FrameGate() }
     val lastPuckNs = remember { longArrayOf(0L) }
-    val buildingsOn = remember { booleanArrayOf(false) }
     // Przejechana trasa znika natychmiast: daleka część (od granicy co 60 m do mety, gradient) jest skracana tylko, gdy pojazd
     // przekroczy granicę, a krótki odcinek bliski (pojazd → granica, jednolity kolor) odświeżamy w każdej klatce (RouteNear)
-    val routeCum = remember { arrayOfNulls<Pair<RouteResult, DoubleArray>>(1) }
     val nearState = remember { arrayOf<Any?>(null, null) }   // [0] styl, [1] ostatni kolor odcinka bliskiego
     fun updatePassedHead(st: Style, along: Double?) {
         val near = st.getSourceAs<GeoJsonSource>(MapLayers.PASSED_HEAD_SOURCE) ?: return
@@ -2262,90 +2212,95 @@ fun MapScreen(mapView: MapView) {
     // freeCam: w ruchu swobodnym kamera śledzi tylko wtedy, gdy nic innego nie steruje widokiem (patrz freeCameraAllowed)
     val freeCam = followMode.tracking && waypoints.isEmpty() && selectedPlace == null && screen == Screen.MAP &&
             !drawMode && movingIndex == null && poiCategory == null && openRide == null && shownRide == null
-    LaunchedEffect(nav.location, nav.bearing, nav.bearingKnown, nav.accuracyM, nav.navigating, followMode, freeCam,
-        nav.speedKmh, nav.progress, topStackPx, cutoutLeftPx, settings.panelSize) {
-        val loc = nav.location ?: return@LaunchedEffect
-        if (!nav.navigating) {
-            // Ruch swobodny: znacznik jedzie płynnie między odczytami od ok. 7,6 km/h (histereza w SmoothFollower), a na postoju
-            // stoi w martwej strefie (dryf GPS go nie rusza). Czubek strzałki pokazuje kierunek jazdy, a gdy kierunek jest
-            // niewiarygodny, rysujemy neutralny znacznik. Kamera (gdy śledzi) ma zoom z tabeli dróg bez manewrów.
-            follower.setTarget(
-                // Pojazd niżej przy większej prędkości (więcej drogi przed nim), tylko gdy mapa obraca się z kierunkiem jazdy
-                FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh), 0.0, 0.0,
-                    if (freeCam && followMode == FollowMode.HEADING) mapView.height * PhoneZoom.freeDriveVehicleShift(nav.speedKmh) * 2.0 else 0.0,
-                    0.0, 0.0,
-                    moveCamera = freeCam,
-                    speedMps = (nav.speedKmh ?: 0) / 3.6,
-                    northUp = followMode != FollowMode.HEADING,
-                    accuracyM = nav.accuracyM, bearingKnown = nav.bearingKnown)
-            )
-            return@LaunchedEffect
-        }
-        // Pojazd 2 cm poniżej środka ekranu (w centymetrach fizycznych)
-        val pxPerCm = (context.resources.displayMetrics.ydpi.takeIf { it > 0f } ?: 160f) / 2.54
-        // Pionowo znacznik o ok. 2 cm niżej niż dotąd; poziomo bez zmian
-        val portraitNow = mapView.height >= mapView.width
-        var topPadding = pxPerCm * (if (portraitNow) 8.0 else 4.0)
-        var bottomPadding = 0.0
-        var leftPadding = 0.0
-        if (!portraitNow && nav.navigating) {
-            // Poziomo: znacznik na prawo od faktycznej prawej krawędzi lewej kolumny paneli (z wycięciem ekranu), patrz PanelPrefsLogic
-            leftPadding = PanelPrefsLogic.landscapeLeftPadding(
-                mapView.width.toFloat(), PanelPrefsLogic.widthFraction(settings.panelSize), cutoutLeftPx.toFloat(), density.density
-            ).toDouble()
-            // Znacznik nisko (ok. 70% wysokości), żeby było widać jak najwięcej mapy przed nim: margines u góry = (2y − 1) · wysokość
-            topPadding = mapView.height * (2.0 * NavTuning.LANDSCAPE_VEHICLE_Y - 1.0)
-        }
-        if (portraitNow && navPanelPx > 0 && nav.navigating) {
-            // Pionowo: znacznik ok. 2,5 cm nad dolnym licznikiem, z widokiem drogi przed sobą
-            val h = mapView.height.toDouble()
-            bottomPadding = navPanelPx + with(density) { 40.dp.toPx() }.toDouble()
-            val gap = pxPerCm * 2.5
-            topPadding = (h - bottomPadding - 2 * gap).coerceAtLeast(0.0)
-        }
-        val toNext = nav.progress?.distanceToNextM ?: Double.MAX_VALUE
-        val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
-        val verySharp = nav.progress?.nextCurve?.verySharp == true
-        // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
-        // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
-        val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
-        val zoomForRoad = rampZoomCap(roundaboutZoomCap(
-            laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext),
-            nav.progress?.nextInstruction?.sign
-        ), nav.progress?.nextInstruction?.text)
-        // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
-        // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
-        val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
-        // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
-        // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
-        var coverComp = 0.0
-        if (portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
-            val h = mapView.height.toDouble()
-            val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
-            val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines
-            val freeBefore = vehicleY - (stackTop + topStackBasePx)
-            val freeNow = freeBefore - (topStackPx - topStackBasePx)
-            if (freeBefore > 100.0) coverComp = -kotlin.math.log2(freeBefore / freeNow.coerceAtLeast(freeBefore * 0.45))
-        }
-        val zoom = (zoomForRoad + navZoomOffset + coverComp).coerceIn(13.0, 20.5)
-        // Widok 3D w nawigacji: pochylenie rośnie z prędkością (patrzysz dalej), przed manewrem wraca do 40°
-        // Północ u góry (kompas) to płaska mapa; kierunek jazdy ma pochylenie zależne od prędkości
-        val tilt = if (followMode == FollowMode.NORTH_UP) 0.0
-            else navTilt(nav.speedKmh, if (verySharp) minOf(toNext, toCurve) else toNext)
-        follower.setTarget(
-            NavSession.snapToRoute(loc).let { snap ->
-                val routeBearing = NavSession.snappedBearing()
-                FollowFrame(snap.lat, snap.lon, routeBearing ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
-                    moveCamera = following, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
-                    speedMps = (nav.speedKmh ?: 0) / 3.6, northUp = followMode == FollowMode.NORTH_UP,
-                    accuracyM = nav.accuracyM, bearingKnown = routeBearing != null || nav.bearingKnown)
+    // Klucze wolno zmienne restartują efekt; szybko zmienne pola GPS płyną przez snapshotFlow + collectLatest
+    // (to samo anulowanie poprzedniego ruchu kamery co przy restarcie efektu), bez odświeżania całego MapScreen na każdy odczyt
+    LaunchedEffect(nav.navigating, followMode, freeCam, topStackPx, cutoutLeftPx, settings.panelSize) {
+        snapshotFlow { FollowInputs(nav.location, nav.bearing, nav.bearingKnown, nav.accuracyM, nav.speedKmh, nav.progress) }
+            .collectLatest { inputs ->
+        val loc = inputs.location ?: return@collectLatest
+            if (!nav.navigating) {
+                // Ruch swobodny: znacznik jedzie płynnie między odczytami od ok. 7,6 km/h (histereza w SmoothFollower), a na postoju
+                // stoi w martwej strefie (dryf GPS go nie rusza). Czubek strzałki pokazuje kierunek jazdy, a gdy kierunek jest
+                // niewiarygodny, rysujemy neutralny znacznik. Kamera (gdy śledzi) ma zoom z tabeli dróg bez manewrów.
+                follower.setTarget(
+                    // Pojazd niżej przy większej prędkości (więcej drogi przed nim), tylko gdy mapa obraca się z kierunkiem jazdy
+                    FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh), 0.0, 0.0,
+                        if (freeCam && followMode == FollowMode.HEADING) mapView.height * PhoneZoom.freeDriveVehicleShift(nav.speedKmh) * 2.0 else 0.0,
+                        0.0, 0.0,
+                        moveCamera = freeCam,
+                        speedMps = (nav.speedKmh ?: 0) / 3.6,
+                        northUp = followMode != FollowMode.HEADING,
+                        accuracyM = nav.accuracyM, bearingKnown = nav.bearingKnown)
+                )
+                return@collectLatest
             }
-        )
+            // Pojazd 2 cm poniżej środka ekranu (w centymetrach fizycznych)
+            val pxPerCm = (context.resources.displayMetrics.ydpi.takeIf { it > 0f } ?: 160f) / 2.54
+            // Pionowo znacznik o ok. 2 cm niżej niż dotąd; poziomo bez zmian
+            val portraitNow = mapView.height >= mapView.width
+            var topPadding = pxPerCm * (if (portraitNow) 8.0 else 4.0)
+            var bottomPadding = 0.0
+            var leftPadding = 0.0
+            if (!portraitNow && nav.navigating) {
+                // Poziomo: znacznik na prawo od faktycznej prawej krawędzi lewej kolumny paneli (z wycięciem ekranu), patrz PanelPrefsLogic
+                leftPadding = PanelPrefsLogic.landscapeLeftPadding(
+                    mapView.width.toFloat(), PanelPrefsLogic.widthFraction(settings.panelSize), cutoutLeftPx.toFloat(), density.density
+                ).toDouble()
+                // Znacznik nisko (ok. 70% wysokości), żeby było widać jak najwięcej mapy przed nim: margines u góry = (2y − 1) · wysokość
+                topPadding = mapView.height * (2.0 * NavTuning.LANDSCAPE_VEHICLE_Y - 1.0)
+            }
+            if (portraitNow && navPanelPx > 0 && nav.navigating) {
+                // Pionowo: znacznik ok. 2,5 cm nad dolnym licznikiem, z widokiem drogi przed sobą
+                val h = mapView.height.toDouble()
+                bottomPadding = navPanelPx + with(density) { 40.dp.toPx() }.toDouble()
+                val gap = pxPerCm * 2.5
+                topPadding = (h - bottomPadding - 2 * gap).coerceAtLeast(0.0)
+            }
+            val toNext = nav.progress?.distanceToNextM ?: Double.MAX_VALUE
+            val toCurve = nav.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
+            val verySharp = nav.progress?.nextCurve?.verySharp == true
+            // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
+            // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
+            val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
+            val zoomForRoad = rampZoomCap(roundaboutZoomCap(
+                laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext),
+                nav.progress?.nextInstruction?.sign
+            ), nav.progress?.nextInstruction?.text)
+            // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
+            // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
+            val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
+            // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
+            // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
+            var coverComp = 0.0
+            if (portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
+                val h = mapView.height.toDouble()
+                val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
+                val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines
+                val freeBefore = vehicleY - (stackTop + topStackBasePx)
+                val freeNow = freeBefore - (topStackPx - topStackBasePx)
+                if (freeBefore > 100.0) coverComp = -kotlin.math.log2(freeBefore / freeNow.coerceAtLeast(freeBefore * 0.45))
+            }
+            val zoom = (zoomForRoad + navZoomOffset + coverComp).coerceIn(13.0, 20.5)
+            // Widok 3D w nawigacji: pochylenie rośnie z prędkością (patrzysz dalej), przed manewrem wraca do 40°
+            // Północ u góry (kompas) to płaska mapa; kierunek jazdy ma pochylenie zależne od prędkości
+            val tilt = if (followMode == FollowMode.NORTH_UP) 0.0
+                else navTilt(nav.speedKmh, if (verySharp) minOf(toNext, toCurve) else toNext)
+            follower.setTarget(
+                NavSession.snapToRoute(loc).let { snap ->
+                    val routeBearing = NavSession.snappedBearing()
+                    FollowFrame(snap.lat, snap.lon, routeBearing ?: nav.bearing, zoom, tilt, leftPadding, topPadding, 0.0, bottomPadding,
+                        moveCamera = following, along = NavSession.snappedAlong(), routeGen = NavSession.currentRouteGen(),
+                        speedMps = (nav.speedKmh ?: 0) / 3.6, northUp = followMode == FollowMode.NORTH_UP,
+                        accuracyM = nav.accuracyM, bearingKnown = routeBearing != null || nav.bearingKnown)
+                }
+            )
+    
+    }
     }
 
     // Nazwa najbliższego przystanku pośredniego (np. „⛽ Shell”): skan punktów liczony tylko przy zmianie przystanku,
     // a nie przy każdym odczycie GPS (remember z kluczem stopIdx)
-    val stopIdx = nav.progress?.stopPointIndex ?: -1
+    val stopIdx by remember { derivedStateOf { nav.progress?.stopPointIndex ?: -1 } }
     val stopLabel = remember(stopIdx, nav.route, nav.waypoints) {
         stopIdx.takeIf { it >= 0 }
             ?.let { idx -> nav.route?.points?.getOrNull(idx) }
@@ -2355,30 +2310,13 @@ fun MapScreen(mapView: MapView) {
             }
     }
     // Dodatki ekranu nawigacji (kompas, brak GPS / sieci, pominięcie przystanku, czas dojazdu z korkami)
-    val hasStop = nav.progress?.stopDistanceM != null
+    val hasStop by remember { derivedStateOf { nav.progress?.stopDistanceM != null } }
     // Dodatkowa linijka panelu jazdy (pola z Ustawień): odświeżana co 20 s, bo godzina i czas jazdy płyną
     val panelFieldSet = remember(settings.panelFields) { PanelInfo.parse(settings.panelFields) }
     var infoTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val tripStartMs = remember(nav.navigating) { System.currentTimeMillis() }
     LaunchedEffect(nav.navigating, panelFieldSet.isEmpty()) {
         while (nav.navigating && panelFieldSet.isNotEmpty()) { infoTick = System.currentTimeMillis(); delay(20_000) }
-    }
-    val infoLine = if (!nav.navigating || panelFieldSet.isEmpty()) null else {
-        val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
-        val bat = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
-        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(infoTick))
-        PanelInfo.line(panelFieldSet, clock, bat, nav.accuracyM, infoTick - tripStartMs)
-    }
-    val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop, infoLine) {
-        NavExtras(
-            infoLine = infoLine,
-            northUp = followMode == FollowMode.NORTH_UP,
-            onToggleNorth = { toggleNavNorth() },
-            gpsStale = nav.gpsStale,
-            online = nav.online,
-            etaMs = nav.etaMs,
-            onSkipStop = if (hasStop) ({ NavSession.skipNextStop() }) else null
-        )
     }
     // Komunikat błędu / informacji z nawigacji znika po 8 s (z wyjątkiem informacji o dojeździe do startu trasy)
     LaunchedEffect(nav.message) {
@@ -2567,6 +2505,25 @@ fun MapScreen(mapView: MapView) {
                                         LocalPanelPrefs provides PanelPrefs(
                                             PanelPrefsLogic.widthFraction(settings.panelSize), PanelPrefsLogic.opacity(settings.panelOpacity))
                                     ) {
+                                // infoLine i navExtras zależą od szybko zmiennych pól (etaMs, accuracyM): liczone tu, w zasięgu tego lambda,
+                                // a nie w korzeniu MapScreen (inaczej odświeżałyby cały ekran przy każdym odczycie GPS)
+                                    val infoLine = if (!nav.navigating || panelFieldSet.isEmpty()) null else {
+                                        val bm = context.getSystemService(android.content.Context.BATTERY_SERVICE) as? android.os.BatteryManager
+                                        val bat = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
+                                        val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(infoTick))
+                                        PanelInfo.line(panelFieldSet, clock, bat, nav.accuracyM, infoTick - tripStartMs)
+                                    }
+                                    val navExtras = remember(followMode, nav.gpsStale, nav.online, nav.etaMs, hasStop, infoLine) {
+                                        NavExtras(
+                                            infoLine = infoLine,
+                                            northUp = followMode == FollowMode.NORTH_UP,
+                                            onToggleNorth = { toggleNavNorth() },
+                                            gpsStale = nav.gpsStale,
+                                            online = nav.online,
+                                            etaMs = nav.etaMs,
+                                            onSkipStop = if (hasStop) ({ NavSession.skipNextStop() }) else null
+                                        )
+                                    }
                                     NavigationOverlay(
                                         progress = nav.progress,
                                         arrived = nav.arrived,
@@ -3191,4 +3148,90 @@ fun MapScreen(mapView: MapView) {
             }
         }
     }
+    }
+}
+
+/** Szybko zmienne wejścia kamery śledzącej (patrz LaunchedEffect z snapshotFlow w MapScreen). */
+private data class FollowInputs(
+    val location: GeoPoint?, val bearing: Double, val bearingKnown: Boolean,
+    val accuracyM: Float?, val speedKmh: Int?, val progress: NavProgress?
+)
+
+/** Prosty stan ekranu mapy (bez zależności od ustawień i pamięci): jedno remember w MapScreen. */
+private class MapUiState {
+    val favorites = mutableStateListOf<Place>()
+    val recentPlaces = mutableStateListOf<Place>()
+    val recentRoutes = mutableStateListOf<SavedRoute>()
+    var screen by mutableStateOf(Screen.MAP)
+    var searchPurpose by mutableStateOf(SearchPurpose.DESTINATION)
+    var drawerOrigin by mutableStateOf(false)   // ekran otwarto z menu bocznego: „wstecz” wraca do menu
+    var showOptions by mutableStateOf(false)
+    var showRoundTrip by mutableStateOf(false)
+    var showFuel by mutableStateOf(false)
+    var routes by mutableStateOf<Map<String, RouteResult>>(emptyMap())
+    var importedTrack by mutableStateOf<RouteResult?>(null) // dokładny ślad z GPX
+    var loading by mutableStateOf(false)
+    var errorText by mutableStateOf<String?>(null)
+    var routeRetry by mutableStateOf(0)   // zmiana wartości ponownie liczy trasę po błędzie
+    var pendingStart by mutableStateOf(false)
+    var planFuel by mutableStateOf<List<FuelStation>>(emptyList())
+    var planFuelLoading by mutableStateOf(false)
+    var viewFuel by mutableStateOf<List<FuelStation>>(emptyList())   // stacje z kafelków mapy w widocznym obszarze
+    var cameraIdleTick by mutableStateOf(0)                          // zmienia się po każdym zatrzymaniu mapy
+    var planFuelError by mutableStateOf<String?>(null)
+    val planFuelGen = IntArray(1)   // numer wersji planu: odrzuca spóźnione wyniki stacji
+    val planPending = HashMap<String, kotlinx.coroutines.Deferred<RouteResult>>()   // liczone w tle
+    var planFitKey by mutableStateOf("")
+    val planCache = HashMap<String, RouteResult>()   // trasy już wyznaczone dla bieżącego planu, po rodzaju
+    var planCacheKey by mutableStateOf("")            // punkty + opcje, dla których cache jest ważny
+    var loopInfo by mutableStateOf<Pair<Int, String>?>(null)   // długość (km) i rodzaj ostatniej pętli
+    var movingIndex by mutableStateOf<Int?>(null)              // punkt czekający na nowe miejsce na mapie
+    var setPointIndex by mutableStateOf<Int?>(null)            // punkt wpisywany w wyszukiwarce
+    var drawnPts by mutableStateOf<List<GeoPoint>>(emptyList())  // punkty ostatniej ręcznie narysowanej trasy (kierunek jazdy z kolejności punktów)
+    var drawMode by mutableStateOf(false)                      // własna trasa: stuknięcia dodają punkty
+    var poiCategory by mutableStateOf<PoiCategory?>(null)
+    val poiResults = mutableStateListOf<Place>()
+    var poiLoading by mutableStateOf(false)
+    var poiError by mutableStateOf<String?>(null)
+    val library = mutableStateListOf<SavedRoute>()
+    var showSaveRoute by mutableStateOf(false)
+    var routeElevation by mutableStateOf<List<Pair<Double, Double>>>(emptyList())
+    var rides by mutableStateOf<List<Ride>>(emptyList())
+    var ridesLoading by mutableStateOf(false)
+    var openRide by mutableStateOf<Ride?>(null)
+    var shownRide by mutableStateOf<List<GeoPoint>?>(null)
+    var pendingRideExport by mutableStateOf<Ride?>(null)
+    var sheetCollapsed by mutableStateOf(true)                 // dolny panel trasy: domyślnie uproszczony (czas, dystans, Start)
+    var topPanelPx by mutableStateOf(0)                         // wysokość górnego panelu
+    var navPanelPx by mutableStateOf(0)                         // wysokość licznika w nawigacji
+    var topStackPx by mutableStateOf(0)                         // wysokość górnego stosu (karta + pasy + ostrzeżenia)
+    var topStackBasePx by mutableStateOf(0)                     // najmniejsza dotąd widziana (sama karta manewru)
+    var bottomPanelPx by mutableStateOf(0)                      // wysokość dolnego panelu
+    var pendingFuel by mutableStateOf<Pair<String, GeoPoint>?>(null)  // stacja wybrana na mapie w nawigacji
+    val loops = mutableStateListOf<SavedRoute>()
+    var weather by mutableStateOf<List<WeatherPoint>>(emptyList())
+    var planIncidents by mutableStateOf<List<TrafficIncident>>(emptyList())
+    var roundTripLoading by mutableStateOf(false)
+    var map by mutableStateOf<MapLibreMap?>(null)
+    var mapStyle by mutableStateOf<Style?>(null)
+    var followMode by mutableStateOf(FollowMode.OFF)
+    var chipsCollapsed by mutableStateOf(false)                       // skróty nad mapą chowają się na czas przesuwania mapy
+    val returning = booleanArrayOf(false)        // trwa animowany powrót do śledzenia: klatki followera nie nadpisują kamery
+    val lastFrame = arrayOfNulls<FollowFrame>(1) // ostatnia klatka followera (cel animowanego powrotu)
+    val farCtx = arrayOfNulls<FarRouteCtx>(1)    // trasa, przystanki gradientu i kolory dla dalekiej części
+    var centeredOnStart by mutableStateOf(false)
+    val lastDrawnRoute = arrayOfNulls<RouteResult>(1)
+    val beaconPoint = arrayOfNulls<LatLng>(1)
+    val beaconHidden = booleanArrayOf(false)
+    val beaconSideRef = intArrayOf(0)            // strona, po której latarnia jest teraz narysowana (1 = w prawo, -1 = w lewo)
+    val beaconWidthRef = floatArrayOf(0f)
+    val beaconForced = arrayOfNulls<Pair<GeoPoint, Int>>(1)   // strona wymuszona, gdy punkt dojechał do krawędzi ekranu
+    var beaconFlip by mutableIntStateOf(0)
+    val cameraPts = mutableListOf<LatLng>()          // położenia fotoradarów na mapie (do ukrywania ściętych plakietek)
+    val cameraAlong = mutableListOf<Double>()        // położenie każdego radaru wzdłuż trasy (okno widoczności)
+    val cameraHidden = arrayOf("")                 // aktualnie ukryte indeksy (klucz, by nie ustawiać filtra co klatkę)
+    var routeLabelPoints by mutableStateOf<Map<String, GeoPoint>>(emptyMap())
+    var routeDups by mutableStateOf<Set<String>>(emptySet())   // warianty praktycznie identyczne z najszybszym (pokrycie > 95%)
+    val buildingsOn = booleanArrayOf(false)
+    val routeCum = arrayOfNulls<Pair<RouteResult, DoubleArray>>(1)
 }

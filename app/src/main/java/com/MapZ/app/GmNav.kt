@@ -498,7 +498,7 @@ fun GmNavigationOverlay(
                 val recenterSource = remember { MutableInteractionSource() }
                 Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button,
                     border = BorderStroke(1.dp, c.outline), shadowElevation = 6.dp,
-                    interactionSource = recenterSource, modifier = Modifier.pressScale(recenterSource, 0.94f)) {
+                    interactionSource = recenterSource, modifier = Modifier.heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
                     Row(
                         modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -549,11 +549,11 @@ fun GmNavigationOverlay(
                     // Jeden niski rząd: Zakończ · przyjazd · prędkość · do celu
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val stopSource = remember { MutableInteractionSource() }
-                        Surface(onClick = requestStop, shape = cockpitRoundShape(52f),
+                        Surface(onClick = requestStop, shape = cockpitRoundShape(56f),
                             color = if (stopArmed) Cockpit.Danger else Color.Transparent,
                             border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
                             interactionSource = stopSource,
-                            modifier = Modifier.size(52.dp).pressScale(stopSource)) {
+                            modifier = Modifier.size(56.dp).pressScale(stopSource)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
                                     tint = if (stopArmed) Color.White else Color(0xFFFF8A7F),
@@ -709,7 +709,7 @@ private fun LandscapeCockpit(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()) {
                 Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
-                    border = BorderStroke(1.dp, c.outline), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    border = BorderStroke(1.dp, c.outline), modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(AppIcon.Route, contentDescription = null, tint = c.sheetText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
@@ -719,7 +719,7 @@ private fun LandscapeCockpit(
                 Surface(onClick = onStop, shape = CockpitShape.Pill,
                     color = if (stopArmed) Cockpit.Danger else Color.Transparent,
                     border = BorderStroke(1.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         val fg = if (stopArmed) Color.White else Cockpit.SoftRed
                         Icon(AppIcon.Close, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
@@ -1048,7 +1048,7 @@ fun RecordButton(
             animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "recAlpha"
         )
         Surface(onClick = onClick, shape = CockpitShape.Pill, color = Color(0xFFD93025), shadowElevation = 8.dp,
-            modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "Zatrzymaj nagrywanie przejazdu" }) {
+            modifier = Modifier.heightIn(min = 56.dp).semantics(mergeDescendants = true) { contentDescription = "Zatrzymaj nagrywanie przejazdu" }) {
             Row(
                 modifier = Modifier.padding(start = 14.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
