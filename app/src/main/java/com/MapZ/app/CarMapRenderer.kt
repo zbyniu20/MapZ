@@ -868,6 +868,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // zagrożenia (fotoradar, odcinek, korek): jeden stos, więc nic na siebie nie nachodzi
         val top = CarTopCard(ctx, density)
         topCard = top
+        top.onLayoutChanged = { overlayDirty = true }   // zmiana wysokości karty: przelicz płytki i kolizje
         val lanes = CarLaneRow(ctx, density)
         val hazard = CarHazardPill(ctx, density)
         // Dolny panel jak na telefonie: przyjazd, prędkościomierz z limitem, dystans do celu
