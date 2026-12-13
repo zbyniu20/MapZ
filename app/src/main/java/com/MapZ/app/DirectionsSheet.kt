@@ -357,7 +357,8 @@ fun DirectionsSheet(
     onToggleCollapse: () -> Unit = {},
     extra: @Composable () -> Unit = {},
     onSaveRoute: (() -> Unit)? = null,
-    onRetry: (() -> Unit)? = null
+    onRetry: (() -> Unit)? = null,
+    onSuggestFastest: (() -> Unit)? = null
 ) {
     val landscapeNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Poziomo zawsze zwarty widok: czas, dystans i Start (bez szczegółów i bez przycisku zwijania)
@@ -469,10 +470,17 @@ fun DirectionsSheet(
                         }
                     }
                     val maxRain = weather.maxOf { it.rainChance }
-                    if (maxRain >= 50) {
+                    if (maxRain >= RAIN_HINT_PERCENT) {
                         Spacer(Modifier.height(4.dp))
                         Text("Uwaga: na trasie możliwy deszcz ($maxRain%) — weź przeciwdeszczówkę",
                             fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (CockpitMode.light) Color(0xFFB45309) else Color(0xFFFFB74D))
+                        // Kręta trasa na mokrej nawierzchni: podpowiedź i jedno stuknięcie do „Najszybszej”
+                        if (onSuggestFastest != null && suggestFastestForRain(profile, maxRain)) {
+                            Spacer(Modifier.height(6.dp))
+                            CockpitOutlineButton(onClick = onSuggestFastest, minHeight = 48.dp) {
+                                Text("Mokro: przełącz na „Najszybszą”", color = Cockpit.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
             }

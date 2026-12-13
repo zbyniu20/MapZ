@@ -526,7 +526,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                                 val a = resumeOffer
                                 resumeOffer = null
                                 dismissStationPrompt()
-                                if (a != null) { NavSession.resume(a); onNavigationStarted() }
+                                // Bez fiksu GPS wznowienie czeka na pozycję (karta „Uwaga: Czekam na sygnał GPS…”), więc widoku jazdy jeszcze nie przełączamy
+                                if (a != null && NavSession.resume(a)) onNavigationStarted()
                             } else if (stopPromptActive) { dismissStationPrompt(); NavSession.stop() }
                             else { promptStation?.let { NavSession.addStop(it.point, "⛽ " + it.name) }; dismissStationPrompt() }
                             return

@@ -412,8 +412,7 @@ class CarDestinationScreen(carContext: CarContext, private val renderer: CarMapR
                 Row.Builder().setTitle("Wznów: $dest")
                     .addText("Dokończ przerwaną jazdę z Twojej pozycji")
                     .setOnClickListener {
-                        NavSession.resume(resume)
-                        renderer.onNavigationStarted()
+                        if (NavSession.resume(resume)) renderer.onNavigationStarted()
                         screenManager.popToRoot()
                     }
                     .build()
