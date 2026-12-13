@@ -2878,6 +2878,7 @@ fun MapScreen(mapView: MapView) {
                                                 loading = loading,
                                                 errorText = errorText,
                                                 onRetry = { routeRetry++ },
+                                                onSuggestFastest = if (importedTrack == null) ({ profile = "auto" }) else null,
                                                 simulate = settings.simulate,
                                                 avoid = settings.avoid,
                                                 weather = weather,

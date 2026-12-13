@@ -1068,27 +1068,29 @@ object NavSession {
         }
     }
 
+    /** Wznowienie, które czeka na pierwszy fiks GPS (patrz [resume]). */
+    private var resumeAwaitingFix: ActiveNav? = null
+
     /**
      * Wznawia jazdę: trasa z bieżącej pozycji przez pozostałe punkty do celu.
      * Bez sieci używa trasy zapisanej w pliku (jeśli jest), a po powrocie sieci i zjechaniu z niej przeliczy się sama.
+     * Zwraca true, gdy jazda już się planuje albo startuje; false, gdy czeka na pierwszy fiks GPS (wtedy ruszy sama).
      */
-    private var resumeAwaitingFix: ActiveNav? = null
-
-    fun resume(a: ActiveNav, fix: GeoPoint? = null) {
+    fun resume(a: ActiveNav, fix: GeoPoint? = null): Boolean {
         val here = fix ?: _state.value.location
         if (here == null && !settings().simulate) {
             // Bez fiksu nie ma skąd liczyć trasy: oferta czeka i rusza sama przy pierwszej lokalizacji (karta w aucie
             // i okno na telefonie są już zamknięte, więc inaczej wznowienie po cichu by przepadło)
             resumeAwaitingFix = a
             update { it.copy(message = "Czekam na sygnał GPS… Nawigacja ruszy z Twojej pozycji.") }
-            return
+            return false
         }
         resumeAwaitingFix = null
         val from = here ?: a.remaining.first().point
         val waypoints = listOf(Waypoint(from, MY_POSITION_LABEL)) + a.remaining
         if (_state.value.online) {
             planAndStart(waypoints, a.profile)
-            return
+            return true
         }
         planJob?.cancel()
         update { it.copy(planning = true, message = null) }
@@ -1113,6 +1115,7 @@ object NavSession {
             }
         }
         planJob = job
+        return true
     }
 
     fun stop() {
