@@ -377,7 +377,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                 .putLong("at", System.currentTimeMillis())
                 .putInt("attempt", attempt)
                 .apply()
-        } catch (_: Throwable) { }
+        } catch (e: Throwable) { logIgnored("CarMapRenderer", e) }
     }
 
     private fun lastMapErrorText(): String = try {
@@ -400,7 +400,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             handler.postDelayed(mapWatchdog, CarMapRecovery.WATCHDOG_MS)   // po destroyMap, który czyści kolejkę
         } catch (t: Throwable) {
             recordMapError("createMap", t, mapRetry + 1)
-            try { destroyMap() } catch (_: Throwable) { }
+            try { destroyMap() } catch (e: Throwable) { logIgnored("CarMapRenderer", e) }
             if (!scheduleRetry()) mapProblem = CarMapRecovery.GIVE_UP_MESSAGE
         }
     }
@@ -410,7 +410,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val next = mapRetry + 1
         val delay = CarMapRecovery.backoffMs(next) ?: return false
         mapRetry = next
-        try { destroyMap() } catch (_: Throwable) { }
+        try { destroyMap() } catch (e: Throwable) { logIgnored("CarMapRenderer", e) }
         handler.postDelayed(retryMap, delay)
         return true
     }
@@ -561,7 +561,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
                     if (dist < bestD) { bestD = dist; best = s }
                 }
                 if (best != null && bestD <= 56f * d) onFuelTap?.invoke(best)
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("CarMapRenderer", e) }
         }
 
         override fun onSurfaceAvailable(surfaceContainer: SurfaceContainer) {
@@ -591,15 +591,15 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Gesty (Android Auto z ekranem dotykowym i tryb przesuwania z przycisku PAN): ręczna kamera wyłącza śledzenie,
         // a po ok. 12 s bez dotyku kamera wraca do jazdy jak po „całej trasie”
         override fun onScroll(distanceX: Float, distanceY: Float) {
-            try { diagScrolls++; diagLastTouch = "przesunięcie"; onUserTouch(); panBy(distanceX, distanceY) } catch (e: Exception) { }
+            try { diagScrolls++; diagLastTouch = "przesunięcie"; onUserTouch(); panBy(distanceX, distanceY) } catch (e: Exception) { logIgnored("CarMapRenderer", e) }
         }
 
         override fun onFling(velocityX: Float, velocityY: Float) {
-            try { onUserTouch(); flingBy(velocityX, velocityY) } catch (e: Exception) { }
+            try { onUserTouch(); flingBy(velocityX, velocityY) } catch (e: Exception) { logIgnored("CarMapRenderer", e) }
         }
 
         override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
-            try { diagScales++; diagLastTouch = "szczypanie"; onUserTouch(); scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { }
+            try { diagScales++; diagLastTouch = "szczypanie"; onUserTouch(); scaleBy(focusX, focusY, scaleFactor) } catch (e: Exception) { logIgnored("CarMapRenderer", e) }
         }
 
         override fun onVisibleAreaChanged(visibleArea: Rect) {
@@ -930,7 +930,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             m.uiSettings.attributionGravity = android.view.Gravity.TOP or android.view.Gravity.END
             m.uiSettings.setAttributionMargins(0, (8 * mv.resources.displayMetrics.density).toInt(), (8 * mv.resources.displayMetrics.density).toInt(), 0)
             m.addOnCameraIdleListener { scheduleViewFuel() }
-            m.addOnCameraMoveListener { try { placementTick(m) } catch (e: Exception) { } }
+            m.addOnCameraMoveListener { try { placementTick(m) } catch (e: Exception) { logIgnored("CarMapRenderer", e) } }
             m.cameraPosition = CameraPosition.Builder().target(LatLng(52.2297, 21.0122)).zoom(8.0).build()
 
             loadStyle(m)
@@ -1251,7 +1251,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             // Przy jeździe po wielu miejscowościach obrazów stacji przybywa: nieużywane (poza bieżącym zestawem) usuwamy
             if (fuelImages.size > FUEL_IMAGE_KEEP) {
                 val stale = fuelImages.filter { it !in used }
-                stale.forEach { try { st.removeImage(it) } catch (e: Exception) { } }
+                stale.forEach { try { st.removeImage(it) } catch (e: Exception) { logIgnored("CarMapRenderer", e) } }
                 fuelImages.removeAll(stale.toSet())
             }
         }

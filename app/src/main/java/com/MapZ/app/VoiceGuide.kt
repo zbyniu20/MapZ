@@ -284,7 +284,7 @@ class VoiceGuide(
         awaitingFocus = false
         try {
             audio.abandonAudioFocusRequest(focusRequest)
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("VoiceGuide", e) }
     }
 
     private fun onFocusChange(change: Int) {

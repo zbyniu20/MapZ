@@ -469,7 +469,7 @@ object CameraSearch {
                     val text = r.body?.string() ?: throw java.io.IOException("pusta odpowiedź")
                     val els = JSONObject(text).getJSONArray("elements")
                     if (els.length() >= 50) {
-                        try { file?.writeText(text) } catch (_: Exception) { }
+                        try { file?.writeText(text) } catch (e: Exception) { logIgnored("Extras", e) }
                         synchronized(lock) { dumpMem = now to els }
                         return els
                     }

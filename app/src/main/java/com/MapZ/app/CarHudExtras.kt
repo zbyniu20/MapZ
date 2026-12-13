@@ -165,6 +165,7 @@ internal class LimitSignView(ctx: Context) : View(ctx) {
     var speedState = SpeedState.NONE
         set(v) { if (v != field) { field = v; invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tmp = RectF()   // wielokrotnego użytku, żeby onDraw nie alokował
 
     override fun onDraw(c: Canvas) {
         val lim = limit ?: return
@@ -206,8 +207,8 @@ internal class LimitSignView(ctx: Context) : View(ctx) {
             c.drawCircle(bx, by, br, p)
             val u = br / 12f
             p.color = Color.WHITE
-            c.drawRoundRect(RectF(bx - 7f * u, by - 4f * u, bx + 7f * u, by + 5.5f * u), 2f * u, 2f * u, p)
-            c.drawRoundRect(RectF(bx - 3.5f * u, by - 6.5f * u, bx + 0.5f * u, by - 3.5f * u), u, u, p)
+            tmp.set(bx - 7f * u, by - 4f * u, bx + 7f * u, by + 5.5f * u); c.drawRoundRect(tmp, 2f * u, 2f * u, p)
+            tmp.set(bx - 3.5f * u, by - 6.5f * u, bx + 0.5f * u, by - 3.5f * u); c.drawRoundRect(tmp, u, u, p)
             p.color = Cockpit.Danger.toArgb()
             c.drawCircle(bx, by + 0.8f * u, 3.4f * u, p)
             p.color = Color.WHITE
@@ -300,6 +301,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
         private var color = Color.RED
         private var kind = BadgeKind.CAMERA
         private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val tmp = RectF()
 
         fun set(c: Int, k: BadgeKind) {
             if (c != color || k != kind) { color = c; kind = k; invalidate() }
@@ -319,8 +321,8 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
             when (kind) {
                 BadgeKind.CAMERA -> {
                     // Aparat: korpus, wizjer i soczewka (jak na plakietce na mapie)
-                    c.drawRoundRect(RectF(cx - 7.5f * u, cy - 4f * u, cx + 7.5f * u, cy + 6f * u), 2f * u, 2f * u, p)
-                    c.drawRoundRect(RectF(cx - 3.5f * u, cy - 6.8f * u, cx + 0.8f * u, cy - 3.6f * u), 1f * u, 1f * u, p)
+                    tmp.set(cx - 7.5f * u, cy - 4f * u, cx + 7.5f * u, cy + 6f * u); c.drawRoundRect(tmp, 2f * u, 2f * u, p)
+                    tmp.set(cx - 3.5f * u, cy - 6.8f * u, cx + 0.8f * u, cy - 3.6f * u); c.drawRoundRect(tmp, 1f * u, 1f * u, p)
                     p.color = color
                     c.drawCircle(cx, cy + 1f * u, 3.6f * u, p)
                     p.color = Color.WHITE
@@ -328,7 +330,7 @@ internal class CarHazardPill(ctx: Context, private val density: Float) {
                 }
                 BadgeKind.WARNING -> {
                     // Wykrzyknik
-                    c.drawRoundRect(RectF(cx - 1.6f * u, cy - 7f * u, cx + 1.6f * u, cy + 2.5f * u), 1.6f * u, 1.6f * u, p)
+                    tmp.set(cx - 1.6f * u, cy - 7f * u, cx + 1.6f * u, cy + 2.5f * u); c.drawRoundRect(tmp, 1.6f * u, 1.6f * u, p)
                     c.drawCircle(cx, cy + 6f * u, 1.9f * u, p)
                 }
                 BadgeKind.DOT -> c.drawCircle(cx, cy, 3f * u, p)

@@ -58,3 +58,6 @@ fun writeTextAtomically(target: File, text: String) {
  */
 fun needsHideSchedule(navigating: Boolean, controlsHidden: Boolean, hidePending: Boolean): Boolean =
     navigating && !controlsHidden && !hidePending
+
+/** Czy zapis wznowienia jest na tyle stary, by odświeżyć jego znacznik czasu (oferta wygasa po 6 h od zapisu, nie od startu). */
+fun resumeStampStale(nowMs: Long, lastSavedMs: Long, refreshMs: Long = 10 * 60_000L): Boolean = nowMs - lastSavedMs >= refreshMs

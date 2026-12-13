@@ -90,7 +90,7 @@ fun RequestStartupPermissions() {
                                     .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             )
-                        } catch (e: Exception) { }
+                        } catch (e: Exception) { logIgnored("MapScreenEffects", e) }
                     },
                     enabled = true, modifier = Modifier.weight(1f), label = "Otwórz ustawienia", icon = null
                 )

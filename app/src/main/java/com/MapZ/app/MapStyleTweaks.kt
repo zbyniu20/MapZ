@@ -113,7 +113,7 @@ object MapStyleTweaks {
                     }
                 }
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
     }
 
     /** Najniższy budynek 3D w metrach: poniżej (domki, szopy) płaska mapa, bez „rozrzuconych kresek”. */
@@ -147,9 +147,9 @@ object MapStyleTweaks {
                     top.setProperties(*copied.toTypedArray(), PropertyFactory.symbolSpacing(420f))
                     if (style.getLayer(aboveLayerId) != null) style.addLayerAbove(top, aboveLayerId) else style.addLayer(top)
                     l.setProperties(PropertyFactory.visibility(Property.NONE))
-                } catch (e: Exception) { }
+                } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
     }
 
     /** Włącza albo wyłącza budynki 3D (tylko gdy stan się zmienia, żeby nie obciążać telefonu). */
@@ -163,7 +163,7 @@ object MapStyleTweaks {
                     PropertyFactory.visibility(if (on) Property.VISIBLE else Property.NONE)
                 )
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
     }
 
     private const val POI_DOT = "mz-poi-dot"
@@ -206,7 +206,7 @@ object MapStyleTweaks {
 
     fun apply(style: Style, styleName: String, car: Boolean = false) {
         val p = if (styleName == "dark") (if (car) NIGHT_CAR else NIGHT) else DAY
-        try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { }
+        try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
         // Ekran auta: duże jednolite pola (tło, woda) dostają ledwie widoczną fakturę, a tereny zielone cienkie obrysy pól
         val texBg = TEX_BG + p.background
         val texWater = TEX_WATER + p.water
@@ -214,7 +214,7 @@ object MapStyleTweaks {
             // Nazwa zależy od koloru: MapLibre trzyma wzory w atlasie pod nazwą, więc po zmianie motywu stary wzór by zostawał
             style.addImage(texBg, noiseTile(p.background))
             style.addImage(texWater, noiseTile(p.water))
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
         // Budynki 3D: ukryte na co dzień, włączane przy pochyleniu kamery przed skrzyżowaniem
         lastStyle = style
         buildingsOn = false
@@ -233,7 +233,7 @@ object MapStyleTweaks {
                     layer.setMinZoom(15f)
                 }
             }
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
         try {
             for (layer in style.layers) {
                 when (layer) {

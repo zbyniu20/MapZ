@@ -829,7 +829,7 @@ object RouteApi {
                 for ((si, no) in lookupExitNumbers(toFind)) setExit(si, no)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("RouteApi", e) }
         }
     }
 

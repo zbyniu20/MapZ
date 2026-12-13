@@ -46,7 +46,6 @@ data class AppSettings(
     val rideMode: Boolean = false,
     val vehicleIcon: String = "arrow",  // znacznik pojazdu na mapie: "arrow" (strzałka), "bike" (motocykl) albo "car" (auto)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
-    val panelTheme: String = "dark",    // wygląd paneli Cockpit: "dark" (ciemny) albo "light" (jasny)
     val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
     val wetRoad: Boolean = false,
     val routeColorMode: String = "curves",   // kolor trasy: "curves" (krętość) albo "traffic" (utrudnienia: pomarańcz i czerwień)
@@ -198,7 +197,6 @@ class AppStorage(context: Context) {
         rideMode = prefs.getBoolean("set_ride", false),
         vehicleIcon = prefs.getString("set_vehicle_icon", "arrow") ?: "arrow",
         theme = prefs.getString("set_theme", "auto") ?: "auto",
-        panelTheme = prefs.getString("set_panel_theme", "dark") ?: "dark",
         uiStyle = prefs.getString("set_ui_style", "classic") ?: "classic",
         wetRoad = prefs.getBoolean("set_wet", false),
         routeColorMode = prefs.getString("set_route_color", "curves") ?: "curves",
@@ -232,7 +230,6 @@ class AppStorage(context: Context) {
             .putBoolean("set_ride", s.rideMode)
             .putString("set_vehicle_icon", s.vehicleIcon)
             .putString("set_theme", s.theme)
-            .putString("set_panel_theme", s.panelTheme)
             .putString("set_ui_style", s.uiStyle)
             .putBoolean("set_wet", s.wetRoad)
             .putString("set_route_color", s.routeColorMode)

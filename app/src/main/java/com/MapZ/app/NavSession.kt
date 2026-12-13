@@ -374,7 +374,7 @@ object NavSession {
 
     private fun stopFused() {
         if (!fusedActive) return
-        try { locationManager?.removeUpdates(fusedListener) } catch (e: Throwable) { }
+        try { locationManager?.removeUpdates(fusedListener) } catch (e: Throwable) { logIgnored("NavSession", e) }
         fusedActive = false
     }
 
@@ -496,7 +496,7 @@ object NavSession {
         if (!baroOn) return
         try {
             (app.getSystemService(Context.SENSOR_SERVICE) as? android.hardware.SensorManager)?.unregisterListener(pressureListener)
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("NavSession", e) }
         baroOn = false
     }
 
@@ -1016,6 +1016,8 @@ object NavSession {
     }
 
     /** Zapisuje pozostałe punkty trasy, żeby po ubiciu procesu można było wznowić jazdę. */
+    private var lastActiveSavedMs = 0L
+
     private fun persistActive() {
         val st = _state.value
         if (!st.navigating || remaining.isEmpty()) return
@@ -1023,21 +1025,22 @@ object NavSession {
             val w = st.waypoints.minByOrNull { Geo.distance(it.point, p) }
             Waypoint(p, if (w != null && Geo.distance(w.point, p) < 50.0) w.label else "Cel")
         }
-        storage.saveActiveNav(ActiveNav(labelled, st.profile, System.currentTimeMillis()))
+        lastActiveSavedMs = System.currentTimeMillis()
+        storage.saveActiveNav(ActiveNav(labelled, st.profile, lastActiveSavedMs))
     }
 
     /** Zapisuje całą trasę aktywnej nawigacji do pliku (w tle): po ubiciu procesu bez sieci wznowimy jazdę bez pytania serwera. */
     private fun persistRoute(route: RouteResult) {
         val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
         scope.launch(fileDispatcher) {
-            try { file.writeText(RouteApi.serialize(route)) } catch (e: Exception) { }
+            try { file.writeText(RouteApi.serialize(route)) } catch (e: Exception) { logIgnored("NavSession", e) }
         }
     }
 
     private fun deleteRouteFile() {
         val file = java.io.File(app.filesDir, ACTIVE_ROUTE_FILE)
         scope.launch(fileDispatcher) {
-            try { file.delete() } catch (e: Exception) { }
+            try { file.delete() } catch (e: Exception) { logIgnored("NavSession", e) }
         }
     }
 
@@ -1242,6 +1245,8 @@ object NavSession {
     private fun handleLocationUnsafe(p: GeoPoint, bearing: Double?, speed: Int?, accuracyM: Float?, synthetic: Boolean) {
         val st = _state.value
         val nowMs = System.currentTimeMillis()
+        // Długa jazda: odświeżamy znacznik czasu zapisu wznowienia, żeby po ubiciu procesu oferta nie wygasła po 6 h od startu
+        if (st.navigating && !synthetic && resumeStampStale(nowMs, lastActiveSavedMs)) persistActive()
         var next = st.copy(
             // Szum GPS przy postoju (1-2 km/h) pokazywał „jedzie”: poniżej 3 km/h liczymy 0
             location = p, bearing = bearing ?: st.bearing, speedKmh = speed?.let { if (it in 1..2) 0 else it }, accuracyM = accuracyM,
@@ -2337,14 +2342,14 @@ object NavSession {
         val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
         val text = sb.toString()
         scope.launch(fileDispatcher) {
-            try { synchronized(recordFileLock) { file.appendText(text) } } catch (e: Exception) { }
+            try { synchronized(recordFileLock) { file.appendText(text) } } catch (e: Exception) { logIgnored("NavSession", e) }
         }
     }
 
     private fun deleteRecordingTmp() {
         val file = java.io.File(app.filesDir, RECORDING_TMP_FILE)
         scope.launch(fileDispatcher) {
-            try { synchronized(recordFileLock) { file.delete() } } catch (e: Exception) { }
+            try { synchronized(recordFileLock) { file.delete() } } catch (e: Exception) { logIgnored("NavSession", e) }
         }
     }
 
@@ -2364,7 +2369,7 @@ object NavSession {
                 }
                 if (pts.size >= 2) RideStore.save(app, Ride(id = pts.first().t.toString(), name = "Przejazd (odzyskany)", points = pts))
                 synchronized(recordFileLock) { file.delete() }
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("NavSession", e) }
         }
     }
 

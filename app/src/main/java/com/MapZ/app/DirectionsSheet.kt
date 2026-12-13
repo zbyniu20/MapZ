@@ -93,6 +93,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import android.content.res.Configuration
@@ -250,7 +252,7 @@ fun DirectionsTop(
                     }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconButton(onClick = onSwap) { Text("⇅", fontSize = 22.sp, color = Cockpit.Text) }
+                    IconButton(onClick = onSwap, modifier = Modifier.semantics { contentDescription = "Zamień start i cel" }) { Text("⇅", fontSize = 22.sp, color = Cockpit.Text) }
                     IconButton(onClick = onAddStop) {
                         Icon(AppIcon.Add, contentDescription = "Dodaj przystanek", tint = Cockpit.Text)
                     }
@@ -292,10 +294,11 @@ fun DirectionsTop(
                                     .background(Color(android.graphics.Color.parseColor(RouteBubbles.variantHex(prof))))
                                     .border(1.dp, if (sel) Cockpit.OnAccent else Color.White.copy(alpha = 0.6f), CircleShape)
                             )
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 profileLabel(prof).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.6.sp, maxLines = 1,
+                                letterSpacing = 0.2.sp, maxLines = 1, softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
                                 color = if (sel) Cockpit.OnAccent else Cockpit.TextDim
                             )
                         }

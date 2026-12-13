@@ -135,4 +135,9 @@ class NavSafetyTest {
         assertTrue(text, text.contains("450 MB"))
         assertTrue(text, text.contains("internetu"))
     }
+
+    @Test fun resumeStampRefreshesAfterInterval() {
+        assertFalse(resumeStampStale(nowMs = 9 * 60_000L, lastSavedMs = 0L))
+        assertTrue(resumeStampStale(nowMs = 10 * 60_000L, lastSavedMs = 0L))
+    }
 }

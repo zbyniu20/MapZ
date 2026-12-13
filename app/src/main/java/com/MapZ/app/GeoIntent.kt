@@ -24,6 +24,9 @@ data class GeoTarget(val point: GeoPoint?, val label: String?, val query: String
  * oraz parametry po średniku (`;u=35`). Współrzędne spoza zakresu są odrzucane.
  */
 object GeoUri {
+    /** Etykieta z cudzej intencji nie może być dowolnie długa (trafia do ostatnich miejsc i na ekran). */
+    const val MAX_LABEL = 120
+
     private val COORDS = Regex("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*,\\s*(-?\\d+(?:\\.\\d+)?)\\s*(?:\\((.*)\\))?\\s*$")
 
     fun parse(raw: String?): GeoTarget? {
@@ -42,11 +45,11 @@ object GeoUri {
         val qCoords = q?.let { COORDS.matchEntire(it) }
         if (qCoords != null) {
             val p = pointOf(qCoords.groupValues[1], qCoords.groupValues[2])
-            if (p != null) return GeoTarget(pathPoint ?: p, qCoords.groupValues[3].trim().ifEmpty { null }, null)
+            if (p != null) return GeoTarget(pathPoint ?: p, qCoords.groupValues[3].trim().take(MAX_LABEL).ifEmpty { null }, null)
         }
         return when {
-            pathPoint != null -> GeoTarget(pathPoint, q, null)
-            q != null -> GeoTarget(null, null, q)
+            pathPoint != null -> GeoTarget(pathPoint, q?.take(MAX_LABEL), null)
+            q != null -> GeoTarget(null, null, q.take(MAX_LABEL))
             else -> null
         }
     }

@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
                     override fun onError(message: String) {}
                 }
             )
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("MainActivity", e) }
         mapView = MapView(this)
         mapView.onCreate(savedInstanceState)
 
@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
     private fun handleGeoIntent(intent: android.content.Intent?) {
         if (intent?.action != android.content.Intent.ACTION_VIEW) return
         val target = GeoUri.fromIntent(intent) ?: return
-        try { target.toPlace()?.let { AppStorage(this).addRecentPlace(it) } } catch (e: Exception) { }
+        try { target.toPlace()?.let { AppStorage(this).addRecentPlace(it) } } catch (e: Exception) { logIgnored("MainActivity", e) }
         PendingGeo.set(target)
     }
 
