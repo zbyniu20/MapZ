@@ -372,10 +372,9 @@ object RouteApi {
             priority.put(rule("road_class == RESIDENTIAL || urban_density == RESIDENTIAL", "0.45"))
             priority.put(rule("road_class == LIVING_STREET || urban_density == CITY", "0.3"))
         }
-        // "Najszybsza": prowadzimy głównymi drogami, a skróty przez osiedla i ulice podrzędne są mniej opłacalne
-        if (profile == "auto" && extras) {
-            priority.put(rule("road_class == RESIDENTIAL || road_class == LIVING_STREET", "0.7"))
-        }
+        // "Najszybsza": tylko główne drogi. Boczne drogi, wioski i równoległe odcinki (np. stary most obok N99 przy
+        // Balgzandbrug) są mocno zniechęcone, więc trasa schodzi z głównej drogi tylko na dojazd do startu i celu.
+        if (profile == "auto" && extras) FASTEST_RULES.forEach { (cond, k) -> priority.put(rule(cond, k)) }
         // Wszystkie profile: bez ścieżek rowerowych i pieszych, bez parkingów, dojazdów do stacji
         // i dróg prywatnych (tylko gdy cel leży właśnie tam)
         if (extras) {
@@ -387,6 +386,7 @@ object RouteApi {
             if (waypoints.size > 2) body.put("pass_through", true)
             priority.put(rule("road_class == TRACK", "0.02"))
             priority.put(rule("road_access == PRIVATE || road_access == DESTINATION || road_access == DELIVERY", "0.1"))
+            ACCESS_RULES.forEach { (cond, k) -> priority.put(rule(cond, k)) }
         }
         // Unikanie: bardzo mocno zniechęcamy do danych dróg (ale nie blokujemy całkiem,
         // żeby trasa dała się wyznaczyć, jeśli nie ma innego wyjścia)
@@ -971,6 +971,28 @@ object RouteApi {
     } catch (e: Exception) {
         null
     }
+
+    /**
+     * Reguły profilu „Najszybsza” (warunek → mnożnik priorytetu). Sprawdzone na serwerze: trasy dłuższe najwyżej
+     * o ok. 1 minutę, a odcinków bocznymi drogami do kilku kilometrów mniej.
+     */
+    internal val FASTEST_RULES: List<Pair<String, String>> = listOf(
+        "road_class == SECONDARY" to "0.9",
+        "road_class == TERTIARY" to "0.6",
+        "road_class == UNCLASSIFIED" to "0.4",
+        "road_class == RESIDENTIAL || road_class == LIVING_STREET" to "0.3",
+        // Przez wioski i miasta tylko drogą główną
+        "urban_density != RURAL && road_class != MOTORWAY && road_class != TRUNK && road_class != PRIMARY" to "0.8"
+    )
+
+    /**
+     * Zakazy wjazdu (wszystkie profile): drogi z zakazem, tylko dla rolników albo leśne są praktycznie wykluczone
+     * (nie zero, żeby dało się dojechać do celu leżącego właśnie tam), tylko dla klientów: mocno zniechęcone.
+     */
+    internal val ACCESS_RULES: List<Pair<String, String>> = listOf(
+        "road_access == NO || road_access == AGRICULTURAL || road_access == FORESTRY" to "0.01",
+        "road_access == CUSTOMERS" to "0.1"
+    )
 
     private fun rule(condition: String, multiplyBy: String) =
         JSONObject().put("if", condition).put("multiply_by", multiplyBy)
