@@ -1,8 +1,8 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1797184006.6596189,
-    "seen": 1797184024.1946437,
-    "ast_hash": "aa0f82ee83d7b3a839a85909a403d99e",
+    "mtime": 1797184281.9894333,
+    "seen": 1797184297.9141316,
+    "ast_hash": "3d7d14323ee526981f05d080e24d7c6a",
     "semantic_hash": ""
   },
   "build.gradle.kts": {
@@ -168,15 +168,15 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarHud.kt": {
-    "mtime": 1797183603.3198962,
-    "seen": 1797184024.1946776,
-    "ast_hash": "ec41864b6b1e345888cde64457f07e02",
+    "mtime": 1797184106.2094748,
+    "seen": 1797184297.9141634,
+    "ast_hash": "e82a80ad203c618ddfac68852046396b",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarMapRenderer.kt": {
-    "mtime": 1797183917.2771213,
-    "seen": 1797184024.1946864,
-    "ast_hash": "17aa55a00c321acfd03db194a18f729f",
+    "mtime": 1797184072.6636794,
+    "seen": 1797184297.914172,
+    "ast_hash": "665f61c06d57e9cc24f86433f552542c",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Cockpit.kt": {
@@ -1296,9 +1296,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CarCornerRibbon.kt": {
-    "mtime": 1797183917.2751198,
-    "seen": 1797184024.1946728,
-    "ast_hash": "9f2307ce3ba27923604adc80712805f9",
+    "mtime": 1797184106.2094748,
+    "seen": 1797184297.91416,
+    "ast_hash": "4b29cab9ca43c3df081133a753ba7446",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/CornerAhead.kt": {

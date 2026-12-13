@@ -910,7 +910,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val ribbon = CarCornerRibbon(ctx, density).also { it.onLayoutChanged = { overlayDirty = true } }
         // Przy prawej krawędzi widocznego obszaru, nad panelem prędkości; położenie ustawia placeOverlay
         root.addView(ribbon.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END))
+            Gravity.TOP or Gravity.END))
         cornerRibbon = ribbon
         laneRow = lanes
         altCard = alt
@@ -1060,7 +1060,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             il.bottomMargin = lp.bottomMargin
             iv.layoutParams = il
         }
-        // Wstęga zakrętów: przy prawej krawędzi widocznego obszaru, od góry pod atrybucją „i” do panelu prędkości na dole
+        // Wstęga zakrętów: przy prawej krawędzi widocznego obszaru, od góry (pod atrybucją „i”), najbliższy zakręt na górze
         cornerRibbon?.let { rb ->
             val rl = rb.view.layoutParams as? FrameLayout.LayoutParams ?: return@let
             val rightGap = if (area != null && surfaceWidth > 0) surfaceWidth - area.right else 0
@@ -1068,9 +1068,10 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             // Nad dolnym marginesem: ok. 90 dp od dołu widocznego obszaru (kółko prędkości i znak limitu)
             val bottomReserve = (if (area != null && surfaceHeight > 0) surfaceHeight - area.bottom else 0) + margin + (90 * density).toInt()
             rl.rightMargin = rightGap + margin
-            rl.bottomMargin = bottomReserve
+            rl.topMargin = topReserve
+            rl.bottomMargin = 0
             rb.view.layoutParams = rl
-            rb.fitHeight(surfaceHeight - topReserve - bottomReserve)
+            rb.fitHeight(surfaceHeight - topReserve - bottomReserve)   // od góry pod atrybucją; dół zostawia zapas
         }
         // Stos u góry po lewej: karta manewru, pasy, ostrzeżenie o prędkości, pastylka zagrożenia
         topStack?.let { s ->

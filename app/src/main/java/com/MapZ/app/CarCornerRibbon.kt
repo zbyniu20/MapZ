@@ -19,7 +19,7 @@ import kotlin.math.sin
  */
 internal class CarCornerRibbon(private val ctx: Context, private val density: Float) {
     val view = LinearLayout(ctx)
-    private val slots = List(CornerAhead.MAX_SHOWN) { CornerSlot(ctx, density) }   // [0] = najdalszy, ostatni = najbliższy
+    private val slots = List(CornerAhead.MAX_SHOWN) { CornerSlot(ctx, density) }   // [0] = najbliższy (na górze), dalsze niżej
     private var shownKeys: List<Long> = emptyList()
     /** Wywoływane, gdy zmienia się rozmiar lub widoczność (kolizje kamer fotoradarów liczą się z geometrii widoku). */
     var onLayoutChanged: () -> Unit = {}
@@ -36,7 +36,7 @@ internal class CarCornerRibbon(private val ctx: Context, private val density: Fl
     /** Wysokość, jaką wstęga może zająć (px): przy niskim ekranie slot się zmniejsza, żeby cztery się zmieściły. */
     fun fitHeight(availablePx: Int) {
         val need = (CarDims.RIBBON_NEAR_H_DP + 3 * CarDims.RIBBON_H_DP + 4 * CarDims.RIBBON_GAP_DP) * density
-        val sc = if (availablePx > 0) (availablePx / need).coerceIn(0.6f, 1f) else 1f
+        val sc = if (availablePx > 0) (availablePx / need).coerceIn(0.5f, 1f) else 1f
         if (sc != scale) {
             scale = sc
             applySizes()
@@ -45,7 +45,7 @@ internal class CarCornerRibbon(private val ctx: Context, private val density: Fl
 
     private fun applySizes() {
         slots.forEachIndexed { i, s ->
-            val near = i == slots.lastIndex
+            val near = i == 0
             val lp = s.layoutParams as LinearLayout.LayoutParams
             lp.width = ((if (near) CarDims.RIBBON_NEAR_W_DP else CarDims.RIBBON_W_DP) * density * scale).toInt()
             lp.height = ((if (near) CarDims.RIBBON_NEAR_H_DP else CarDims.RIBBON_H_DP) * density * scale).toInt()
@@ -65,22 +65,19 @@ internal class CarCornerRibbon(private val ctx: Context, private val density: Fl
         val pal = CarPalette(light)
         val keys = list.map { it.key }
         val changed = keys != shownKeys
-        // Najbliższy zakręt zawsze w ostatnim slocie, puste sloty (gdy zakrętów mniej niż 4) znikają od góry
-        val offset = slots.size - list.size
-        val prevOffset = slots.size - shownKeys.size
+        // Najbliższy zakręt zawsze w pierwszym slocie (na górze), nowe wchodzą od dołu; puste sloty znikają od dołu
         slots.forEachIndexed { i, slot ->
-            // list jest w kolejności jazdy (najbliższy pierwszy), a slot 0 jest na górze: układ odwrócony
-            val c = list.getOrNull(list.size - 1 - (i - offset)).takeIf { i >= offset }
+            val c = list.getOrNull(i)
             if (c == null) {
                 if (slot.visibility != View.GONE) { slot.visibility = View.GONE; onLayoutChanged() }
                 return@forEachIndexed
             }
             if (slot.visibility != View.VISIBLE) { slot.visibility = View.VISIBLE; onLayoutChanged() }
             // Zakręt, który już był na liście w innym slocie, przesuwa się płynnie ze starego miejsca (bez migania)
-            val prevIdx = shownKeys.indexOf(c.key).let { if (it < 0) -1 else prevOffset + (shownKeys.size - 1 - it) }
+            val prevIdx = shownKeys.indexOf(c.key)
             val newIdx = i
             val keep = changed && prevIdx >= 0 && prevIdx != newIdx
-            slot.bind(c, (c.startM - along).coerceAtLeast(0.0), pal, near = i == slots.lastIndex)
+            slot.bind(c, (c.startM - along).coerceAtLeast(0.0), pal, near = i == 0)
             if (keep) slot.slideFrom((prevIdx - newIdx) * (CarDims.RIBBON_H_DP + CarDims.RIBBON_GAP_DP) * density * scale)
             else if (changed && prevIdx < 0 && shownKeys.isNotEmpty()) slot.fadeIn()
         }
@@ -130,13 +127,14 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
     fun fadeIn() {
         animate().cancel()
         alpha = 0f
-        animate().alpha(1f).setDuration(220).start()
+        translationY = height * 0.5f   // nowy zakręt wchodzi od dołu
+        animate().alpha(1f).translationY(0f).setDuration(220).start()
     }
 
     override fun onDraw(canvas: Canvas) {
         val c = corner ?: return
         val w = width.toFloat(); val h = height.toFloat()
-        val s = if (near) 1f else 0.9f
+        val s = if (near) 1f else 0.67f   // najbliższy zakręt jest 1,5 raza większy: grubość linii skaluje się razem z nim
         // Łuk po lewej stronie slotu, cyfra po prawej, odległość u dołu
         val iconW = w * 0.46f
         val iconH = h * 0.62f
@@ -175,11 +173,11 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
         canvas.drawPath(path, fill)
         // Cyfra ostrości
         digit.color = tone
-        digit.textSize = h * (if (near) 0.52f else 0.48f)
+        digit.textSize = h * 0.5f
         canvas.drawText(c.severity.toString(), w * 0.74f, y0 + iconH * 0.86f, digit)
         // Odległość
         dist.color = textColor
-        dist.textSize = h * (if (near) 0.27f else 0.25f)
+        dist.textSize = h * 0.26f
         canvas.drawText(distText(distanceM), w / 2f, h - h * 0.08f, dist)
     }
 

@@ -126,10 +126,10 @@ internal object CarDims {
     /** Drugorzędny slot pod kartą (pasy, zagrożenie, zakręt albo uwaga): stała wysokość, żeby reszta układu się nie przesuwała. */
     const val SECONDARY_SLOT_HEIGHT_DP = 112
     // Wstęga zakrętów (CarCornerRibbon): slot dalszych zakrętów, slot najbliższego (większy) i odstęp między slotami
-    const val RIBBON_W_DP = 92
-    const val RIBBON_H_DP = 60
-    const val RIBBON_NEAR_W_DP = 104
-    const val RIBBON_NEAR_H_DP = 72
+    const val RIBBON_W_DP = 116
+    const val RIBBON_H_DP = 76
+    const val RIBBON_NEAR_W_DP = 174
+    const val RIBBON_NEAR_H_DP = 114
     const val RIBBON_GAP_DP = 6
 }
 
