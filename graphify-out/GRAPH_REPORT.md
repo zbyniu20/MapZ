@@ -1,17 +1,17 @@
 # Graph Report - MapZ  (2026-12-13)
 
 ## Corpus Check
-- 196 files · ~241,905 words
+- 196 files · ~241,947 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 40 file(s) not represented in the graph (top: .xml 22, .ttf 9, .properties 3)
 
 ## Summary
-- 3871 nodes · 10241 edges · 566 communities (104 shown, 462 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 729 edges (avg confidence: 0.85)
+- 3871 nodes · 10240 edges · 580 communities (95 shown, 485 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 727 edges (avg confidence: 0.85)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f08fc3ff`
+- Built from commit: `3190e929`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -19,7 +19,6 @@
 - MapZ/app/MotoCarApp.kt
 - MotoCarSession
 - CameraGeometryTest
-- MapZ/app/MapScreen.kt
 - MapZ/app/CockpitManeuverIcons.kt
 - Review Focus
 - .updateUnsafe
@@ -31,23 +30,23 @@
 - .nearRoute
 - .build
 - AppStorage
-- MapZ/app/MapLayers.kt
 - VoiceGuide
 - Architecture Overview (CLAUDE.md)
 - AppStorage
 - Composable
-- CarPalette
+- CarHud.kt
 - userErrorText
 - CarMapRenderer
 - AnnouncementPlanner
 - GmNav (default nav skin)
-- CarNavigationSync
+- Intent
 - .build
 - GeoPoint
 - PanelField
 - Licznik „Tarcza” (dolny panel nawigacji, pion)
 - SunTimesTest
 - MapZ/app/Features.kt
+- State
 - .zone
 - CameraLogicTest
 - MapZ/app/Cockpit.kt
@@ -56,22 +55,23 @@
 - ExampleInstrumentedTest.kt
 - steps
 - FreeDriveInfo.kt
-- MapZ/app/CockpitDialogs.kt
-- RouteResult
+- MapZ/app/GmNav.kt
+- RouteApi
 - GmNavigationOverlay
 - OfflineMapsController
 - .finishedNearDestination
 - NavSafetyTest
-- Composable
+- CockpitManeuverIcon
 - PressScaleNode
 - Screen
 - CarLogicTest
 - .createMap
 - MapZ/app/Net.kt
-- motonav/app/Extras.kt
+- MapZ/app/Extras.kt
 - Test
 - Composable
 - GeoPoint
+- motonav/app/MapMath.kt
 - AltitudeFilter
 - CarMapRenderer
 - NavExtras.kt
@@ -87,23 +87,24 @@
 - SpeechQueue
 - NavigationEngine
 - Instruction
-- Composable
+- RouteResult
 - .select
 - MapZ/app/MapMath.kt
-- motonav/app/NavigationEngine.kt
+- motonav/app/ManeuverIcons.kt
 - CameraPlacementTest
 - MapZ/app/SmoothFollower.kt
 - Composable
 - Box
 - MapZ/app/MotoTheme.kt
-- MainActivity
+- MapZ/app/MainActivity.kt
 - .build
 - MapScreen
 - PoiPanel
-- DefaultLifecycleObserver
+- CarNavSync.kt
 - remember
-- MapZ/app/NavigationEngine.kt
+- RouteApiLogicTest
 - TripProgress
+- .handleLocationUnsafe
 - Gpx
 - Test
 - .parse
@@ -111,13 +112,16 @@
 - Screen
 - min
 - OffRouteDetectorTest
+- .update
 - .onCreate
+- CarPalette
 - MapScreen
-- Composable
+- SpeedCamera
 - CockpitManeuverIcons
 - .onLoaded
 - Roundabout
 - FollowerMath
+- CarHazardPill
 - SpeedFilter
 - FastestRulesTest
 - MapZ/app/SmoothFollower.kt
@@ -126,20 +130,21 @@
 - MapStyleTweaks
 - Ride
 - RouteGradient
-- State
+- PanelField
 - Theme.kt
 - .build
-- DrawerItem
-- routeOverlapShare
+- .loadStyle
+- VoiceGuide
 - CarTopCard
 - RouteBubbles
-- Key
+- NavSafety.kt
 - .item
 - motonav/app/Features.kt
 - OfflineRegionObserver
-- FollowMode
+- CameraLogic.kt
 - CurveSeries
 - Gpx
+- .utteranceEnded
 - carFont
 - .search
 - SettingsScreen
@@ -147,18 +152,18 @@
 - Typeface
 - README.md
 - LaneView
-- cockpitPanelShape
+- MapZ/app/MapDialogs.kt
 - MapZ/app/Cockpit.kt
-- FailureKind
+- .onCreate
 - Typeface
 - .lanesFor
 - .toInfo
 - .setOnline
-- MapZ/app/NavForegroundService.kt
-- .search
-- AppIcon
+- .pick
+- .finishedNearDestination
+- UtteranceProgressListener
 - motonav/app/OfflineMaps.kt
-- .start
+- .reroute
 - SearchPurpose
 - SearchPurpose
 - GpxTest
@@ -167,22 +172,27 @@
 - MapZ/app/CockpitFx.kt
 - CarTestModeTest.kt
 - .build
-- NavigationOverlay
+- curveSummaryShort
 - NavView
 - MapStyleTweaks
-- MapZ/app/CarMapRenderer.kt
+- CarHudExtras.kt
 - .bitmap
 - OfflineRegionDeleteCallback
 - OfflineMapsScreen
 - RouteResult
-- .get
+- SpeechOut
+- MotoCarAppService
+- AnnouncementPlanner
 - ListOfflineRegionsCallback
 - .collection
 - SearchCallback
-- OfflineRegion
+- OfflineRegionDeleteCallback
+- .scheduleRetry
+- CameraKind
+- motonav/app/Net.kt
 
 ## God Nodes (most connected - your core abstractions)
-1. `NavSession` - 135 edges
+1. `NavSession` - 134 edges
 2. `CarMapRenderer` - 117 edges
 3. `NavSession` - 71 edges
 4. `GeoPoint` - 69 edges
@@ -194,12 +204,12 @@
 10. `CarMapRenderer` - 42 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `MapScreen()` --calls--> `PanelPrefs`  [INFERRED]
-  app/src/main/java/com/MapZ/app/MapScreen.kt → app/src/main/java/com/MapZ/app/PanelPrefs.kt
 - `CarSearchScreen` --references--> `Job`  [EXTRACTED]
   com/motonav/app/MotoCarApp.kt → app/src/main/java/com/MapZ/app/OfflineMaps.kt
 - `NavForegroundService` --references--> `Job`  [EXTRACTED]
   com/motonav/app/NavForegroundService.kt → app/src/main/java/com/MapZ/app/OfflineMaps.kt
+- `MapScreen()` --calls--> `PanelPrefs`  [INFERRED]
+  app/src/main/java/com/MapZ/app/MapScreen.kt → app/src/main/java/com/MapZ/app/PanelPrefs.kt
 - `NavSession` --references--> `Job`  [EXTRACTED]
   com/motonav/app/NavSession.kt → app/src/main/java/com/MapZ/app/OfflineMaps.kt
 - `MapScreen()` --calls--> `curvinessDots()`  [INFERRED]
@@ -212,11 +222,11 @@
 - **NavSession shared state consumed by phone UI and Android Auto** — claude_navsession, claude_mapscreen, claude_motocarapp, claude_navforegroundservice [EXTRACTED 0.95]
 - **Routing pipeline from server to guidance** — claude_routeapi, claude_routeresult, claude_navigationengine, claude_announcementplanner, claude_curveanalysis [EXTRACTED 0.95]
 
-## Communities (566 total, 462 thin omitted)
+## Communities (580 total, 485 thin omitted)
 
 ### Community 0 - "MapZ/app/MotoCarApp.kt"
-Cohesion: 0.07
-Nodes (5): carDistance(), durationDistanceText(), carDistance(), CarIcons, distanceText()
+Cohesion: 0.08
+Nodes (6): carDistance(), CarIcons, durationDistanceText(), plural(), carDistance(), distanceText()
 
 ### Community 1 - "MotoCarSession"
 Cohesion: 0.15
@@ -226,92 +236,68 @@ Nodes (3): MotoCarAppService, MotoCarSession, DefaultLifecycleObserver
 Cohesion: 0.27
 Nodes (3): CameraGeometry, Nearest, CameraGeometryTest
 
-### Community 3 - "MapZ/app/MapScreen.kt"
-Cohesion: 0.05
-Nodes (3): KeepScreenOn(), rememberHourNow(), rememberMinuteNow()
-
-### Community 4 - "MapZ/app/CockpitManeuverIcons.kt"
-Cohesion: 0.19
-Nodes (4): SpeedGauge(), enterMotion(), MotionTokens, enterMotion()
-
 ### Community 5 - "Review Focus"
 Cohesion: 0.29
 Nodes (6): Global Constraints, Licznik „Tarcza” Implementation Plan, Review Focus, Task 1: Parametry tachometru, Task 2: Tarcza i nowy układ panelu (pion), Task 3: Stroić i przejść stany na telefonie
-
-### Community 6 - ".updateUnsafe"
-Cohesion: 0.19
-Nodes (3): NightSignals, rampZoomCap(), roundaboutZoomCap()
 
 ### Community 7 - "NavSession"
 Cohesion: 0.08
 Nodes (4): TrafficIncident, AnnouncementPlanner, NavSession, AppSettings
 
 ### Community 8 - "MapZ/app/MapDrawer.kt"
-Cohesion: 0.18
-Nodes (4): SplashIntro(), DrawerItem(), MapDrawerContent(), MapZMark()
+Cohesion: 0.10
+Nodes (9): DrawerItem(), DrawerSection(), MapDrawerContent(), MapZMark(), ManeuverIcon(), SplashIntro(), DrawerItem(), MapDrawerContent() (+1 more)
 
 ### Community 13 - ".nearRoute"
 Cohesion: 0.33
 Nodes (3): RoutePoi, RoutePoiSearch, RoutePoiSearchTest
 
 ### Community 14 - ".build"
-Cohesion: 0.20
-Nodes (9): CarDestinationScreen, CarFavoritesScreen, CarFuelScreen, CarRecentRoutesScreen, CarRoutePreviewScreen, CarSearchScreen, listLimit(), NavCarScreen (+1 more)
+Cohesion: 0.18
+Nodes (10): CarDestinationScreen, CarFavoritesScreen, CarFuelScreen, CarIcons, CarRecentRoutesScreen, CarRoutePreviewScreen, CarSearchScreen, listLimit() (+2 more)
 
 ### Community 16 - "AppStorage"
-Cohesion: 0.19
+Cohesion: 0.15
 Nodes (5): routeKey(), ActiveNav, AppStorage, SavedRoute, Waypoint
-
-### Community 19 - "VoiceGuide"
-Cohesion: 0.06
-Nodes (5): SpeechOut, VoiceGuide, UtteranceProgressListener, VoiceGuide, UtteranceProgressListener
 
 ### Community 20 - "Architecture Overview (CLAUDE.md)"
 Cohesion: 0.09
 Nodes (23): Android Auto support, AnnouncementPlanner, CarBridge (dead stub), CarMapRenderer, CurveProfile / CurveStrip / RouteGradient, MainActivity, ManeuverIcons.kt / NavText.kt (parseInstruction), MapLayers (+15 more)
 
 ### Community 21 - "AppStorage"
-Cohesion: 0.15
-Nodes (5): PlaceSearch, AppStorage, Place, SavedRoute, Waypoint
+Cohesion: 0.14
+Nodes (6): RecentTiles(), PlaceSearch, AppStorage, Place, SavedRoute, Waypoint
 
 ### Community 22 - "Composable"
-Cohesion: 0.28
-Nodes (19): CardRow(), EmptyInfo(), formatDuration(), formatKm(), itemsUnique(), PlaceRow(), profileLabel(), ProfilePill() (+11 more)
+Cohesion: 0.31
+Nodes (18): CardRow(), EmptyInfo(), formatDuration(), formatKm(), itemsUnique(), PlaceRow(), profileLabel(), RecentPlacesScreen() (+10 more)
 
-### Community 25 - "CarPalette"
-Cohesion: 0.16
-Nodes (11): argb(), CarCurveCard, CarDims, CarPalette, carPanel(), carPanelBackground(), CarTripPanel, rgb() (+3 more)
+### Community 25 - "CarHud.kt"
+Cohesion: 0.20
+Nodes (6): argb(), CarCurveCard, CarDims, ShapeView, SpeedGaugeView, TurnRingView
 
 ### Community 26 - "userErrorText"
-Cohesion: 0.14
-Nodes (10): RouteServerException, ServerErrorKind, MONTHLY_CAP, RATE_LIMIT, UNAVAILABLE, TomTomSearch, looksTechnical(), TomTomHttpException (+2 more)
+Cohesion: 0.20
+Nodes (5): TomTomSearch, looksTechnical(), TomTomHttpException, userErrorText(), UserErrorsTest
 
 ### Community 33 - "GmNav (default nav skin)"
 Cohesion: 0.25
 Nodes (7): ClassicNav, Cockpit*.kt HUD files, Extras.kt (TomTom traffic), Features.kt (POI, elevation, lane assist, RideStore), GmNav (default nav skin), Storage.kt (AppStorage, AppSettings), TomTomSearch.kt / PlaceSearch.kt
 
-### Community 34 - "CarNavigationSync"
-Cohesion: 0.15
-Nodes (3): CarNavigationSync, MotoCarAppService, MotoCarSession
-
 ### Community 36 - ".build"
-Cohesion: 0.13
-Nodes (16): CarDestinationScreen, CarDiagnosticsScreen, CarFavoritesScreen, CarFuelScreen, CarLoopScreen, CarPoiCategoryScreen, CarPoiResultsScreen, CarRecentRoutesScreen (+8 more)
+Cohesion: 0.15
+Nodes (14): CarDestinationScreen, CarDiagnosticsScreen, CarFavoritesScreen, CarFuelScreen, CarLoopScreen, CarPoiCategoryScreen, CarPoiResultsScreen, CarRecentRoutesScreen (+6 more)
 
 ### Community 38 - "GeoPoint"
-Cohesion: 0.14
-Nodes (10): BeaconPlacement, rideCurviness(), Geo, GeoPoint, Match, OffRouteDecision, NONE, REROUTE (+2 more)
-
-### Community 39 - "PanelField"
-Cohesion: 0.12
-Nodes (9): PanelField, BATTERY, CLOCK, GPS, TRIP, PanelInfo, PanelPrefs, PanelPrefsLogic (+1 more)
+Cohesion: 0.09
+Nodes (14): BeaconPlacement, rideCurviness(), Curve, Geo, GeoPoint, Match, NavProgress, OffRouteDecision (+6 more)
 
 ### Community 40 - "Licznik „Tarcza” (dolny panel nawigacji, pion)"
 Cohesion: 0.20
 Nodes (9): Cele, Kamera i wysokość, Licznik „Tarcza” (dolny panel nawigacji, pion), Moje decyzje (do sprawdzenia), Nie-cele i anty-cele, Po co, Podejścia, które rozważyłem, Test (+1 more)
 
 ### Community 43 - "MapZ/app/Features.kt"
-Cohesion: 0.18
+Cohesion: 0.16
 Nodes (11): climbOf(), Curviness, curvinessOf(), ElevationService, overpass(), overpassFast(), overpassHostLabel(), overpassOne() (+3 more)
 
 ### Community 45 - ".zone"
@@ -319,20 +305,16 @@ Cohesion: 0.18
 Nodes (7): SpeedZone, NONE, OK, OVER, WARN, SpeedZones, SpeedZoneTest
 
 ### Community 47 - "CameraLogicTest"
-Cohesion: 0.10
-Nodes (3): RouteCompare, ZoomFilter, CameraLogicTest
+Cohesion: 0.13
+Nodes (3): CameraReturn, ZoomFilter, CameraLogicTest
 
 ### Community 48 - "MapZ/app/Cockpit.kt"
-Cohesion: 0.24
-Nodes (4): curvyColor(), curvySegments(), rideCurveCount(), RideShare
+Cohesion: 0.29
+Nodes (5): curvyColor(), curvySegments(), rideCurveCount(), rideCurviness(), RideShare
 
 ### Community 54 - "Build & Test Guidance"
 Cohesion: 0.67
 Nodes (3): Gradle build and test commands, CLAUDE.md (MapZ guidance), MapZ / MotoNav app
-
-### Community 56 - "NavSession"
-Cohesion: 0.08
-Nodes (4): logIgnored(), variableFamily(), NavSession, Utterance
 
 ### Community 60 - "steps"
 Cohesion: 0.11
@@ -342,81 +324,77 @@ Nodes (18): runs-on, steps, jobs, build, name, on, pull_request, push (+10 more)
 Cohesion: 0.14
 Nodes (9): FreeDriveLimitSource, PlaceCandidate, RoadCandidate, RoadPicker, trailGpx(), readFreeDriveMap(), FreeDriveLimitSign(), FreeDrivePanel() (+1 more)
 
-### Community 77 - "MapZ/app/CockpitDialogs.kt"
-Cohesion: 0.17
-Nodes (4): FuelStopConfirmDialog(), RecordingDoneDialog(), RecordingStat(), ResumeNavigationDialog()
+### Community 77 - "MapZ/app/GmNav.kt"
+Cohesion: 0.12
+Nodes (11): CockpitStartButton(), CurveLayout, CurveStrip(), normalizeShape(), RecSpeedBadge(), ShapeNorm, SpeedGauge(), ClassicColors (+3 more)
 
-### Community 80 - "RouteResult"
-Cohesion: 0.20
-Nodes (3): RouteOptionsDialog(), AvoidOptions, RouteApi
+### Community 80 - "RouteApi"
+Cohesion: 0.10
+Nodes (12): AvoidOptions, FailureKind, MONTHLY_CAP, NO_NETWORK, OTHER, SERVER_BUSY, RouteApi, RouteServerException (+4 more)
 
 ### Community 82 - "GmNavigationOverlay"
-Cohesion: 0.17
-Nodes (16): AltitudeChip(), CockpitTurnCard(), GmColors, GmNavigationOverlay(), GmOutlinedCircle(), GmPalette, LandscapeCockpit(), rememberStopConfirm() (+8 more)
+Cohesion: 0.21
+Nodes (18): AltitudeChip(), CockpitTurnCard(), GmColors, GmNavigationOverlay(), GmOutlinedCircle(), GmPalette, GmRoundButton(), LandscapeCockpit() (+10 more)
 
 ### Community 85 - "NavSafetyTest"
-Cohesion: 0.12
-Nodes (8): acceptsResultFor(), crashSafeScope(), needsHideSchedule(), resumeStampStale(), shouldCancelRerouteWhenOffline(), withoutRouteExtras(), writeTextAtomically(), NavSafetyTest
-
-### Community 88 - "Composable"
-Cohesion: 0.15
-Nodes (21): DirectionsSheet(), DirectionsTop(), Box, RequestStartupPermissions(), BottomPanel(), BrowseTop(), ChipButton(), CockpitOutlineButton() (+13 more)
+Cohesion: 0.16
+Nodes (5): needsHideSchedule(), resumeStampStale(), writeTextAtomically(), offlineDeleteMessage(), NavSafetyTest
 
 ### Community 90 - "Screen"
 Cohesion: 0.18
 Nodes (11): Screen, LIBRARY, MAP, OFFLINE, RECENT_PLACES, RECENT_ROUTES, RIDE_DETAIL, RIDES (+3 more)
 
 ### Community 91 - "CarLogicTest"
-Cohesion: 0.10
+Cohesion: 0.11
 Nodes (6): CarNight, CarStatusPicker, FrameMotionGate, MessageFader, TripUpdateGate, CarLogicTest
 
-### Community 94 - ".createMap"
-Cohesion: 0.11
-Nodes (3): CarMapRecovery, carPixelRatioFor(), FreeDriveInfo
-
 ### Community 95 - "MapZ/app/Net.kt"
-Cohesion: 0.16
-Nodes (4): await(), Callback, Net, Net
+Cohesion: 0.21
+Nodes (3): await(), Callback, Net
 
-### Community 96 - "motonav/app/Extras.kt"
-Cohesion: 0.13
-Nodes (11): CameraKind, FIXED, SECTION_END, SECTION_START, CameraSearch, curveSummaryShort(), fuelErrorText(), SpeedCamera (+3 more)
+### Community 96 - "MapZ/app/Extras.kt"
+Cohesion: 0.07
+Nodes (16): fuelErrorText(), WeatherPoint, WeatherService, CameraKind, FIXED, SECTION_END, SECTION_START, CameraSearch (+8 more)
 
 ### Community 98 - "Test"
 Cohesion: 0.12
 Nodes (7): InstructionParts, parseInstruction(), rampKind(), splitInstruction(), laneJunctionZoom(), roadClassZoom(), MapMathTest
 
 ### Community 99 - "Composable"
-Cohesion: 0.11
-Nodes (21): CockpitEmptyState(), CockpitSkeletonPanel(), CockpitSkeletonRows(), AltRouteCard(), BackButton(), CategoryChips(), dateText(), ElevationChart() (+13 more)
+Cohesion: 0.07
+Nodes (40): CockpitEmptyState(), CockpitSkeletonPanel(), CockpitSkeletonRows(), DirectionsSheet(), DirectionsTop(), AltRouteCard(), BackButton(), CategoryChips() (+32 more)
+
+### Community 101 - "motonav/app/MapMath.kt"
+Cohesion: 0.12
+Nodes (4): MapLayers, MapHelpers, routeWidth(), ZoomHysteresis
 
 ### Community 102 - "AltitudeFilter"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (4): AltitudeFilter, pressureAltitudeM(), AltitudeFilterTest, ContrastTest
 
 ### Community 109 - "NavExtras.kt"
-Cohesion: 0.24
-Nodes (10): EdgeState, NO_GPS, NO_NET, REROUTING, EdgeStateGlyph(), NavExtras, NavStatusBanners(), NorthToggleButton() (+2 more)
+Cohesion: 0.16
+Nodes (11): EdgeState, NO_GPS, NO_NET, REROUTING, EdgeStateGlyph(), NavExtras, NavStatusBanners(), NorthToggleButton() (+3 more)
 
 ### Community 196 - "Place"
-Cohesion: 0.22
-Nodes (3): PlaceSearch, placeKey(), Place
+Cohesion: 0.21
+Nodes (4): PlaceSearch, placeKey(), Place, CombinedSearch
 
 ### Community 197 - "GeoPoint"
-Cohesion: 0.11
-Nodes (8): geometryOnRoute(), samplePointsAlong(), GeoPoint, RouteResult, SpeedInterval, AvoidOptions, RouteApi, RouteBubbles
+Cohesion: 0.12
+Nodes (5): GeoPoint, SpeedInterval, AvoidOptions, RouteApi, RouteBubbles
 
 ### Community 198 - "LaneHintTest"
 Cohesion: 0.24
 Nodes (4): Lane, laneHint(), laneHintOrAny(), LaneHintTest
 
 ### Community 199 - "GmNavigationOverlay"
-Cohesion: 0.11
-Nodes (29): ClassicManeuverCard(), ClassicNavigationOverlay(), turnSide(), CurvePoint, CurveStrip(), RecSpeedBadge(), Lane, AltRouteCard() (+21 more)
+Cohesion: 0.10
+Nodes (31): ClassicManeuverCard(), ClassicNavigationOverlay(), turnSide(), CurvePoint, CurveStrip(), RecSpeedBadge(), Lane, AltRouteCard() (+23 more)
 
 ### Community 201 - "RoadPlaqueView"
-Cohesion: 0.12
-Nodes (14): RoadPlaqueView, RoadPlaque(), RoadRef, RoadRefInfo, RoadRefKind, EURO, MOTORWAY, NATIONAL (+6 more)
+Cohesion: 0.11
+Nodes (15): RoadPlaqueView, RoadPlaque(), SpeedSign(), RoadRef, RoadRefInfo, RoadRefKind, EURO, MOTORWAY (+7 more)
 
 ### Community 204 - "PoiSearch"
 Cohesion: 0.12
@@ -431,71 +409,67 @@ Cohesion: 0.14
 Nodes (7): Item, Offer, DROPPED, INTERRUPT, QUEUED, SpeechQueue, SpeechQueueTest
 
 ### Community 208 - "NavigationEngine"
-Cohesion: 0.09
-Nodes (11): Cache, CurveProfile, CurveSeries, simplifyShape(), Curve, Geo, Instruction, Match (+3 more)
+Cohesion: 0.11
+Nodes (10): CurveSeries, FuelSearch, FuelStation, Curve, Geo, Match, NavigationEngine, RouteResult (+2 more)
 
 ### Community 209 - "Instruction"
 Cohesion: 0.26
 Nodes (5): beaconDistanceRounded(), beaconDistanceText(), beaconStreetOf(), Instruction, BeaconTextTest
 
-### Community 210 - "Composable"
-Cohesion: 0.19
-Nodes (14): CockpitBadge(), CockpitCardRow(), CockpitDialog(), CockpitDivider(), CockpitGhostButton(), CockpitProgressRow(), CockpitRow(), CockpitSectionLabel() (+6 more)
+### Community 210 - "RouteResult"
+Cohesion: 0.11
+Nodes (19): CockpitBadge(), CockpitCardRow(), CockpitDialog(), CockpitDivider(), CockpitGhostButton(), CockpitProgressRow(), CockpitRow(), CockpitSectionLabel() (+11 more)
 
 ### Community 211 - ".select"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (7): Osm, RoadHazard, RoadHazardKind, LEVEL_CROSSING, SCHOOL, RoadHazardSearch, RoadHazardsTest
 
 ### Community 213 - "MapZ/app/MapMath.kt"
-Cohesion: 0.09
-Nodes (6): MapHelpers, routeWidth(), ZoomHysteresis, MapHelpers, routeWidth(), ZoomHysteresis
+Cohesion: 0.19
+Nodes (3): MapHelpers, routeWidth(), ZoomHysteresis
 
 ### Community 216 - "CameraPlacementTest"
-Cohesion: 0.21
+Cohesion: 0.16
 Nodes (3): Box, CameraPlacement, CameraPlacementTest
 
 ### Community 217 - "MapZ/app/SmoothFollower.kt"
-Cohesion: 0.27
-Nodes (3): FollowFrame, FrameGate, SmoothFollower
+Cohesion: 0.23
+Nodes (4): FollowFrame, FrameGate, navTilt(), SmoothFollower
 
 ### Community 219 - "Composable"
-Cohesion: 0.24
-Nodes (20): durationDistanceText(), EmptyInfo(), formatDuration(), formatKm(), OfflineMapsScreen(), OfflineOption(), PlaceRow(), ProfilePill() (+12 more)
+Cohesion: 0.29
+Nodes (17): EmptyInfo(), OfflineMapsScreen(), OfflineOption(), PlaceRow(), ProfilePill(), RecentPlacesScreen(), RecentRoutesScreen(), RoundIcon() (+9 more)
 
 ### Community 220 - "Box"
-Cohesion: 0.07
-Nodes (19): CameraTile, Cache, CameraKind, FIXED, SECTION_END, SECTION_START, CameraSearch, curveSummaryShort() (+11 more)
+Cohesion: 0.29
+Nodes (4): Box, Cache, CameraSearch, Result
 
 ### Community 221 - "MapZ/app/MotoTheme.kt"
-Cohesion: 0.12
-Nodes (9): amberScheme(), Cockpit, CockpitMode, CockpitPalette, cockpitTypography(), MotoTheme(), ThemeState, Cockpit (+1 more)
+Cohesion: 0.10
+Nodes (13): amberScheme(), ChamferShape, Cockpit, CockpitMode, CockpitPalette, cockpitPanelShape(), CockpitShape, cockpitTypography() (+5 more)
 
-### Community 222 - "MainActivity"
-Cohesion: 0.11
-Nodes (4): MainActivity, FileSourceCallback, MotoTheme(), SplashIntro()
+### Community 222 - "MapZ/app/MainActivity.kt"
+Cohesion: 0.07
+Nodes (3): MainActivity, FileSourceCallback, MainActivity
 
 ### Community 224 - "MapScreen"
-Cohesion: 0.16
-Nodes (9): FuelStopConfirmDialog(), RecordingDoneDialog(), MapScreen(), roadClassZoom(), variantLineColor(), DirectionsTop(), FuelStrip(), rememberInBackground() (+1 more)
+Cohesion: 0.12
+Nodes (24): CockpitCardRow(), simplifyShape(), BackButton(), dateText(), ElevationChart(), FeatureTopBar(), LibraryScreen(), RideDetailScreen() (+16 more)
 
 ### Community 225 - "PoiPanel"
 Cohesion: 0.11
-Nodes (31): CockpitStartButton(), CockpitBadge(), CockpitDialog(), CockpitDivider(), CockpitGhostButton(), CockpitProgressRow(), CockpitRow(), CockpitSectionLabel() (+23 more)
+Nodes (27): CockpitStartButton(), CockpitBadge(), CockpitDialog(), CockpitDivider(), CockpitGhostButton(), CockpitProgressRow(), CockpitRow(), CockpitSectionLabel() (+19 more)
 
 ### Community 227 - "remember"
-Cohesion: 0.15
-Nodes (4): NavFitText(), numberWithUnit(), rememberInBackground(), ClassicColors
-
-### Community 228 - "MapZ/app/NavigationEngine.kt"
-Cohesion: 0.16
-Nodes (6): AnnouncementPlanner, Curve, NavProgress, Sign, SpeedInterval, RouteApiLogicTest
+Cohesion: 0.18
+Nodes (3): NavFitText(), numberWithUnit(), rememberInBackground()
 
 ### Community 234 - ".parse"
-Cohesion: 0.08
-Nodes (6): GeoTarget, GeoUri, PendingGeo, MainActivity, FileSourceCallback, GeoUriTest
+Cohesion: 0.07
+Nodes (9): GeoTarget, GeoUri, PendingGeo, NetworkCallback, NavForegroundService, NotifContent, Stat(), TripSummaryCard() (+1 more)
 
 ### Community 235 - "SavedStateCodec.kt"
-Cohesion: 0.25
+Cohesion: 0.23
 Nodes (5): decodePlace(), decodeWaypoint(), encodePlace(), encodeWaypoint(), SavedStateCodecTest
 
 ### Community 236 - "Screen"
@@ -503,32 +477,32 @@ Cohesion: 0.18
 Nodes (11): Screen, LIBRARY, MAP, OFFLINE, RECENT_PLACES, RECENT_ROUTES, RIDE_DETAIL, RIDES (+3 more)
 
 ### Community 238 - "min"
-Cohesion: 0.18
-Nodes (4): Cache, CurvePoint, CurveProfile, FarRouteCtx
+Cohesion: 0.13
+Nodes (6): Cache, CurvePoint, CurveProfile, FarRouteCtx, Cache, CurveProfile
+
+### Community 243 - "CarPalette"
+Cohesion: 0.27
+Nodes (5): CarPalette, carPanel(), carPanelBackground(), CarTripPanel, rgb()
 
 ### Community 244 - "MapScreen"
-Cohesion: 0.13
-Nodes (8): PhoneZoom, FollowInputs, MapScreen(), NetworkCallback, MapUiState, motionEnter(), motionExit(), motionResize()
-
-### Community 245 - "Composable"
-Cohesion: 0.22
-Nodes (14): rideCurviness(), CockpitCardRow(), Curviness, BackButton(), dateText(), ElevationChart(), FeatureTopBar(), LibraryScreen() (+6 more)
+Cohesion: 0.11
+Nodes (13): PhoneZoom, FollowInputs, MapScreen(), MapUiState, KeepScreenOn(), rememberHourNow(), rememberMinuteNow(), RequestStartupPermissions() (+5 more)
 
 ### Community 246 - "CockpitManeuverIcons"
 Cohesion: 0.28
 Nodes (3): CockpitManeuverIcons, Parsed, Shape
 
 ### Community 247 - ".onLoaded"
-Cohesion: 0.31
+Cohesion: 0.27
 Nodes (3): Group, Info, OfflineArea
 
-### Community 254 - "MapZ/app/SmoothFollower.kt"
-Cohesion: 0.12
-Nodes (5): CameraReturn, navTilt(), FollowFrame, FrameGate, SmoothFollower
+### Community 250 - "CarHazardPill"
+Cohesion: 0.21
+Nodes (6): BadgeKind, CAMERA, DOT, WARNING, BadgeView, CarHazardPill
 
-### Community 259 - "Test"
-Cohesion: 0.15
-Nodes (4): EtaTracker, CurveSummaryTextTest, EtaTrackerTest, NavTuningArrivalTest
+### Community 254 - "MapZ/app/SmoothFollower.kt"
+Cohesion: 0.19
+Nodes (3): FollowFrame, FrameGate, SmoothFollower
 
 ### Community 260 - "MapStyleTweaks"
 Cohesion: 0.31
@@ -542,25 +516,25 @@ Nodes (3): Ride, RidePoint, RideStore
 Cohesion: 0.15
 Nodes (3): RouteGradient, RouteNear, RouteNearTest
 
-### Community 265 - "State"
-Cohesion: 0.33
-Nodes (4): FuelSearch, FuelStation, AltOffer, State
+### Community 265 - "PanelField"
+Cohesion: 0.21
+Nodes (7): PanelField, BATTERY, CLOCK, GPS, TRIP, PanelInfo, PanelPrefs
 
-### Community 269 - "DrawerItem"
-Cohesion: 0.43
-Nodes (4): DrawerItem(), DrawerSection(), MapDrawerContent(), MapZMark()
+### Community 276 - "NavSafety.kt"
+Cohesion: 0.22
+Nodes (4): acceptsResultFor(), crashSafeScope(), shouldCancelRerouteWhenOffline(), withoutRouteExtras()
 
 ### Community 279 - "motonav/app/Features.kt"
 Cohesion: 0.08
-Nodes (17): climbOf(), curvinessDots(), curvinessOf(), distToSegment(), ElevationService, LaneAssist, overpass(), overpassFast() (+9 more)
+Nodes (24): climbOf(), Curviness, curvinessDots(), curvinessOf(), distToSegment(), ElevationService, LaneAssist, overpass() (+16 more)
 
-### Community 282 - "FollowMode"
-Cohesion: 0.25
-Nodes (4): FollowMode, HEADING, NORTH_UP, OFF
+### Community 282 - "CameraLogic.kt"
+Cohesion: 0.13
+Nodes (5): FollowMode, HEADING, NORTH_UP, OFF, RouteCompare
 
 ### Community 291 - "carFont"
-Cohesion: 0.18
-Nodes (5): carFont(), CarIdlePanel, CarStationPrompt, CarAltOfferCard, LimitSignView
+Cohesion: 0.25
+Nodes (4): carFont(), CarIdlePanel, CarStationPrompt, CarAltOfferCard
 
 ### Community 295 - "SettingsScreen"
 Cohesion: 0.32
@@ -570,29 +544,29 @@ Nodes (6): groupOpen(), SettingsGroupHeader(), SettingsScreen(), SettingSwitch()
 Cohesion: 0.24
 Nodes (5): LaneView, drawLaneArrow(), Head, LaneArrowShape, Shape
 
-### Community 303 - "cockpitPanelShape"
-Cohesion: 0.33
-Nodes (7): GmRoundButton(), RecordButton(), ChamferShape, cockpitPanelShape(), cockpitRoundShape(), CockpitShape, HintBox()
+### Community 303 - "MapZ/app/MapDialogs.kt"
+Cohesion: 0.39
+Nodes (4): FuelStopConfirmDialog(), RecordingDoneDialog(), RecordingStat(), ResumeNavigationDialog()
 
 ### Community 307 - "MapZ/app/Cockpit.kt"
-Cohesion: 0.27
+Cohesion: 0.22
 Nodes (5): curvyColor(), curvySegments(), rideCurveCount(), RideShare, simplifyShape()
 
-### Community 316 - "FailureKind"
-Cohesion: 0.29
-Nodes (5): FailureKind, MONTHLY_CAP, NO_NETWORK, OTHER, SERVER_BUSY
+### Community 316 - ".onCreate"
+Cohesion: 0.25
+Nodes (3): FileSourceCallback, MotoTheme(), SplashIntro()
 
-### Community 337 - "MapZ/app/NavForegroundService.kt"
-Cohesion: 0.07
-Nodes (7): CarAlert, CarAlertPicker, CarHostAlerts, NavForegroundService, NotifContent, arrivalClock(), CarAlertPickerTest
+### Community 337 - ".pick"
+Cohesion: 0.26
+Nodes (4): CarAlert, CarAlertPicker, CarHostAlerts, CarAlertPickerTest
 
 ### Community 439 - "motonav/app/OfflineMaps.kt"
-Cohesion: 0.19
+Cohesion: 0.22
 Nodes (4): OfflineArea, OfflineMapsController, CreateOfflineRegionCallback, OfflineRegionObserver
 
-### Community 442 - ".start"
-Cohesion: 0.15
-Nodes (7): TrafficIncident, AltOffer, Prepared, Remapped, State, TripSummary, AppSettings
+### Community 442 - ".reroute"
+Cohesion: 0.14
+Nodes (3): TrafficIncident, Prepared, Remapped
 
 ### Community 446 - "SearchPurpose"
 Cohesion: 0.33
@@ -607,48 +581,48 @@ Cohesion: 0.33
 Nodes (6): CarStatusBanner, CarBanner, CarBannerKind, MESSAGE, NO_GPS, OFFLINE
 
 ### Community 464 - "MapZ/app/CockpitFx.kt"
-Cohesion: 0.07
-Nodes (27): CockpitStartButton(), AuroraShader, chamferPath(), cockpitAurora(), cockpitDepth(), cockpitEdgeLight(), cockpitShadow(), CockpitSpeedGauge() (+19 more)
+Cohesion: 0.09
+Nodes (19): AuroraShader, chamferPath(), cockpitAurora(), cockpitDepth(), cockpitEdgeLight(), cockpitShadow(), CockpitSpeedGauge(), cockpitTripLine() (+11 more)
 
-### Community 483 - "NavView"
-Cohesion: 0.14
-Nodes (3): NavView, Stat(), TripSummaryCard()
+### Community 481 - "curveSummaryShort"
+Cohesion: 0.40
+Nodes (3): curveSummaryShort(), curveSummaryText(), CurveSummaryTextTest
 
 ### Community 484 - "MapStyleTweaks"
-Cohesion: 0.22
+Cohesion: 0.23
 Nodes (3): MapStyleTweaks, Palette, TrafficLayer
 
-### Community 485 - "MapZ/app/CarMapRenderer.kt"
-Cohesion: 0.11
-Nodes (8): BadgeKind, CAMERA, DOT, WARNING, BadgeView, CarHazardPill, CarLaneRow, EdgeGlowView
-
-### Community 489 - "OfflineMapsScreen"
-Cohesion: 0.50
-Nodes (3): offlineDeleteMessage(), OfflineMapsScreen(), OfflineOption()
+### Community 485 - "CarHudExtras.kt"
+Cohesion: 0.19
+Nodes (3): CarLaneRow, EdgeGlowView, LimitSignView
 
 ### Community 493 - "RouteResult"
-Cohesion: 0.23
-Nodes (5): RouteResult, Item, NdwHazards, Key, RouteCalcCache
+Cohesion: 0.16
+Nodes (7): RouteResult, Item, NdwHazards, Key, RouteCalcCache, Key, RouteCalcCache
+
+### Community 569 - "CameraKind"
+Cohesion: 0.50
+Nodes (4): CameraKind, FIXED, SECTION_END, SECTION_START
 
 ## Knowledge Gaps
-- **115 isolated node(s):** `MAP`, `SEARCH`, `SAVED`, `RECENT_ROUTES`, `RECENT_PLACES` (+110 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 800 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **462 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **115 isolated node(s):** `NO_GPS`, `NO_NET`, `REROUTING`, `EURO`, `MOTORWAY` (+110 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 797 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **485 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `NavSession` connect `NavSession` to `Test`, `.updateUnsafe`, `NavSessionInstrumentedTest`, `.build`, `AppStorage`, `VoiceGuide`, `CarMapRenderer`, `carFont`, `GeoPoint`, `.checkHazards`, `.start`, `.setOnline`, `MapZ/app/NavForegroundService.kt`, `Instruction`, `OfflineMapsController`, `NavSafetyTest`, `.build`, `.createMap`, `MapZ/app/CarMapRenderer.kt`, `AltitudeFilter`, `.onFix`, `MapZ/app/NavSession.kt`, `.update`, `SpeedFilter`?**
-  _High betweenness centrality (0.109) - this node is a cross-community bridge._
+- **Why does `CarMapRenderer` connect `CarMapRenderer` to `.updateUnsafe`, `.loadStyle`, `AppStorage`, `MapZ/app/MapLayers.kt`, `CarTopCard`, `CarHud.kt`, `Intent`, `carFont`, `.build`, `.search`, `GeoPoint`, `.scheduleRetry`, `NavSession`, `CarBanner`, `FreeDriveInfo.kt`, `MapLibreMap`, `Instruction`, `RouteResult`, `CarLogicTest`, `.build`, `.createMap`, `CarNavSync.kt`, `GeoPoint`, `CarHudExtras.kt`, `.update`, `CarPalette`, `SpeedCamera`, `CarHazardPill`?**
+  _High betweenness centrality (0.085) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `NavSession` (e.g. with `AltitudeFilter` and `EtaTracker`) actually correct?**
   _`NavSession` has 5 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `MAP`, `SEARCH`, `SAVED` to the rest of the system?**
+- **What connects `NO_GPS`, `NO_NET`, `REROUTING` to the rest of the system?**
   _115 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `MapZ/app/MotoCarApp.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.07293868921775898 - nodes in this community are weakly interconnected._
-- **Why does `CarMapRenderer` connect `CarMapRenderer` to `MapZ/app/MotoCarApp.kt`, `.updateUnsafe`, `AppStorage`, `MapZ/app/MapLayers.kt`, `CarTopCard`, `CarPalette`, `CarNavigationSync`, `carFont`, `.build`, `GeoPoint`, `NavSession`, `.start`, `CarBanner`, `FreeDriveInfo.kt`, `MapLibreMap`, `Instruction`, `CarLogicTest`, `Box`, `.build`, `.createMap`, `GeoPoint`, `MapZ/app/CarMapRenderer.kt`?**
-  _High betweenness centrality (0.084) - this node is a cross-community bridge._
+  _Cohesion score 0.08258258258258258 - nodes in this community are weakly interconnected._
+- **Why does `NavSession` connect `NavSession` to `Test`, `.updateUnsafe`, `NavSessionInstrumentedTest`, `.build`, `AppStorage`, `NavSafety.kt`, `CarMapRenderer`, `GeoPoint`, `State`, `.reroute`, `.setOnline`, `.pick`, `Instruction`, `OfflineMapsController`, `.build`, `MapZ/app/MotoTheme.kt`, `.createMap`, `CarNavSync.kt`, `CarHudExtras.kt`, `AltitudeFilter`, `.handleLocationUnsafe`, `MapZ/app/NavForegroundService.kt`, `.update`, `SpeechOut`, `CarPalette`, `CarHazardPill`, `SpeedFilter`?**
+  _High betweenness centrality (0.079) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `CarMapRenderer` (e.g. with `BeaconPlacement` and `FrameMotionGate`) actually correct?**
   _`CarMapRenderer` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **Should `MapZ/app/MapScreen.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.049689440993788817 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.051577152600170505 - nodes in this community are weakly interconnected._

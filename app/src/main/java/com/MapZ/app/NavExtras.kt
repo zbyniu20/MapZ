@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -136,8 +137,8 @@ fun NorthToggleButton(extras: NavExtras, size: Int, buttonColor: Color, iconColo
 fun SkipStopChip(extras: NavExtras, color: Color, textColor: Color, outline: Color) {
     val skip = extras.onSkipStop ?: return
     Surface(onClick = skip, shape = CockpitShape.Pill, color = color, shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, outline)) {
-        Row(modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        border = BorderStroke(1.dp, outline), modifier = Modifier.heightIn(min = 56.dp)) {
+        Row(modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Pomiń przystanek", color = textColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
     }

@@ -1,8 +1,8 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1797180445.6658053,
-    "seen": 1797180492.8603013,
-    "ast_hash": "91649e8879b2faf93b4de8700d66797f",
+    "mtime": 1797180806.9653,
+    "seen": 1797180826.8311872,
+    "ast_hash": "05ef1fbd92085e2ab8e0eac4a0f46860",
     "semantic_hash": ""
   },
   "build.gradle.kts": {
@@ -258,9 +258,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/GmNav.kt": {
-    "mtime": 1797160039.2348557,
-    "seen": 1797177620.4425995,
-    "ast_hash": "a240243f0ef15814ee107d74789bc7e8",
+    "mtime": 1797180667.8471866,
+    "seen": 1797180826.8312628,
+    "ast_hash": "4460c395ed112ef2392bf5a3e94d1af8",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/Gpx.kt": {
@@ -348,9 +348,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavForegroundService.kt": {
-    "mtime": 1797178128.5776246,
-    "seen": 1797178497.3163478,
-    "ast_hash": "cf8066fad6e50bdfd4c4bac69adf97f5",
+    "mtime": 1797180806.9176054,
+    "seen": 1797180826.8312948,
+    "ast_hash": "4a00869eb5e80cdcfdab6a237e92323f",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavSession.kt": {
@@ -678,9 +678,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/NavExtras.kt": {
-    "mtime": 1796889658.152403,
-    "seen": 1796970539.775534,
-    "ast_hash": "d2f4f307fe4d4451ce2d8d6d3e57766e",
+    "mtime": 1797180673.869203,
+    "seen": 1797180826.831293,
+    "ast_hash": "065db635642c611099a10ad02e4f41ca",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/SpeechQueue.kt": {
