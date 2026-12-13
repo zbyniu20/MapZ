@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -186,11 +187,12 @@ fun MapScreen(mapView: MapView) {
     var showFuel by remember { mutableStateOf(false) }
 
     // --- Wybrane miejsce (karta miejsca) ---
-    var selectedPlace by remember { mutableStateOf<Place?>(null) }
+    // rememberSaveable: adres i plan trasy przeżywają ubicie procesu przez system
+    var selectedPlace by rememberSaveable(saver = SelectedPlaceSaver) { mutableStateOf<Place?>(null) }
 
     // --- Planowanie trasy ---
-    val waypoints = remember { mutableStateListOf<Waypoint>() }
-    var profile by remember { mutableStateOf(settings.defaultProfile) }
+    val waypoints = rememberSaveable(saver = WaypointListSaver) { mutableStateListOf<Waypoint>() }
+    var profile by rememberSaveable { mutableStateOf(settings.defaultProfile) }
     var routes by remember { mutableStateOf<Map<String, RouteResult>>(emptyMap()) }
     var importedTrack by remember { mutableStateOf<RouteResult?>(null) } // dokładny ślad z GPX
     var loading by remember { mutableStateOf(false) }
