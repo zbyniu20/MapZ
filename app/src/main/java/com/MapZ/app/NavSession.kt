@@ -74,6 +74,7 @@ object NavSession {
         val curveLine: List<GeoPoint> = emptyList(),  // odcinek zakrętu przed nami (do podświetlenia)
         val curveColor: String = "#FFB300",
         val curveProfile: List<CurvePoint> = emptyList(),   // pas zakrętów: 2 km przed Tobą
+        val corners: List<Corner> = emptyList(),            // kolejne zakręty z geometrii (wstęga w aucie); położenia bezwzględne wzdłuż trasy
         val turnArrows: List<Pair<GeoPoint, Double>> = emptyList(),  // skręty przed Tobą (punkt, kierunek)
         val maneuverLine: List<GeoPoint> = emptyList(),              // strzałka manewru na drodze (jak w Mapach Google)
         val maneuverHead: Pair<GeoPoint, Double>? = null,            // grot tej strzałki (punkt, kierunek)
@@ -243,6 +244,7 @@ object NavSession {
         return eng.pointAlong(a) to brg
     }
     private var lastProfileAlong = -1e9
+    private var lastProfileEngine: NavigationEngine? = null   // zmiana silnika (przeliczenie trasy) wymusza nowe zakręty od razu
 
     /**
      * Kierunek jazdy bez „skakania”: z GPS tylko przy pewnym odczycie i prędkości od [BEARING_MIN_SPEED_MS] (ok. 9 km/h),
@@ -777,7 +779,7 @@ object NavSession {
                 hazardText = null, hazardKind = null, sectionActive = false, cameras = emptyList(),
                 fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0,
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
-                curveLine = emptyList(), curveProfile = emptyList(), delayNote = null, lanes = null, altOffer = null,
+                curveLine = emptyList(), curveProfile = emptyList(), corners = emptyList(), delayNote = null, lanes = null, altOffer = null,
                 etaPaceAdjustMs = 0L, gpsStale = false, tripSummary = null
             )
         }
@@ -1157,7 +1159,7 @@ object NavSession {
                 fuelLoading = false, fuelError = null, message = null,
                 incidents = emptyList(), ndwHazards = emptyList(), trafficDelaySec = 0, lanes = null, altOffer = null,
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(), curveSeries = null,
-                curveLine = emptyList(), curveProfile = emptyList(), delayNote = null, etaPaceAdjustMs = 0L,
+                curveLine = emptyList(), curveProfile = emptyList(), corners = emptyList(), delayNote = null, etaPaceAdjustMs = 0L,
                 stopsAhead = emptyList(), gpsStale = false)
         }
         laneCache.clear()
@@ -1395,8 +1397,13 @@ object NavSession {
         next = next.copy(curveSeries = curveSeriesAhead(eng, pr.alongM, pr.speedLimitKmh))
 
         // Pas zakrętów: profil drogi na 2 km przed Tobą (liczony co 25 m drogi, nie przy każdym odczycie)
-        if (Math.abs(pr.alongM - lastProfileAlong) > 25.0) {
+        if (Math.abs(pr.alongM - lastProfileAlong) > 25.0 || lastProfileEngine !== eng) {
             lastProfileAlong = pr.alongM
+            lastProfileEngine = eng
+            // Zakręty do wstęgi: okno z zapasem z tyłu i przed horyzontem, żeby zasięg i ostrość były ostateczne, zanim zakręt się pojawi
+            next = next.copy(corners = CornerAhead.detect(
+                CurveProfile.buildSigned(eng, pr.alongM - 300.0, pr.alongM + CornerAhead.HORIZON_M + 400.0), eng.maneuverZones
+            ))
             next = next.copy(curveProfile = CurveProfile.build(eng, pr.alongM, pr.alongM + 2000.0, CurveProfile.muFor(wetRoad || rainNow), 90.0))
         }
 
@@ -1920,7 +1927,7 @@ object NavSession {
                 fuelLoading = false, fuelError = null,
                 trafficDelaySec = if (keep != null) it.trafficDelaySec else 0,
                 hazardText = null, hazardKind = null, sectionActive = false,
-                lanes = null, curveSeries = null, curveLine = emptyList(), curveProfile = emptyList(),
+                lanes = null, curveSeries = null, curveLine = emptyList(), curveProfile = emptyList(), corners = emptyList(),
                 maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList()
             )
         }

@@ -22,7 +22,7 @@ fun NavSession.State.withoutRouteExtras(): NavSession.State = copy(
     cameras = emptyList(), fuel = emptyList(), incidents = emptyList(), ndwHazards = emptyList(),
     roadHazards = emptyList(), trafficDelaySec = 0, hazardText = null, hazardKind = null, sectionActive = false,
     lanes = null, altOffer = null, maneuverLine = emptyList(), maneuverHead = null, turnArrows = emptyList(),
-    curveSeries = null, curveLine = emptyList(), curveProfile = emptyList(), delayNote = null
+    curveSeries = null, curveLine = emptyList(), curveProfile = emptyList(), corners = emptyList(), delayNote = null
 )
 
 /** Wynik liczony w tle pasuje do stanu tylko wtedy, gdy jazda trwa, a trasa jest dokładnie tą, dla której go liczono. */

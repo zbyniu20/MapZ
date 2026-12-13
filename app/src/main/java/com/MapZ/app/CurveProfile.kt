@@ -13,6 +13,9 @@ data class CurvePoint(
     val recKmh: Double       // zalecana prędkość w tym miejscu
 )
 
+/** Krzywizna ze znakiem na siatce co [CurveProfile.STEP_M]: k > 0 = zakręt w lewo, k < 0 = w prawo (1/m). */
+data class SignedCurvePoint(val alongM: Double, val k: Double)
+
 /**
  * Profil drogi przed Tobą: krzywizna liczona z geometrii trasy i zalecana prędkość.
  *
@@ -45,6 +48,13 @@ object CurveProfile {
     )
 
     private var cache: Cache? = null
+
+    /** Cache krzywizny ze znakiem dla jednej trasy (osobny od [Cache], żeby nie ruszać profilu prędkości). */
+    private class SignedCache(val engine: WeakReference<NavigationEngine>, val k: DoubleArray)
+    private var signedCache: SignedCache? = null
+
+    /** Połowa bazy (m), na której liczymy skręt trasy do krzywizny ze znakiem: 20 m z każdej strony wygładza szum i pojedyncze załamania. */
+    const val SIGNED_BASE_M = 20.0
 
     private fun cacheFor(engine: NavigationEngine): Cache {
         val c = cache
@@ -108,6 +118,51 @@ object CurveProfile {
         }
         val out = ArrayList<CurvePoint>(n + 1)
         for (i in 0..n) out.add(CurvePoint(s[i], curv[i], limit[i], rec[i]))
+        return out
+    }
+
+    /**
+     * Krzywizna ze znakiem: skręt kierunku trasy między cięciwą [s − [baseM], s] a cięciwą [s, s + [baseM]], podzielony
+     * przez ich średnią długość (dla łuku o promieniu R daje 1/R). Plus = w lewo, minus = w prawo.
+     * Osobna od [curvatureAt], której wynik (bez znaku) zostaje bez zmian.
+     */
+    fun signedCurvatureAt(engine: NavigationEngine, s: Double, baseM: Double = SIGNED_BASE_M): Double {
+        val p1 = engine.pointAlong((s - baseM).coerceAtLeast(0.0))
+        val p2 = engine.pointAlong(s)
+        val p3 = engine.pointAlong((s + baseM).coerceAtMost(engine.totalM))
+        val kx = 111_320.0 * Math.cos(Math.toRadians(p2.lat))
+        val ky = 111_320.0
+        val v1x = (p2.lon - p1.lon) * kx; val v1y = (p2.lat - p1.lat) * ky
+        val v2x = (p3.lon - p2.lon) * kx; val v2y = (p3.lat - p2.lat) * ky
+        val a = sqrt(v1x * v1x + v1y * v1y)
+        val c = sqrt(v2x * v2x + v2y * v2y)
+        if (a < 1.0 || c < 1.0) return 0.0   // początek/koniec trasy: brak bazy
+        // x = wschód, y = północ: iloczyn wektorowy > 0 = obrót przeciwnie do ruchu wskazówek = w lewo
+        val turn = Math.atan2(v1x * v2y - v1y * v2x, v1x * v2x + v1y * v2y)
+        return turn / ((a + c) / 2.0)
+    }
+
+    /**
+     * Krzywizna ze znakiem na stałej siatce co [STEP_M] od [fromM] do [toM] (liczona raz na punkt siatki i zapamiętywana,
+     * jak profil prędkości). Pierwszy punkt leży najwyżej [STEP_M] przed [fromM].
+     */
+    @Synchronized
+    fun buildSigned(engine: NavigationEngine, fromM: Double, toM: Double): List<SignedCurvePoint> {
+        val a = fromM.coerceIn(0.0, engine.totalM)
+        val b = toM.coerceIn(0.0, engine.totalM)
+        if (b - a < STEP_M * 2) return emptyList()
+        val c = signedCache?.takeIf { it.engine.get() === engine }
+            ?: SignedCache(WeakReference(engine), DoubleArray((engine.totalM / STEP_M).toInt() + 2) { Double.NaN }).also { signedCache = it }
+        val first = (a / STEP_M).toInt()
+        val last = (b / STEP_M).toInt() + 1
+        val out = ArrayList<SignedCurvePoint>(last - first + 1)
+        for (g in first..last) {
+            val s = g * STEP_M
+            if (s > engine.totalM) break
+            var k = if (g < c.k.size) c.k[g] else Double.NaN
+            if (k.isNaN()) { k = signedCurvatureAt(engine, s); if (g < c.k.size) c.k[g] = k }
+            out.add(SignedCurvePoint(s, k))
+        }
         return out
     }
 
