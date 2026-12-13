@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Android 12 i nowsze: systemowy ekran startowy z ikoną MapZ na grafitowym tle -->
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
 
     <style name="Theme.MotoNav" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/mapz_splash_bg</item>
+        <!-- Aplikacja sama przełącza dzień/noc: system nie może jej przyciemniać na siłę ("Przyciemnij więcej aplikacji") -->
+        <item name="android:forceDarkAllowed">false</item>
+        <!-- Android 16+: przy włączonym "Przyciemnij więcej aplikacji" system odwraca kolory każdej aplikacji z jasnym motywem
+             (ignoruje forceDarkAllowed). MapZ ma własny tryb dzień/noc, więc zgłasza motyw jako nie-jasny. -->
+        <item name="android:isLightTheme" tools:targetApi="29">false</item>
         <item name="android:windowSplashScreenBackground">@color/mapz_splash_bg</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/mapz_icon_foreground</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/mapz_splash_bg</item>
