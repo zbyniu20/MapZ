@@ -2688,7 +2688,7 @@ fun MapScreen(mapView: MapView) {
                                             border = BorderStroke(1.dp, Cockpit.Line),
                                             shadowElevation = 6.dp,
                                             interactionSource = hideRideSource,
-                                            modifier = Modifier.heightIn(min = 44.dp).pressScale(hideRideSource)
+                                            modifier = Modifier.heightIn(min = 48.dp).pressScale(hideRideSource)
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,

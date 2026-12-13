@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -194,8 +195,9 @@ private fun WarningBanners(
         )
         Surface(
             shape = CockpitShape.Pill, color = Cockpit.Danger, shadowElevation = 6.dp,
-            // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu)
-            modifier = Modifier.drawBehind {
+            // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu).
+            // Odstęp w pionie rezerwuje na nią miejsce: inaczej przykrywała ostrzeżenie pod spodem (np. „Słońce w oczy”)
+            modifier = Modifier.padding(vertical = 6.dp).drawBehind {
                 val g = 9.dp.toPx()
                 drawRoundRect(
                     Cockpit.Danger.copy(alpha = warn.value),
@@ -434,6 +436,8 @@ fun GmNavigationOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    // Ten sam odstęp od wycięcia aparatu co lewa kolumna: bez niego banery wchodziły na znak ograniczenia na karcie manewru
+                    .windowInsetsPadding(cutout)
                     .statusBarsPadding()
                     .padding(start = sideW + 24.dp, end = 84.dp, top = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -705,7 +709,7 @@ private fun LandscapeCockpit(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()) {
                 Surface(onClick = onOverview, shape = CockpitShape.Pill, color = Color.Transparent,
-                    border = BorderStroke(1.dp, c.outline), modifier = Modifier.weight(1f).height(36.dp)) {
+                    border = BorderStroke(1.dp, c.outline), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         Icon(AppIcon.Route, contentDescription = null, tint = c.sheetText, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
@@ -715,7 +719,7 @@ private fun LandscapeCockpit(
                 Surface(onClick = onStop, shape = CockpitShape.Pill,
                     color = if (stopArmed) Cockpit.Danger else Color.Transparent,
                     border = BorderStroke(1.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
-                    modifier = Modifier.weight(1f).height(36.dp)) {
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                     Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                         val fg = if (stopArmed) Color.White else Cockpit.SoftRed
                         Icon(AppIcon.Close, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))

@@ -689,7 +689,8 @@ object RideStore {
                 .put(p.alt ?: JSONObject.NULL).put(p.speedKmh ?: JSONObject.NULL))
         }
         val json = JSONObject().put("id", ride.id).put("name", ride.name).put("points", pts)
-        File(dir(ctx), "${ride.id}.json").writeText(json.toString())
+        // W całości albo wcale: obcięty plik przejazdu byłby po cichu pomijany na liście
+        writeTextAtomically(File(dir(ctx), "${ride.id}.json"), json.toString())
     }
 
     fun list(ctx: Context): List<Ride> =

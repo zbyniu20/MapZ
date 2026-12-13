@@ -636,12 +636,7 @@ object CameraSearch {
             val cov = JSONArray()
             for ((b, t) in c.boxes) cov.put(JSONArray(listOf<Any>(b.s, b.w, b.n, b.e, t)))
             val o = JSONObject().put("v", 1).put("cov", cov).put("el", JSONArray(c.elements.values.toList()))
-            val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(o.toString())
-            if (!tmp.renameTo(file)) {
-                file.delete()
-                tmp.renameTo(file)
-            }
+            writeTextAtomically(file, o.toString())
         } catch (e: Exception) {
             // brak zapisu: dane tylko z tej sesji
         }

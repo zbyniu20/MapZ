@@ -139,14 +139,24 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     var onControlsChanged: (() -> Unit)? = null
     private var controlsShiftPx = 0f
     private val controlsHideMs = 8_000L
+    // Czy odliczanie do schowania jest zaplanowane. Handler czyści się przy odtworzeniu mapy (destroyMap), a start jazdy
+    // z ekranu auta nie przechodzi przez „navStarted”: wtedy update() planuje odliczanie od nowa (patrz needsHideSchedule)
+    private var hidePending = false
     private val hideControls = Runnable {
+        hidePending = false
         val busy = !lastNavigating || manualCamera || previewRoutes.isNotEmpty() || stationPrompt?.visible == true
         if (busy) scheduleHideControls() else setControlsHidden(true)
     }
 
     private fun scheduleHideControls() {
         handler.removeCallbacks(hideControls)
+        hidePending = lastNavigating
         if (lastNavigating) handler.postDelayed(hideControls, controlsHideMs)
+    }
+
+    private fun cancelHideControls() {
+        handler.removeCallbacks(hideControls)
+        hidePending = false
     }
 
     /** Dotyk ekranu (stuknięcie, przesunięcie, szczypanie): pokazuje schowane przyciski i odnawia odliczanie. */
@@ -612,6 +622,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
 
     override fun onDestroy(owner: LifecycleOwner) {
         handler.removeCallbacksAndMessages(null)   // odroczone zadania nie mogą odpalić się na zniszczonym rendererze
+        hidePending = false
         surfaceContainer = null
         destroyMap()
         background.shutdownNow()
@@ -810,7 +821,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         )
         virtualDisplay = display
 
-        val pres = Presentation(carContext, display.display)
+        // Własny motyw: bez niego systemowe "Przyciemnij więcej aplikacji" odwracało jasne panele w aucie na ciemne
+        val pres = Presentation(carContext, display.display, R.style.Theme_MotoNav_CarPresentation)
         val ctx = pres.context
         val root = FrameLayout(ctx)
         val pixelRatio = carPixelRatioFor(container.width, container.height)
@@ -1175,8 +1187,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         val navEnded = lastNavigating && !state.navigating
         val navStarted = state.navigating && !lastNavigating
         lastNavigating = state.navigating
-        if (navStarted) scheduleHideControls()
-        if (navEnded) { handler.removeCallbacks(hideControls); setControlsHidden(false) }
+        if (navEnded) { cancelHideControls(); setControlsHidden(false) }
+        else if (navStarted || needsHideSchedule(state.navigating, controlsHidden, hidePending)) scheduleHideControls()
         if (navEnded) scheduleViewFuel()
         updateOverlay(state)
         val st = style ?: return
@@ -1735,6 +1747,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Odroczone zadania (powiadomienie o stacji, ponowne dopasowanie kadru, autowyśrodkowanie, odświeżenie paska stanu)
         // nie mogą odpalić się na widokach, których już nie ma
         handler.removeCallbacksAndMessages(null)
+        hidePending = false   // odliczanie do schowania przycisków zaplanuje od nowa najbliższy update()
         // Animacje widoków zatrzymujemy przed zerowaniem referencji, inaczej żyłyby dalej bez ekranu
         tripPanel?.release()
         hazardPill?.release()

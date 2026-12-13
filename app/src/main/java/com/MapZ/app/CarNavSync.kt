@@ -63,8 +63,17 @@ internal class CarNavigationSync(
         // Cały czas życia sesji (nie tylko, gdy ekran jest na wierzchu): mapa i host zawsze mają aktualny stan
         session.lifecycleScope.launch {
             NavSession.state.collect { s ->
-                renderer.update(s)
-                syncNavigationStatus(s)
+                // Błąd rysowania albo hosta przy jednym stanie pomija ten stan; kolektor (i cała aplikacja) żyje dalej
+                try {
+                    renderer.update(s)
+                } catch (e: Exception) {
+                    android.util.Log.w("MotoNavCar", "renderer", e)
+                }
+                try {
+                    syncNavigationStatus(s)
+                } catch (e: Exception) {
+                    android.util.Log.w("MotoNavCar", "navigationStatus", e)
+                }
                 pushTrip(s)
                 // Ostrzeżenia także poza naszą mapą: gdy w aucie jest otwarta inna aplikacja, idą jako powiadomienia hosta
                 try {

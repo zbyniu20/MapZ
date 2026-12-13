@@ -145,7 +145,8 @@ object NavSession {
     private lateinit var storage: AppStorage
     private var voice: SpeechOut? = null
     private var locationManager: LocationManager? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // Wyjątek w zadaniu pobocznym (stacje, fotoradary, pasy) ma nie zamykać aplikacji w trakcie jazdy
+    private val scope = crashSafeScope(Dispatchers.Main) { e -> android.util.Log.e("NavSession", "Błąd w tle", e) }
 
     private var engine: NavigationEngine? = null
     private val etaTracker = EtaTracker()   // korekta czasu dojazdu o rzeczywiste tempo jazdy
@@ -156,6 +157,7 @@ object NavSession {
     private var rerouteFailures = 0            // ile przeliczeń z rzędu się nie udało (do wydłużania przerw)
     private var rerouteNotBeforeMs = 0L        // wcześniej niż to nie próbujemy ponownie
     private var rerouteWanted = false          // zjechaliśmy z trasy, ale przeliczenie nie wyszło (np. brak sieci): ponów po powrocie sieci
+    private var rerouteIsPlain = true          // trwające przeliczanie jest zwykłe (bez dodanego przystanku): wolno je przerwać przy utracie sieci
     private var rerouteErrorText: String? = null
     private var planJob: Job? = null           // trwające wyznaczanie trasy przed startem (planAndStart / startLoop)
     private var altJob: Job? = null            // szukanie szybszej trasy
@@ -768,7 +770,7 @@ object NavSession {
         remaining.addAll(if (farFromStart && !manualRoute) points else points.drop(1))
 
         update {
-            it.copy(
+            it.withoutRouteExtras().copy(
                 navigating = true, arrived = false, progress = null, route = route,
                 waypoints = waypoints, stopsAhead = remaining.dropLast(1).toList(), profile = profile, rerouting = false, planning = false,
                 message = null, simulate = sim, voiceOn = s.voiceOn, voiceMode = s.voiceMode,
@@ -803,6 +805,7 @@ object NavSession {
             viaAlongs.clear()
             viaAlongs.addAll(via)
             loadExtras(route)
+            loadRoadHazards(route)   // przejazdy kolejowe i szkoły od pierwszego metra (wcześniej dopiero po przeliczeniu)
             if (sim) startSimulation() else stopSimulation()
         }
     }
@@ -955,11 +958,20 @@ object NavSession {
                     RidePoint(p.lat, p.lon, t, extra.getOrNull(i)?.first, extra.getOrNull(i)?.second)
                 }
             )
-            scope.launch(Dispatchers.IO) {
-                try { RideStore.save(app, ride) } catch (e: Exception) { }
+            val tmpFile = java.io.File(app.filesDir, RECORDING_TMP_FILE)
+            // Ta sama kolejka co dopisywanie do pliku roboczego: plik roboczy znika dopiero po udanym zapisie przejazdu,
+            // więc ubicie procesu w trakcie zapisu nie gubi przejazdu
+            scope.launch(fileDispatcher) {
+                try {
+                    RideStore.save(app, ride)
+                    synchronized(recordFileLock) { tmpFile.delete() }
+                } catch (e: Exception) {
+                    android.util.Log.w("NavSession", "Zapis przejazdu nieudany, plik roboczy zostaje", e)
+                }
             }
+        } else {
+            deleteRecordingTmp()
         }
-        deleteRecordingTmp()   // przejazd jest już zapisany w całości
         pendingRecordFlush = 0
         update { it.copy(recording = false, recordedCount = 0, finishedRecording = if (track.size >= 2) track else null) }
         updateGps()
@@ -1119,12 +1131,13 @@ object NavSession {
         cameraJob?.cancel()
         trafficJob?.cancel()
         ndwJob?.cancel()
+        roadHazardJob?.cancel()
         fuelRoute = null
         fuelCoveredToM = 0.0
         resetNavFields()
         routeGen++   // unieważnia wyniki, które dopiero wracają z tła (silnik, stacje, szybsza trasa)
         update {
-            it.copy(navigating = false, arrived = false, progress = null, route = null,
+            it.withoutRouteExtras().copy(navigating = false, arrived = false, progress = null, route = null,
                 rerouting = false, planning = false, hazardText = null, hazardKind = null,
                 sectionActive = false, cameras = emptyList(), fuel = emptyList(),
                 fuelLoading = false, fuelError = null, message = null,
@@ -1213,8 +1226,20 @@ object NavSession {
     /**
      * Obsługa nowej pozycji. [accuracyM] to dokładność odczytu (null = nieznana, np. symulacja), [synthetic] = true dla pozycji
      * policzonej z prędkości po utracie GPS (dead reckoning): taka pozycja nie jest nagrywana i nie służy do wykrywania zjazdu z trasy.
+     * Woła ją GPS, symulacja i dead reckoning: błąd przy jednym odczycie pomija ten odczyt, a nawigacja jedzie dalej
+     * (zamiast zamknąć aplikację w trakcie jazdy).
      */
     private fun handleLocation(p: GeoPoint, bearing: Double?, speed: Int?, accuracyM: Float? = null, synthetic: Boolean = false) {
+        try {
+            handleLocationUnsafe(p, bearing, speed, accuracyM, synthetic)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("NavSession", "Błąd obsługi pozycji", e)
+        }
+    }
+
+    private fun handleLocationUnsafe(p: GeoPoint, bearing: Double?, speed: Int?, accuracyM: Float?, synthetic: Boolean) {
         val st = _state.value
         val nowMs = System.currentTimeMillis()
         var next = st.copy(
@@ -1905,7 +1930,8 @@ object NavSession {
         roadHazardJob = scope.launch {
             try {
                 val list = withContext(Dispatchers.IO) { RoadHazardSearch.alongRoute(route) }
-                update { if (it.navigating) it.copy(roadHazards = list) else it }
+                // Tylko dla tej samej trasy: wynik dla starej trasy miałby odległości liczone od innego startu
+                update { if (it.acceptsResultFor(route)) it.copy(roadHazards = list) else it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2123,6 +2149,7 @@ object NavSession {
         val usedPath = if (profile == "auto" || !certain || uTurn || force) emptyList() else traveledPath()
         val gen = routeGen
         rerouteJob?.cancel()
+        rerouteIsPlain = newRemaining == null && newWaypoints == null
         rerouteJob = scope.launch {
             try {
                 val blocked = avoidedClosures.toList()
@@ -2226,7 +2253,15 @@ object NavSession {
     private fun setOnline(value: Boolean) {
         if (_state.value.online == value) return
         update { it.copy(online = value) }
-        if (!value) return
+        if (!value) {
+            // Zapytanie bez sieci i tak się nie uda, a czekając na limity czasu (do ok. 2 min) blokowałoby
+            // nową próbę po powrocie zasięgu. Przerywamy je i zapamiętujemy, że trasę trzeba przeliczyć.
+            if (shouldCancelRerouteWhenOffline(rerouteJob?.isActive == true, rerouteIsPlain)) {
+                rerouteJob?.cancel()   // finally w reroute zdejmuje flagę „przeliczam”
+                rerouteWanted = true
+            }
+            return
+        }
         // Sieć wróciła: kasujemy komunikat o jej braku i próbujemy jeszcze raz, jeśli nadal jesteśmy poza trasą
         update { if (it.message == MSG_OFFLINE || it.message == rerouteErrorText) it.copy(message = null) else it }
         rerouteFailures = 0
