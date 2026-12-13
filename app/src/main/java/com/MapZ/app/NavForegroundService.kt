@@ -102,7 +102,7 @@ class NavForegroundService : Service() {
         finishWatcher = null
         try {
             stopForeground(Service.STOP_FOREGROUND_REMOVE)
-        } catch (e: Exception) { }
+        } catch (e: Exception) { logIgnored("NavForegroundService", e) }
         stopSelf()
     }
 
@@ -288,7 +288,7 @@ class NavForegroundService : Service() {
         fun stop(context: Context) {
             try {
                 context.stopService(Intent(context, NavForegroundService::class.java))
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("NavForegroundService", e) }
             reportIssue(null)
         }
     }

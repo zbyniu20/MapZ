@@ -323,8 +323,8 @@ fun BrowseTop(
                 )
                 // Limonkowy „guzik” lupy z poświatą
                 Box(
-                    modifier = Modifier.padding(end = 10.dp).size(42.dp)
-                        .background(Cockpit.AccentFill, cockpitRoundShape(42f)),
+                    modifier = Modifier.padding(end = 6.dp).size(48.dp)
+                        .background(Cockpit.AccentFill, cockpitRoundShape(48f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(AppIcon.Search, contentDescription = "Szukaj", tint = Cockpit.OnAccent, modifier = Modifier.size(22.dp))

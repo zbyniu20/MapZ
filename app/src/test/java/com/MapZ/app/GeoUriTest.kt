@@ -75,4 +75,11 @@ class GeoUriTest {
         assertEquals(GeoPoint(52.5, 21.5), p.point)
         assertNull(GeoUri.parse("geo:0,0?q=tekst")!!.toPlace())
     }
+
+    @Test fun longLabelIsTruncated() {
+        val t = GeoUri.parse("geo:50.0,19.0?q=" + "x".repeat(500))!!
+        assertEquals(GeoUri.MAX_LABEL, t.label!!.length)
+        val s = GeoUri.parse("geo:0,0?q=" + "y".repeat(500))!!
+        assertEquals(GeoUri.MAX_LABEL, s.query!!.length)
+    }
 }

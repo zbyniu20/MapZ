@@ -86,25 +86,47 @@ object Gpx {
         return sb.toString()
     }
 
-    private val pointRegex = Regex(
-        "<(rtept|wpt|trkpt)\\b([^>]*?)(/>|>(.*?)</\\1>)",
-        setOf(RegexOption.DOT_MATCHES_ALL)
-    )
     private val latRegex = Regex("\\blat\\s*=\\s*[\"']([-0-9.]+)[\"']")
     private val lonRegex = Regex("\\blon\\s*=\\s*[\"']([-0-9.]+)[\"']")
     private val nameRegex = Regex("<name>(.*?)</name>", setOf(RegexOption.DOT_MATCHES_ALL))
 
-    private fun readPoints(text: String, tag: String): List<Pair<GeoPoint, String?>> =
-        pointRegex.findAll(text).filter { it.groupValues[1] == tag }.mapNotNull { m ->
-            val attrs = m.groupValues[2]
-            val lat = latRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
-            val lon = lonRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: return@mapNotNull null
+    /**
+     * Liniowy skaner punktów (wcześniej jeden regex z leniwym `.*?`, który przy niezamkniętych tagach
+     * przeszukiwał resztę pliku dla każdego punktu, czyli kwadratowo). Zamknięcie `</tag>` szukamy raz;
+     * gdy go brak, nie szukamy go ponownie dla dalszych punktów.
+     */
+    private fun readPoints(text: String, tag: String): List<Pair<GeoPoint, String?>> {
+        val open = "<$tag"
+        val close = "</$tag>"
+        val out = ArrayList<Pair<GeoPoint, String?>>()
+        var pos = 0
+        var noMoreClose = false
+        while (true) {
+            val i = text.indexOf(open, pos)
+            if (i < 0) break
+            val afterName = i + open.length
+            // \b: po nazwie tagu nie może być litery/cyfry (np. <wptx>)
+            if (afterName < text.length && (text[afterName].isLetterOrDigit() || text[afterName] == '_')) { pos = afterName; continue }
+            val gt = text.indexOf('>', afterName)
+            if (gt < 0) break
+            val selfClosing = text[gt - 1] == '/'
+            val attrs = text.substring(afterName, if (selfClosing) gt - 1 else gt)
+            var body: String? = null
+            pos = gt + 1
+            if (!selfClosing && !noMoreClose) {
+                val c = text.indexOf(close, pos)
+                if (c < 0) noMoreClose = true else { body = text.substring(pos, c); pos = c + close.length }
+            }
+            val lat = latRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            val lon = lonRegex.find(attrs)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
             // Współrzędne spoza zakresu wywracałyby mapę (LatLng rzuca wyjątek)
-            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return@mapNotNull null
-            val name = nameRegex.find(m.groupValues[4])?.groupValues?.get(1)?.let { unesc(it).trim() }
+            if (lat !in -90.0..90.0 || lon !in -180.0..180.0) continue
+            val name = body?.let { nameRegex.find(it)?.groupValues?.get(1) }?.let { unesc(it).trim() }
                 ?.takeIf { it.isNotBlank() }
-            GeoPoint(lat, lon) to name
-        }.toList()
+            out.add(GeoPoint(lat, lon) to name)
+        }
+        return out
+    }
 
     /** Zostawia najwyżej [max] punktów, równomiernie rozłożonych (zawsze pierwszy i ostatni). */
     private fun <T> sample(list: List<T>, max: Int): List<T> {

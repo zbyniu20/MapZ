@@ -55,7 +55,7 @@ internal class CarNavigationSync(
             override fun onDestroy(owner: LifecycleOwner) {
                 cancelPendingStop()
                 if (hostKnowsWeNavigate) {
-                    try { navigationManager.navigationEnded() } catch (e: Exception) { }
+                    try { navigationManager.navigationEnded() } catch (e: Exception) { logIgnored("CarNavSync", e) }
                     hostKnowsWeNavigate = false
                 }
             }
@@ -99,7 +99,7 @@ internal class CarNavigationSync(
     private fun onHostStop() {
         hostKnowsWeNavigate = false
         hostStopped = true
-        try { navigationManager.navigationEnded() } catch (e: Exception) { }
+        try { navigationManager.navigationEnded() } catch (e: Exception) { logIgnored("CarNavSync", e) }
         cancelPendingStop()
         val r = Runnable {
             pendingStop = null
@@ -115,11 +115,11 @@ internal class CarNavigationSync(
                 navigationManager.navigationStarted()
                 hostKnowsWeNavigate = true
                 tripGate.reset()
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("CarNavSync", e) }
         } else if (!s.navigating) {
             hostStopped = false
             if (hostKnowsWeNavigate) {
-                try { navigationManager.navigationEnded() } catch (e: Exception) { }
+                try { navigationManager.navigationEnded() } catch (e: Exception) { logIgnored("CarNavSync", e) }
                 hostKnowsWeNavigate = false
             }
         }

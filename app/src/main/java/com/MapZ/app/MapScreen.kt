@@ -290,9 +290,9 @@ fun MapScreen(mapView: MapView) {
                 org.maplibre.android.MapLibre.setConnected(false)
             }
         }
-        try { cm?.registerDefaultNetworkCallback(callback) } catch (e: Exception) { }
+        try { cm?.registerDefaultNetworkCallback(callback) } catch (e: Exception) { logIgnored("MapScreen", e) }
         onDispose {
-            try { cm?.unregisterNetworkCallback(callback) } catch (e: Exception) { }
+            try { cm?.unregisterNetworkCallback(callback) } catch (e: Exception) { logIgnored("MapScreen", e) }
             org.maplibre.android.MapLibre.setConnected(null)
         }
     }
@@ -634,7 +634,7 @@ fun MapScreen(mapView: MapView) {
                     out.write(Gpx.exportTrack(ride.name, ride.points.map { GeoPoint(it.lat, it.lon) to it.t })
                         .toByteArray(Charsets.UTF_8))
                 }
-            } catch (e: Exception) { }
+            } catch (e: Exception) { logIgnored("MapScreen", e) }
         }
         pendingRideExport = null
     }
@@ -806,13 +806,13 @@ fun MapScreen(mapView: MapView) {
             val pad = with(density) { 60.dp.roundToPx() }
             val bottom = with(density) { 340.dp.roundToPx() }
             val top = with(density) { 230.dp.roundToPx() }
-            try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), pad, top, pad, bottom), 700) } catch (e: Exception) { }
+            try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), pad, top, pad, bottom), 700) } catch (e: Exception) { logIgnored("MapScreen", e) }
         }
         scope.launch {
             // 1. Od razu: miejsca z kafelków mapy, które telefon już ma (mapa przybliżona na okolicę)
             var local: List<Place> = emptyList()
             map?.let { m ->
-                try { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(center.lat, center.lon), 14.0)) } catch (e: Exception) { }
+                try { m.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(center.lat, center.lon), 14.0)) } catch (e: Exception) { logIgnored("MapScreen", e) }
                 delay(700)
             }
             mapStyle?.let { st -> local = try { PoiSearch.fromMap(st, center, cat) } catch (e: Exception) { emptyList() } }
@@ -1290,7 +1290,7 @@ fun MapScreen(mapView: MapView) {
         if (line != null && line.size >= 2 && m != null) {
             val b = LatLngBounds.Builder().includes(line.map { LatLng(it.lat, it.lon) }).build()
             val pad = with(density) { 60.dp.roundToPx() }
-            try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, pad), 700) } catch (e: Exception) { }
+            try { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b, pad), 700) } catch (e: Exception) { logIgnored("MapScreen", e) }
         }
     }
 
