@@ -1,8 +1,8 @@
 {
   "app/build.gradle.kts": {
-    "mtime": 1797178479.5030608,
-    "seen": 1797178497.3162336,
-    "ast_hash": "f1b5f511ff2bb4d7f3411cbefa495c9c",
+    "mtime": 1797180445.6658053,
+    "seen": 1797180492.8603013,
+    "ast_hash": "91649e8879b2faf93b4de8700d66797f",
     "semantic_hash": ""
   },
   "build.gradle.kts": {
@@ -312,9 +312,9 @@
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapScreen.kt": {
-    "mtime": 1797178197.6330676,
-    "seen": 1797178497.316334,
-    "ast_hash": "10408922bcd842dcdd63e0819ed2e5be",
+    "mtime": 1797180445.5635047,
+    "seen": 1797180492.8604655,
+    "ast_hash": "7089e1c3bef2f8d5f2598482e5c8d986",
     "semantic_hash": ""
   },
   "app/src/main/java/com/MapZ/app/MapScreenEffects.kt": {
@@ -1263,6 +1263,12 @@
     "mtime": 1797178197.6756172,
     "seen": 1797178497.3164783,
     "ast_hash": "9894f336242f9d67ec7bbe6ef927fc47",
+    "semantic_hash": ""
+  },
+  "app/src/main/java/com/MapZ/app/NavView.kt": {
+    "mtime": 1797178788.0585053,
+    "seen": 1797180492.8605087,
+    "ast_hash": "38ae63cf9e71eb2fa7689e27ad011409",
     "semantic_hash": ""
   }
 }
