@@ -1061,6 +1061,7 @@ object NavSession {
 
     /** Użytkownik nie chce wznawiać: kasujemy zapis. */
     fun dismissResume() {
+        resumeAwaitingFix = null
         if (::storage.isInitialized) {
             storage.saveActiveNav(null)
             deleteRouteFile()
@@ -1071,12 +1072,18 @@ object NavSession {
      * Wznawia jazdę: trasa z bieżącej pozycji przez pozostałe punkty do celu.
      * Bez sieci używa trasy zapisanej w pliku (jeśli jest), a po powrocie sieci i zjechaniu z niej przeliczy się sama.
      */
-    fun resume(a: ActiveNav) {
-        val here = _state.value.location
+    private var resumeAwaitingFix: ActiveNav? = null
+
+    fun resume(a: ActiveNav, fix: GeoPoint? = null) {
+        val here = fix ?: _state.value.location
         if (here == null && !settings().simulate) {
+            // Bez fiksu nie ma skąd liczyć trasy: oferta czeka i rusza sama przy pierwszej lokalizacji (karta w aucie
+            // i okno na telefonie są już zamknięte, więc inaczej wznowienie po cichu by przepadło)
+            resumeAwaitingFix = a
             update { it.copy(message = "Czekam na sygnał GPS… Nawigacja ruszy z Twojej pozycji.") }
             return
         }
+        resumeAwaitingFix = null
         val from = here ?: a.remaining.first().point
         val waypoints = listOf(Waypoint(from, MY_POSITION_LABEL)) + a.remaining
         if (_state.value.online) {
@@ -1109,6 +1116,7 @@ object NavSession {
     }
 
     fun stop() {
+        resumeAwaitingFix = null
         testRide = false
         stopSimulation()
         storage.saveActiveNav(null)   // jazda zakończona przez użytkownika albo dojazd: nie ma czego wznawiać
@@ -1244,6 +1252,13 @@ object NavSession {
 
     private fun handleLocationUnsafe(p: GeoPoint, bearing: Double?, speed: Int?, accuracyM: Float?, synthetic: Boolean) {
         val st = _state.value
+        // Wznowienie czekało na pierwszy fiks GPS (patrz resume): teraz ma skąd liczyć trasę
+        resumeAwaitingFix?.let { a ->
+            if (!synthetic && !st.navigating) {
+                resumeAwaitingFix = null
+                scope.launch { resume(a, p) }
+            } else if (st.navigating) resumeAwaitingFix = null
+        }
         val nowMs = System.currentTimeMillis()
         // Długa jazda: odświeżamy znacznik czasu zapisu wznowienia, żeby po ubiciu procesu oferta nie wygasła po 6 h od startu
         if (st.navigating && !synthetic && resumeStampStale(nowMs, lastActiveSavedMs)) persistActive()
