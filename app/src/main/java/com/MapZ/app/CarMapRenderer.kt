@@ -1726,6 +1726,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         idlePanel?.update(state, light, freeInfo)
         curveCard?.update(state, light)
         cornerRibbon?.update(state, light)
+        // Wstęga pokazuje zakręty, więc karta serii zakrętów po lewej jest wtedy zbędna: chowamy ją całkowicie
+        if (cornerRibbon?.view?.visibility == View.VISIBLE) curveCard?.view?.visibility = View.GONE
         // Zdecydowanie za szybko: ponad 20 km/h powyżej limitu
         warnView?.let {
             val tooFarOver = limit != null && speed != null && speed > limit + 20

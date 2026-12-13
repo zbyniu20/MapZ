@@ -111,15 +111,17 @@ object CornerAhead {
         return out
     }
 
+    /** Gdy do początku zakrętu zostaje mniej niż tyle metrów (na ekranie „0 m”), zakręt znika, a lista przesuwa się na następny. */
+    const val ENTERED_WITHIN_M = 5.0
+
     /**
-     * Zakręty do pokazania: te, których koniec jest jeszcze przed pojazdem ([passedMarginM] po końcu znika), najwyżej
-     * [max], w kolejności jazdy i nie dalej niż [horizonM].
+     * Zakręty do pokazania: te, do których początku jest jeszcze co najmniej [ENTERED_WITHIN_M] (wjazd w zakręt, „0 m”,
+     * zdejmuje go z listy od razu), najwyżej [max], w kolejności jazdy i nie dalej niż [horizonM].
      */
     fun upcoming(
-        corners: List<Corner>, alongM: Double, max: Int = MAX_SHOWN,
-        horizonM: Double = HORIZON_M, passedMarginM: Double = 10.0
+        corners: List<Corner>, alongM: Double, max: Int = MAX_SHOWN, horizonM: Double = HORIZON_M
     ): List<Corner> = corners
-        .filter { it.endM + passedMarginM > alongM && it.startM - alongM <= horizonM }
+        .filter { it.startM - alongM >= ENTERED_WITHIN_M && it.startM - alongM <= horizonM }
         .sortedBy { it.startM }
         .take(max)
 }

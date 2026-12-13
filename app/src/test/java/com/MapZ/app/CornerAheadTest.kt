@@ -132,15 +132,14 @@ class CornerAheadTest {
         assertEquals(1, CornerAhead.detect(g, listOf(250.0 to 30.0)).size)   // zwykły margines 30 m: nie sięga
     }
 
-    @Test fun upcomingDropsPassedCornerAndAddsNext() {
+    @Test fun upcomingDropsCornerWhenDistanceReachesZeroAndAddsNext() {
         val corners = (1..6).map { Corner(it * 300.0, it * 300.0 + 60.0, true, 3, 80.0, 60.0) }
-        val at0 = CornerAhead.upcoming(corners, 0.0)
-        assertEquals(listOf(300L, 600L, 900L, 1200L), at0.map { it.key })
-        // Pojazd w środku pierwszego zakrętu: nadal na liście
-        assertEquals(300L, CornerAhead.upcoming(corners, 330.0).first().key)
-        // Minął koniec (360 m + 10 m zapasu): znika, dochodzi następny, kolejność zachowana
-        val at380 = CornerAhead.upcoming(corners, 380.0)
-        assertEquals(listOf(600L, 900L, 1200L, 1500L), at380.map { it.key })
+        assertEquals(listOf(300L, 600L, 900L, 1200L), CornerAhead.upcoming(corners, 0.0).map { it.key })
+        // 10 m przed początkiem: jeszcze jest, 4 m przed (na ekranie „0 m”): już go nie ma, dochodzi następny
+        assertEquals(300L, CornerAhead.upcoming(corners, 290.0).first().key)
+        assertEquals(listOf(600L, 900L, 1200L, 1500L), CornerAhead.upcoming(corners, 296.0).map { it.key })
+        // Wewnątrz zakrętu lista już pokazuje następne
+        assertEquals(600L, CornerAhead.upcoming(corners, 330.0).first().key)
     }
 
     @Test fun upcomingRespectsHorizonAndMax() {
@@ -149,7 +148,7 @@ class CornerAheadTest {
             Corner(2000.0, 2050.0, false, 6, 20.0, 90.0)
         )
         assertEquals(listOf(100L), CornerAhead.upcoming(corners, 0.0).map { it.key })   // drugi poza horyzontem 1500 m
-        // Z 600 m pierwszy jest już minięty (koniec 150 m), a drugi (2000 m) mieści się w horyzoncie
+        // Z 600 m pierwszy jest już minięty, a drugi (2000 m) mieści się w horyzoncie
         assertEquals(listOf(2000L), CornerAhead.upcoming(corners, 600.0).map { it.key })
         // Limit liczby: 6 bliskich zakrętów daje najwyżej 4
         val many = (1..6).map { Corner(it * 100.0, it * 100.0 + 30.0, true, 3, 80.0, 40.0) }

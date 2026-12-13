@@ -89,6 +89,8 @@ internal class CarCornerRibbon(private val ctx: Context, private val density: Fl
     }
 }
 
+private const val SLIDE_MS = 80L   // krótko: po minięciu zakrętu lista ma się przesunąć od razu
+
 /** Jeden zakręt na wstędze: panel z łukiem, cyfrą ostrości i odległością. */
 private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
     private var corner: Corner? = null
@@ -121,14 +123,14 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
     fun slideFrom(dyPx: Float) {
         animate().cancel()
         translationY = dyPx
-        animate().translationY(0f).setDuration(220).start()
+        animate().translationY(0f).setDuration(SLIDE_MS).start()
     }
 
     fun fadeIn() {
         animate().cancel()
         alpha = 0f
         translationY = height * 0.5f   // nowy zakręt wchodzi od dołu
-        animate().alpha(1f).translationY(0f).setDuration(220).start()
+        animate().alpha(1f).translationY(0f).setDuration(SLIDE_MS).start()
     }
 
     override fun onDraw(canvas: Canvas) {
