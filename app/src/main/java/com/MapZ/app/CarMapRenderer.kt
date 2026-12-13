@@ -821,7 +821,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         )
         virtualDisplay = display
 
-        val pres = Presentation(carContext, display.display)
+        // Własny motyw: bez niego systemowe "Przyciemnij więcej aplikacji" odwracało jasne panele w aucie na ciemne
+        val pres = Presentation(carContext, display.display, R.style.Theme_MotoNav_CarPresentation)
         val ctx = pres.context
         val root = FrameLayout(ctx)
         val pixelRatio = carPixelRatioFor(container.width, container.height)
