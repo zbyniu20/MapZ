@@ -145,11 +145,11 @@ class CornerAheadTest {
     @Test fun upcomingRespectsHorizonAndMax() {
         val corners = listOf(
             Corner(100.0, 150.0, true, 3, 80.0, 40.0),
-            Corner(2000.0, 2050.0, false, 6, 20.0, 90.0)
+            Corner(6000.0, 6050.0, false, 6, 20.0, 90.0)
         )
-        assertEquals(listOf(100L), CornerAhead.upcoming(corners, 0.0).map { it.key })   // drugi poza horyzontem 1500 m
-        // Z 600 m pierwszy jest już minięty, a drugi (2000 m) mieści się w horyzoncie
-        assertEquals(listOf(2000L), CornerAhead.upcoming(corners, 600.0).map { it.key })
+        assertEquals(listOf(100L), CornerAhead.upcoming(corners, 0.0).map { it.key })   // drugi poza horyzontem 5 km
+        // Z 1500 m pierwszy jest już minięty, a drugi (6000 m) mieści się w horyzoncie 5 km
+        assertEquals(listOf(6000L), CornerAhead.upcoming(corners, 1500.0).map { it.key })
         // Limit liczby: 6 bliskich zakrętów daje najwyżej 4
         val many = (1..6).map { Corner(it * 100.0, it * 100.0 + 30.0, true, 3, 80.0, 40.0) }
         assertEquals(CornerAhead.MAX_SHOWN, CornerAhead.upcoming(many, 0.0).size)

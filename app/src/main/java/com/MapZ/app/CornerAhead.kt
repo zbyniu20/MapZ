@@ -39,8 +39,8 @@ object CornerAhead {
     const val MIN_ANGLE_DEG = 20.0
     /** Do ilu zakrętów pokazujemy na wstędze. */
     const val MAX_SHOWN = 4
-    /** Jak daleko przed pojazdem szukamy zakrętów do wstęgi (m). */
-    const val HORIZON_M = 1500.0
+    /** Jak daleko przed pojazdem szukamy zakrętów do wstęgi (m). Duży, bo na prostych odcinkach kolejny zakręt bywa za kilka km, a lista ma się uzupełniać. */
+    const val HORIZON_M = 5000.0
 
     /** Ostrość 1–6 z najmniejszego promienia: 6 < 25 m, 5 < 40, 4 < 70, 3 < 120, 2 < 200, 1 < 350, 0 = prosta. */
     fun severityOf(radiusM: Double): Int = when {
