@@ -46,7 +46,7 @@ data class AppSettings(
     val rideMode: Boolean = false,
     val vehicleIcon: String = "arrow",  // znacznik pojazdu na mapie: "arrow" (strzałka), "bike" (motocykl) albo "car" (auto)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
-    val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
+    val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka), "amber" (Bursztyn) albo "glass" (Szkło)
     val wetRoad: Boolean = false,
     val routeColorMode: String = "curves",   // kolor trasy: "curves" (krętość) albo "traffic" (utrudnienia: pomarańcz i czerwień)
     val showCategoryChips: Boolean = true,   // rząd chipsów kategorii (stacje, kawa, warsztaty…) pod wyszukiwarką; domyślnie widoczny

@@ -1279,7 +1279,7 @@ fun MapScreen(mapView: MapView) {
     // Wygląd paneli Cockpit (ciemny / jasny) wybrany w Ustawieniach
     LaunchedEffect(themeDark) { CockpitMode.light = !themeDark }
     // Styl graficzny: Klasyczny albo Bursztyn (kolory, kształty i pismo wszystkich paneli)
-    LaunchedEffect(settings.uiStyle) { CockpitMode.amber = settings.uiStyle == "amber" }
+    LaunchedEffect(settings.uiStyle) { CockpitMode.applyStyle(settings.uiStyle) }
 
     LaunchedEffect(map, effectiveStyle) {
         val m = map ?: return@LaunchedEffect

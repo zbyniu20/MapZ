@@ -44,6 +44,14 @@ object CockpitMode {
     var light by mutableStateOf(false)
     /** Styl graficzny: false = Klasyczny (grafit i limonka), true = Bursztyn (nocny bursztyn / dzienne aluminium). */
     var amber by mutableStateOf(false)
+    /** Trzeci styl: „Szkło” (półprzezroczyste panele, pomarańcz i cyjan). Wyklucza się z [amber]. */
+    var glass by mutableStateOf(false)
+
+    /** Ustawia flagi stylu na podstawie `AppSettings.uiStyle` („classic”, „amber” albo „glass”). */
+    fun applyStyle(id: String) {
+        amber = id == "amber"
+        glass = id == "glass"
+    }
 }
 
 /** Zestaw kolorów jednego wyglądu (ciemnego albo jasnego). [fill] to kolor wypełnień (przyciski, tory przełączników). */

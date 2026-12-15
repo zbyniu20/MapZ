@@ -1700,7 +1700,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu).
         // Globalnego CockpitMode.light nie ruszamy: auto ma własny dzień/noc, a widoki auta dostają [light] wprost,
         // więc nie przestawiamy palety telefonu.
-        CockpitMode.amber = settings(force = false).uiStyle == "amber"
+        CockpitMode.applyStyle(settings(force = false).uiStyle)
         overlayDirty = true     // karty mogły zmienić rozmiar albo widoczność: ponowne rozmieszczenie płytek
         topCard?.update(state, light)
         altCard?.update(state, light)

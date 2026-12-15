@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
             startSettings.theme, System.currentTimeMillis(), null, null,
             java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         )
-        CockpitMode.amber = startSettings.uiStyle == "amber"
+        CockpitMode.applyStyle(startSettings.uiStyle)
 
         enableEdgeToEdge()
         setContent {

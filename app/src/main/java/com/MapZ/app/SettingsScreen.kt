@@ -175,11 +175,14 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ProfilePill("Cockpit", settings.uiStyle != "amber") {
+                ProfilePill("Cockpit", settings.uiStyle != "amber" && settings.uiStyle != "glass") {
                     onSettingsChange(settings.copy(uiStyle = "classic"))
                 }
                 ProfilePill("Bursztyn", settings.uiStyle == "amber") {
                     onSettingsChange(settings.copy(uiStyle = "amber"))
+                }
+                ProfilePill("Szkło", settings.uiStyle == "glass") {
+                    onSettingsChange(settings.copy(uiStyle = "glass"))
                 }
             }
             Text(
