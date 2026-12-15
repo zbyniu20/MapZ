@@ -719,12 +719,12 @@ private fun GlassPortraitBottom(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(speedKmh?.toString() ?: "—", color = speedColor(c.sheetText, speedKmh, limit), fontFamily = NumberFont,
-                        style = TabularNums.copy(shadow = textShadow), fontSize = 64.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("KM/H", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub,
+                        style = TabularNums.copy(shadow = textShadow), fontSize = 84.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("KM/H", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub,
                         style = TextStyle(shadow = textShadow))
                 }
                 if (showSign && !arrived && progress != null && (signLimit != null || signCamera)) {
-                    Box(Modifier.padding(bottom = 18.dp)) { SpeedSign(signLimit, signCamera, false, speedKmh, mini = true) }
+                    Box(Modifier.padding(bottom = 24.dp)) { SpeedSign(signLimit, signCamera, false, speedKmh, mini = true) }
                 }
             }
             Spacer(Modifier.weight(1f))
@@ -740,23 +740,23 @@ private fun GlassPortraitBottom(
             ) {
                 val has = progress != null && !arrived
                 Column {
-                    Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (has) {
                         val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                        Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp,
+                        Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1)
-                    } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp,
+                    } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp,
                         fontWeight = FontWeight.Bold)
-                    if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = 12.sp, color = c.sheetSub, maxLines = 1)
+                    if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = 13.sp, color = c.sheetSub, maxLines = 1)
                 }
-                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(40.dp).background(GlassTokens.baseBorder))
+                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(48.dp).background(GlassTokens.baseBorder))
                 Column {
-                    Text("POZOSTAŁO", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text("POZOSTAŁO", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (has) {
-                        Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = 22.sp,
+                        Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = 28.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = 12.sp, color = c.sheetSub, maxLines = 1)
-                    } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = 13.sp, color = c.sheetSub, maxLines = 1)
+                    } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
