@@ -17,12 +17,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.Canvas
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.graphicsLayer
@@ -682,9 +688,18 @@ private fun GlassPortraitBottom(
                 }
             }
         }
+        // Przycisk zakończenia sam się chowa po 5 s (żeby nie zajmował miejsca ani nie dało się go trafić przypadkiem);
+        // wraca po stuknięciu prędkości albo kapsuły i zostaje, gdy czeka na drugie stuknięcie
+        var reveal by remember { mutableIntStateOf(0) }
+        var stopShown by remember { mutableStateOf(true) }
+        LaunchedEffect(reveal, stopArmed) {
+            stopShown = true
+            if (!stopArmed) { delay(5_000); stopShown = false }
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Zakończ nawigację (dwa stuknięcia)
             val stopSource = remember { MutableInteractionSource() }
+            AnimatedVisibility(visible = stopShown || stopArmed, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
             Surface(onClick = requestStop, shape = cockpitRoundShape(48f),
                 color = if (stopArmed) Cockpit.Danger else panelColor(PanelKind.Pill),
                 border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
@@ -695,10 +710,11 @@ private fun GlassPortraitBottom(
                         tint = if (stopArmed) Color.White else Color(0xFFFF8A7F), modifier = Modifier.size(22.dp))
                 }
             }
+            }
             // Prędkość z małym znakiem limitu; przytrzymanie = cała trasa
             Row(
-                modifier = Modifier.pointerInput(onOverview) { detectTapGestures(onLongPress = { onOverview() }) }
-                    .semantics { contentDescription = "Prędkość. Przytrzymaj, aby zobaczyć całą trasę" },
+                modifier = Modifier.pointerInput(onOverview) { detectTapGestures(onTap = { reveal++ }, onLongPress = { onOverview() }) }
+                    .semantics { contentDescription = "Prędkość. Stuknij, aby pokazać przycisk zakończenia, przytrzymaj, aby zobaczyć całą trasę" },
                 verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -718,28 +734,29 @@ private fun GlassPortraitBottom(
                 modifier = Modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
                     .background(panelColor(PanelKind.Card)).border(1.dp, GlassTokens.baseBorder, shape)
                     .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() }
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .pointerInput(Unit) { detectTapGestures(onTap = { reveal++ }) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val has = progress != null && !arrived
                 Column {
-                    Text(panelDistLabel, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text(panelDistLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (has) {
                         val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                        Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = 16.sp,
+                        Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1)
-                    } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = 16.sp,
+                    } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp,
                         fontWeight = FontWeight.Bold)
-                    if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = 10.sp, color = c.sheetSub, maxLines = 1)
+                    if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = 12.sp, color = c.sheetSub, maxLines = 1)
                 }
-                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(26.dp).background(GlassTokens.baseBorder))
+                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(40.dp).background(GlassTokens.baseBorder))
                 Column {
-                    Text("POZOSTAŁO", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+                    Text("POZOSTAŁO", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
                     if (has) {
-                        Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = 16.sp,
+                        Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = 22.sp,
                             fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = 10.sp, color = c.sheetSub, maxLines = 1)
-                    } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = 12.sp, color = c.sheetSub, maxLines = 1)
+                    } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
