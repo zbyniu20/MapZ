@@ -430,9 +430,14 @@ fun GmNavigationOverlay(
             // Szkło w pionie: znak limitu jest mały, obok prędkości na dole (patrz GlassPortraitBottom), a nie na karcie manewru
             CockpitTurnCard(next, progress, arrived, rerouting, land, rideMode, c, approach,
                 signLimit = camLimit ?: limit, signCamera = camAhead, speedKmh = speedKmh,
-                showSign = !(CockpitMode.glass && !land))
+                showSign = !CockpitMode.glass)
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
+
+            // Szkło, poziom: zwarta kapsuła czasu i dystansu pod kartą manewru
+            if (CockpitMode.glass && land) GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor,
+                altitudeM, { tripAnim.value }, labelSp = 12, valueSp = 22, padH = 18, padV = 9,
+                modifier = Modifier.align(Alignment.Start))
 
             // „Brak GPS” / „Brak sieci”: widoczne od razu, ale bez zasłaniania manewru
             if (!arrived) NavStatusBanners(extras, Modifier.align(Alignment.CenterHorizontally))
@@ -529,7 +534,7 @@ fun GmNavigationOverlay(
                 }
             }
 
-            if (CockpitMode.glass && !land) GlassPortraitBottom(
+            if (CockpitMode.glass) GlassPortraitBottom(
                 progress = progress, arrived = arrived, speedKmh = speedKmh, c = c,
                 signLimit = camLimit ?: limit, signCamera = camAhead, showSign = approach == null,
                 altitudeM = altitudeM, stopArmed = stopArmed, requestStop = requestStop, onOverview = onOverview,
@@ -540,8 +545,8 @@ fun GmNavigationOverlay(
                     extras.infoLine?.let { it to c.sheetSub },
                     errorText?.takeIf { approach == null }?.let { it to Cockpit.Danger }
                 ),
-                tripFraction = { tripAnim.value },
-                modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(it.height) }
+                tripFraction = { tripAnim.value }, land = land,
+                modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }
             ) else Surface(
                 shape = cockpitPanelShape(28.dp),
                 color = c.sheet,
@@ -655,7 +660,7 @@ fun GmNavigationOverlay(
 }
 
 /**
- * Szkło, pion: dolny blok bez wspólnego panelu. Po lewej duża prędkość z małym znakiem limitu (38 dp), po prawej zwarta
+ * Szkło, pion i poziom: dolny blok bez wspólnego panelu (poziom: bez kapsuły, ta stoi w lewej kolumnie pod kartą). Po lewej duża prędkość z małym znakiem limitu (38 dp), po prawej zwarta
  * kapsuła „Do celu” / „Pozostało”. Komunikaty (opóźnienie, potwierdzenie zakończenia, błąd) w osobnej kapsule nad rzędem.
  * Logika jak w zwykłym panelu: te same dane, to samo przytrzymanie prędkości (cała trasa) i ten sam przycisk zakończenia.
  */
@@ -665,7 +670,7 @@ private fun GlassPortraitBottom(
     signLimit: Int?, signCamera: Boolean, showSign: Boolean, altitudeM: Double?,
     stopArmed: Boolean, requestStop: () -> Unit, onOverview: () -> Unit,
     panelTimeMs: Long, panelDistM: Double, panelDistLabel: String, etaColor: Color,
-    notes: List<Pair<String, Color>>, tripFraction: () -> Float, modifier: Modifier = Modifier
+    notes: List<Pair<String, Color>>, tripFraction: () -> Float, land: Boolean = false, modifier: Modifier = Modifier
 ) {
     val limit = progress?.speedLimitKmh
     val over = SpeedZones.zone(speedKmh, limit) == SpeedZone.OVER
@@ -719,46 +724,62 @@ private fun GlassPortraitBottom(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(speedKmh?.toString() ?: "—", color = speedColor(c.sheetText, speedKmh, limit), fontFamily = NumberFont,
-                        style = TabularNums.copy(shadow = textShadow), fontSize = 84.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        style = TabularNums.copy(shadow = textShadow), fontSize = if (land) 72.sp else 84.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("KM/H", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub,
                         style = TextStyle(shadow = textShadow))
                 }
                 if (showSign && !arrived && progress != null && (signLimit != null || signCamera)) {
-                    Box(Modifier.padding(bottom = 24.dp)) { SpeedSign(signLimit, signCamera, false, speedKmh, mini = true) }
+                    Box(Modifier.padding(bottom = if (land) 20.dp else 24.dp)) { SpeedSign(signLimit, signCamera, false, speedKmh, mini = true) }
                 }
             }
             Spacer(Modifier.weight(1f))
-            // Zwarta kapsuła: „Do celu” i „Pozostało” (z godziną przyjazdu), pasek postępu trasy u góry
-            val shape = cockpitPanelShape(14.dp)
-            Row(
-                modifier = Modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
-                    .background(panelColor(PanelKind.Card)).border(1.dp, GlassTokens.baseBorder, shape)
-                    .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() }
-                    .pointerInput(Unit) { detectTapGestures(onTap = { reveal++ }) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val has = progress != null && !arrived
-                Column {
-                    Text(panelDistLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
-                    if (has) {
-                        val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
-                        Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1)
-                    } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold)
-                    if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = 13.sp, color = c.sheetSub, maxLines = 1)
-                }
-                Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height(48.dp).background(GlassTokens.baseBorder))
-                Column {
-                    Text("POZOSTAŁO", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
-                    if (has) {
-                        Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = 28.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1)
-                        Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = 13.sp, color = c.sheetSub, maxLines = 1)
-                    } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                }
+            if (!land) {
+                Spacer(Modifier.weight(1f))
+                GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor, altitudeM, tripFraction,
+                    labelSp = 13, valueSp = 28, padH = 14, padV = 9, onTap = { reveal++ })
             }
+        }
+    }
+}
+
+/**
+ * Szkło: zwarta kapsuła „Do celu” / „Pozostało” (z godziną przyjazdu), pasek postępu trasy u góry. Pion: pod prędkością,
+ * po prawej; poziom: w lewej kolumnie pod kartą manewru (mniejsze liczby).
+ */
+@Composable
+private fun GlassTripCapsule(
+    progress: NavProgress?, arrived: Boolean, c: GmPalette, panelDistLabel: String, panelDistM: Double, panelTimeMs: Long,
+    etaColor: Color, altitudeM: Double?, tripFraction: () -> Float,
+    labelSp: Int, valueSp: Int, padH: Int, padV: Int, onTap: (() -> Unit)? = null, modifier: Modifier = Modifier
+) {
+    val shape = cockpitPanelShape(14.dp)
+    Row(
+        modifier = modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
+            .background(panelColor(PanelKind.Card)).border(1.dp, GlassTokens.baseBorder, shape)
+            .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() }
+            .then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) } else Modifier)
+            .padding(horizontal = padH.dp, vertical = padV.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val has = progress != null && !arrived
+        Column {
+            Text(panelDistLabel, fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+            if (has) {
+                val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
+                Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+            } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp,
+                fontWeight = FontWeight.Bold)
+            if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = labelSp.sp, color = c.sheetSub, maxLines = 1)
+        }
+        Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height((valueSp + labelSp + 8).dp).background(GlassTokens.baseBorder))
+        Column {
+            Text("POZOSTAŁO", fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+            if (has) {
+                Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = valueSp.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = labelSp.sp, color = c.sheetSub, maxLines = 1)
+            } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
