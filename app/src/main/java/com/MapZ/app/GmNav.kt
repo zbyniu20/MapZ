@@ -446,7 +446,7 @@ fun GmNavigationOverlay(
             // dopiero potem pasek zakrętów. Dzięki temu stos u góry nie zasłania drogi.
             val warningShown = (limit != null && speedKmh != null && speedKmh > limit + 20) ||
                 (hazardText != null && hazardKind != "curve")
-            if (curveSeries != null && !arrived && curveSeries.distanceM <= 400.0 && lanes == null && !warningShown) {
+            if (!land && curveSeries != null && !arrived && curveSeries.distanceM <= 400.0 && lanes == null && !warningShown) {
                 CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
             }
         }
@@ -464,6 +464,10 @@ fun GmNavigationOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, true, c)
+                // Poziomo seria zakrętów jak w aucie: od 500 m, niezależnie od pasów i ostrzeżeń (stoi pod ostrzeżeniem, nie zasłania karty)
+                if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0) {
+                    CurveStrip(curveSeries, speedKmh, Modifier.widthIn(max = 440.dp))
+                }
             }
         }
 
@@ -727,7 +731,7 @@ private fun GlassPortraitBottom(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(speedKmh?.toString() ?: "—", color = speedColor(c.sheetText, speedKmh, limit), fontFamily = NumberFont,
-                        style = TabularNums.copy(shadow = textShadow), fontSize = if (land) 72.sp else 84.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        style = TabularNums.copy(shadow = textShadow), fontSize = if (land) 96.sp else 84.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Text("KM/H", fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, color = c.sheetSub,
                         style = TextStyle(shadow = textShadow))
                 }

@@ -365,7 +365,8 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     val on = if (dark) Color.White else Color(0xFF1B1F24)
     val off = on.copy(alpha = 0.26f)
     val hint = laneHintOrAny(lanes)
-    Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = 8.dp) {
+    Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = glassElevation(8.dp),
+        modifier = if (CockpitMode.glass) Modifier.glassShadow() else Modifier) {
       Column(
           modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),
           horizontalAlignment = Alignment.CenterHorizontally
@@ -381,8 +382,9 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
         val ink = Cockpit.OnAccent
         Row(verticalAlignment = Alignment.CenterVertically) {
             lanes.forEachIndexed { i, lane ->
-                if (i > 0) Box(Modifier.width(5.dp))
-                Canvas(Modifier.size(width = 54.dp, height = 72.dp)) {
+                if (i > 0) Box(Modifier.width(if (CockpitMode.glass) 4.dp else 5.dp))
+                // Szkło: węższe pasy (40 dp zamiast 54), karta zajmuje mniej miejsca
+                Canvas(Modifier.size(width = if (CockpitMode.glass) 40.dp else 54.dp, height = 72.dp)) {
                     if (lane.valid && CockpitMode.amber) {
                         // Bursztyn: fazowany kafel
                         val cut = 11.dp.toPx()
