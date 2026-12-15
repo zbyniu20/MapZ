@@ -38,7 +38,7 @@ data class AppSettings(
     val avoid: AvoidOptions = AvoidOptions(),
     val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
     val curveWarnings: Boolean = true,   // ostrzeżenia o ostrych zakrętach
-    val roadWarnings: Boolean = true,    // przejazdy kolejowe, szkoły, słońce w oczy
+    val roadWarnings: Boolean = true,    // przejazdy kolejowe, szkoły
     val cameraWarnings: Boolean = true,  // fotoradary i odcinkowe pomiary
     val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
     val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)

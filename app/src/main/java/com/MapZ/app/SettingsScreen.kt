@@ -233,7 +233,7 @@ fun SettingsScreen(
             )
             SettingSwitch(
                 title = "Ostrzeżenia drogowe",
-                subtitle = "Przejazdy kolejowe, szkoły przy trasie i słońce nisko w kierunku jazdy",
+                subtitle = "Przejazdy kolejowe i szkoły przy trasie",
                 checked = settings.roadWarnings,
                 onChange = { onSettingsChange(settings.copy(roadWarnings = it)) }
             )
