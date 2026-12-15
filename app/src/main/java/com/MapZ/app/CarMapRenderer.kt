@@ -1326,10 +1326,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
             val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
             val nearest = minOf(toNext, toCurve)
-            val roadZoom = rampZoomCap(roundaboutZoomCap(
-                laneJunctionZoom(roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest), state.lanes, toNext),
-                state.progress?.nextInstruction?.sign
-            ), state.progress?.nextInstruction?.text)
+            val roadZoom = navRoadZoom(
+                state.speedKmh, state.progress?.speedLimitKmh, toNext, toCurve,
+                state.progress?.nextCurve?.verySharp == true, state.lanes,
+                state.progress?.nextInstruction?.sign, state.progress?.nextInstruction?.text
+            )
             val zoom = (roadZoom + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
             val tilt = navTilt(state.speedKmh, nearest)
             val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0

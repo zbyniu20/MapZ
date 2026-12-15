@@ -165,7 +165,7 @@ fun rememberHourNow(): Int {
 internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double): Double {
     // Tabela: limit (km/h) -> zoom przy normalnej jeździe po prostej
     val table = listOf(
-        30.0 to 17.7,    // osiedle, strefa 30
+        30.0 to 17.2,    // osiedle, strefa 30: jak miasto, żeby zmiana limitu na skrzyżowaniu nie zmieniała skali mapy
         50.0 to 17.2,    // miasto
         70.0 to 16.7,    // droga podmiejska
         80.0 to 16.4,    // droga N / lokalna szybka
@@ -200,6 +200,23 @@ internal fun roadClassZoom(speedKmh: Int?, limitKmh: Int?, nearestEventM: Double
         else -> base
     }
     return minOf(maxOf(base, near), top + 0.2)
+}
+
+/**
+ * Zoom drogowy nawigacji, wspólny dla telefonu i Android Auto (przed przesunięciem PHONE_/CAR_ZOOM_OFFSET).
+ * Przy [NavTuning.MANEUVER_ZOOM] = false (domyślnie) to samo przybliżenie na całej trasie: tylko rodzaj drogi i prędkość
+ * ([roadClassZoom] bez zbliżania do manewru). Przy true dochodzi przybliżanie przy manewrze, pasach, rondzie i rampie.
+ */
+internal fun navRoadZoom(
+    speedKmh: Int?, limitKmh: Int?, toNextM: Double, toCurveM: Double, curveVerySharp: Boolean,
+    lanes: List<Lane>?, nextSign: Int?, nextText: String?
+): Double {
+    val cruise = roadClassZoom(speedKmh, limitKmh, Double.MAX_VALUE)
+    if (!NavTuning.MANEUVER_ZOOM) return cruise
+    return rampZoomCap(roundaboutZoomCap(
+        laneJunctionZoom(PhoneZoom.approach(cruise, speedKmh, toNextM, toCurveM, curveVerySharp), lanes, toNextM),
+        nextSign
+    ), nextText)
 }
 
 /**

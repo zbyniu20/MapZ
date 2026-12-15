@@ -30,6 +30,11 @@ object GlassTokens {
     /** Kapsuły, chipy, przyciski, zwarte panele. */
     val pill: Color get() = if (dark) rgba(17, 23, 32, 0.22f) else rgba(232, 242, 252, 0.20f)
     /**
+     * Dolny panel jazdy (czas, dystans, prędkość): mocniej kryjący niż [pill], bo pod gęstymi napisami nachodziłyby na nie
+     * etykiety ulic z mapy. Do czasu rozbicia bloku na zwarte kapsuły (segment 4).
+     */
+    val panel: Color get() = if (dark) rgba(17, 23, 32, 0.62f) else rgba(232, 242, 252, 0.66f)
+    /**
      * Duże arkusze z dużą ilością tekstu (karta miejsca, planowanie trasy): mocniej kryjące niż [card],
      * bo przy 0,34 długi tekst na jasnej mapie traciłby kontrast. Dolna granica z instrukcji jest tylko dolną granicą.
      */

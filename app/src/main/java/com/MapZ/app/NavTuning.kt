@@ -90,6 +90,13 @@ object NavTuning {
 
     // --- Android Auto ---
 
+    /**
+     * Przybliżanie kamery przy manewrach (skrzyżowania, ronda, pasy ruchu, rampy) i oddalanie, gdy karta pasów zasłania górę mapy.
+     * Wyłączone: zoom zależy tylko od rodzaju drogi i prędkości, więc jest taki sam na całej trasie, na telefonie i w aucie,
+     * bez skoków przy skrzyżowaniach i rondach. Włączenie przywraca poprzednie zachowanie (wzór w [navRoadZoom]).
+     */
+    const val MANEUVER_ZOOM = false
+
     /** Auto widzi mapę z większej odległości niż telefon: przesunięcie zoomu względem telefonu. */
     const val CAR_ZOOM_OFFSET = -1.6
 

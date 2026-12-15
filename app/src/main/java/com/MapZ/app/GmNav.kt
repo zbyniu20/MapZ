@@ -113,7 +113,7 @@ object GmColors {
     // Szkło: karta manewru to Card, dolny panel i przyciski to Pill (półprzezroczyste), prędkość bez tła (tylko cień tekstu).
     // speedBg ma alfę 0, ale kolor ekranu: ContrastTest liczy kontrast z samego RGB.
     private val Glass: GmPalette get() = GmPalette(
-        sheet = GlassTokens.pill, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
+        sheet = GlassTokens.panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.EtaText,
         button = GlassTokens.pill, buttonIcon = GlassTokens.iconDefault, outline = GlassTokens.baseBorder,
         card = GlassTokens.card, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,

@@ -2261,18 +2261,18 @@ fun MapScreen(mapView: MapView) {
             val verySharp = nav.progress?.nextCurve?.verySharp == true
             // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
             // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
-            val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
-            val zoomForRoad = rampZoomCap(roundaboutZoomCap(
-                laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext),
-                nav.progress?.nextInstruction?.sign
-            ), nav.progress?.nextInstruction?.text)
+            // Wspólny wzór z Android Auto (navRoadZoom): domyślnie bez dodatkowego przybliżania przy manewrach
+            val zoomForRoad = navRoadZoom(
+                nav.speedKmh, nav.progress?.speedLimitKmh, toNext, toCurve, verySharp, nav.lanes,
+                nav.progress?.nextInstruction?.sign, nav.progress?.nextInstruction?.text
+            )
             // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
             // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
             val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
             // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
             // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
             var coverComp = 0.0
-            if (portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
+            if (NavTuning.MANEUVER_ZOOM && portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
                 val h = mapView.height.toDouble()
                 val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
                 val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines
