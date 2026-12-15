@@ -758,11 +758,12 @@ private fun GlassPortraitBottom(
                     Box(Modifier.padding(bottom = if (land) 20.dp else 24.dp)) { SpeedSign(signLimit, signCamera, false, speedKmh, mini = true) }
                 }
             }
-            Spacer(Modifier.weight(1f))
+            if (land) Spacer(Modifier.weight(1f))
             if (!land) {
-                Spacer(Modifier.weight(1f))
+                // Zajmuje całe wolne miejsce obok prędkości (szersza); bez rozpychacza, bo ten zabierał połowę miejsca
                 GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor, altitudeM, tripFraction,
-                    labelSp = 13, valueSp = 28, padH = 14, padV = 9, onTap = { reveal++ })
+                    labelSp = 14, valueSp = 34, padH = 8, padV = 9, onTap = { reveal++ },
+                    modifier = Modifier.weight(1f), minWidthDp = 1)
             }
         }
     }
@@ -793,21 +794,21 @@ private fun GlassTripCapsule(
     ) {
         val has = progress != null && !arrived
         Column {
-            Text(panelDistLabel, fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+            Text(panelDistLabel, fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub, maxLines = 1, softWrap = false)
             if (has) {
                 val (num, unit) = splitDistance(formatDistanceShort(panelDistM))
                 Text(numberWithUnit(num, unit, c.sheetSub), color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1)
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             } else Text(if (arrived) "u celu" else "—", color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp,
                 fontWeight = FontWeight.Bold)
             if (altitudeM != null) Text(altitudeLabel(altitudeM), fontSize = labelSp.sp, color = c.sheetSub, maxLines = 1)
         }
-        Box(Modifier.padding(horizontal = 10.dp).width(1.dp).height((valueSp + labelSp + 8).dp).background(GlassTokens.baseBorder))
+        Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height((valueSp + labelSp + 8).dp).background(GlassTokens.baseBorder))
         Column {
-            Text("POZOSTAŁO", fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub)
+            Text("POZOSTAŁO", fontSize = labelSp.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = c.sheetSub, maxLines = 1, softWrap = false)
             if (has) {
                 Text(formatDuration(panelTimeMs), color = etaColor, fontFamily = NumberFont, fontSize = valueSp.sp,
-                    fontWeight = FontWeight.Bold, maxLines = 1)
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = labelSp.sp, color = c.sheetSub, maxLines = 1)
             } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp, fontWeight = FontWeight.Bold)
         }

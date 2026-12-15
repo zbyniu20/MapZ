@@ -1617,7 +1617,14 @@ fun MapScreen(mapView: MapView) {
         val beaconSide0 = map?.let { m ->
             val turn = nav.progress?.nextInstruction?.sign
             val left = turn != null && turn in setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
-            beaconPlacement.side(m, nav.route, nextPoint, left, context.resources.displayMetrics.widthPixels, beaconW, beaconW * 0.5f, edge = 16f * density)
+            val dm = context.resources.displayMetrics
+            // Latarnia nie wchodzi pod kolumnę przycisków z prawej ani (poziomo) pod lewą kolumnę paneli
+            val rightReserve = if (nav.navigating) 80f * density else 16f * density
+            val leftReserve = if (nav.navigating && dm.widthPixels > dm.heightPixels)
+                (PanelPrefsLogic.panelWidthDp(dm.widthPixels / density, PanelPrefsLogic.widthFraction(settings.panelSize)) + 24f) * density + cutoutLeftPx
+            else 16f * density
+            beaconPlacement.side(m, nav.route, nextPoint, left, dm.widthPixels, beaconW, beaconW * 0.5f, edge = 16f * density,
+                edgeLeft = leftReserve, edgeRight = rightReserve)
         } ?: 0
         // Punkt skrętu dojechał do krawędzi ekranu: strona wymuszona w klatce kamery (latarnia nie wychodzi poza ekran)
         val forced = beaconForced[0]?.takeIf { it.first == nextPoint }?.second
@@ -2059,7 +2066,7 @@ fun MapScreen(mapView: MapView) {
                     if (cs != 0 && bw > 0f) {
                         val wv = mapView.width
                         val edgePx = 16f * context.resources.displayMetrics.density   // jak w BeaconPlacement: margines od krawędzi
-                        val fitsRight = bxy.x + bw <= wv - edgePx
+                        val fitsRight = bxy.x + bw <= wv - maxOf(edgePx, 80f * context.resources.displayMetrics.density)
                         val fitsLeft = bxy.x - bw >= edgePx
                         val want = when {
                             cs == 1 && !fitsRight && fitsLeft -> -1
