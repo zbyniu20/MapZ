@@ -91,6 +91,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.PlainTooltip
@@ -133,13 +134,15 @@ fun MapRoundButton(
     val source = remember { MutableInteractionSource() }
     // Styl Bursztyn: zaokrąglony kwadrat (jak przyciski na desce rozdzielczej) zamiast koła
     val radius = if (CockpitMode.amber) size * 0.47f else size / 2f
+    // Szkło: przycisk w domyślnym kolorze panelu to półprzezroczysta kapsuła (przyciski w kolorze akcentu bez zmian)
+    val tint = if (CockpitMode.glass && color == Cockpit.Panel) panelColor(PanelKind.Pill) else color
     HintBox(hint) { Surface(
         onClick = onClick,
         shape = cockpitRoundShape(size.toFloat()),
-        color = color,
-        shadowElevation = 8.dp,
+        color = tint,
+        shadowElevation = glassElevation(8.dp),
         interactionSource = source,
-        modifier = Modifier.size(size.dp).pressScale(source)
+        modifier = Modifier.glassShadow().size(size.dp).pressScale(source)
     ) {
         // Głębia (jasna krawędź od góry, ciemna od dołu) i zapadanie się przy dotyku
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(radius.dp)) { content() }
@@ -162,8 +165,9 @@ fun ChipButton(
     Surface(
         onClick = onClick,
         shape = CockpitShape.Pill,
-        color = if (selected) Color.Transparent else Cockpit.Panel,
-        border = if (selected) null else BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.14f)),
+        color = if (selected) Color.Transparent else if (CockpitMode.glass) panelColor(PanelKind.Pill) else Cockpit.Panel,
+        border = if (selected) null else BorderStroke(1.dp,
+            if (CockpitMode.glass) GlassTokens.baseBorder else if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.14f)),
         interactionSource = source,
         modifier = (if (selected) Modifier else Modifier.cockpitShadow(5.dp, CockpitShape.Pill))
             .pressScale(source, 0.95f).drawBehind {
@@ -235,11 +239,11 @@ val PanelSubText: Color get() = if (CockpitMode.light) Cockpit.TextDim else Colo
 fun BottomPanel(content: @Composable () -> Unit) {
     Surface(
         shape = CockpitShape.Sheet,
-        color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+        color = panelColor(PanelKind.Sheet),
         contentColor = Cockpit.Text,   // domyślny kolor napisów: jasny, czytelny na grafitowym tle
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-        shadowElevation = 10.dp,
-        modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true)
+        shadowElevation = glassElevation(10.dp),
+        modifier = Modifier.fillMaxWidth().enterMotion(fromBottom = true).glassShadow()
     ) {
         Column(modifier = Modifier.cockpitDepth(28.dp).padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 18.dp)) {
             // "uchwyt" jak w Mapach Google
@@ -307,8 +311,8 @@ fun BrowseTop(
         Surface(
             onClick = onSearch,
             shape = cockpitPanelShape(30.dp),
-            color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
-            border = BorderStroke(1.dp, if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.10f)),
+            color = panelColor(PanelKind.Pill),
+            border = BorderStroke(1.dp, if (CockpitMode.glass) GlassTokens.baseBorder else if (CockpitMode.light) Cockpit.Line else Color.White.copy(alpha = 0.10f)),
             interactionSource = searchSource,
             modifier = Modifier.cockpitShadow(10.dp, cockpitPanelShape(30.dp)).fillMaxWidth().height(60.dp)
                 .pressScale(searchSource, 0.98f)
@@ -679,7 +683,14 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
             state.animateScrollTo(0, tween(350))
         }
     }
-    Box {
+    // Szkło: cienie chipów wychodzą poza rząd, a przewijanie je ucina, więc rząd dostaje zapas pionowy (14 dp),
+    // który nie zajmuje miejsca w układzie (ujemne przesunięcie)
+    val shadowRoom = if (CockpitMode.glass) 14.dp else 0.dp
+    Box(modifier = if (CockpitMode.glass) Modifier.layout { m, c ->
+        val pad = shadowRoom.roundToPx()
+        val p = m.measure(c)
+        layout(p.width, p.height - 2 * pad) { p.place(0, -pad) }
+    } else Modifier) {
         Row(
             modifier = Modifier
                 // Płynne zanikanie przy krawędzi, na której rząd da się jeszcze przewinąć (zamiast twardego ucięcia)
@@ -701,7 +712,8 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
                         )
                     }
                 }
-                .horizontalScroll(state),
+                .horizontalScroll(state)
+                .padding(vertical = shadowRoom),
             horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalAlignment = Alignment.CenterVertically,
             content = content
@@ -715,11 +727,11 @@ fun HScrollRow(spacing: Dp = 8.dp, content: @Composable RowScope.() -> Unit) {
 fun DrawRouteBar(count: Int, onUndo: () -> Unit, onClear: () -> Unit, onDone: () -> Unit, onCancel: () -> Unit) {
     Surface(
         shape = CockpitShape.Sheet,
-        color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
+        color = panelColor(PanelKind.Sheet),
         contentColor = Cockpit.Text,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-        shadowElevation = 8.dp,
-        modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().enterMotion()
+        border = BorderStroke(1.dp, if (CockpitMode.glass) GlassTokens.baseBorder else Color.White.copy(alpha = 0.10f)),
+        shadowElevation = glassElevation(8.dp),
+        modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth().enterMotion().glassShadow()
     ) {
         Column(modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

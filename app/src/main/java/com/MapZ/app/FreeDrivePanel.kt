@@ -45,9 +45,11 @@ fun FreeDrivePanel(
         add(time)
         if (bearingKnown && v >= 5) add(RoadPicker.compass(bearing))
     }.joinToString("  ·  ")
-    Surface(shape = CockpitShape.Card, color = Cockpit.Panel, border = BorderStroke(1.dp, Cockpit.Line), shadowElevation = 6.dp,
-        modifier = modifier) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+    val glass = CockpitMode.glass
+    Surface(shape = CockpitShape.Card, color = if (glass) panelColor(PanelKind.Pill) else Cockpit.Panel,
+        border = BorderStroke(1.dp, if (glass) GlassTokens.baseBorder else Cockpit.Line), shadowElevation = glassElevation(6.dp),
+        modifier = modifier.glassShadow()) {
+        Column((if (glass) Modifier.cockpitDepth(GlassRadius) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(v.toString(), fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, fontFamily = NumberFont, style = TabularNums,
                     color = speedColor(Cockpit.Text, speedKmh, limitKmh))

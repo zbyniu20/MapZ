@@ -2446,7 +2446,20 @@ fun MapScreen(mapView: MapView) {
             )
 
             // Noc: winieta u dołu ekranu (pod dolnymi panelami), żeby karty „unosiły się” nad mapą; dzień bez zmian
-            if (!CockpitMode.light) Box(
+            // Szkło: zaciemnienie od koloru ekranu do przezroczystego (u góry 330 dp, u dołu 170 dp), pod panelami;
+            // daje wrażenie szronionego szkła nawet bez rozmycia tła
+            if (CockpitMode.glass) {
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(330.dp)
+                        .background(Brush.verticalGradient(listOf(GlassTokens.scrim, Color.Transparent)))
+                )
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, GlassTokens.scrim)))
+                )
+            }
+
+            if (!CockpitMode.light && !CockpitMode.glass) Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.45f))))
             )
@@ -2777,7 +2790,7 @@ fun MapScreen(mapView: MapView) {
                                     val mapButtons: @Composable () -> Unit = {
                                         Column(horizontalAlignment = Alignment.End) {
                                             RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
-                                                Cockpit.Panel)
+                                                if (CockpitMode.glass) panelColor(PanelKind.Pill) else Cockpit.Panel)
                                             Spacer(Modifier.height(12.dp))
                                             MapRoundButton(onClick = { centerOnMe() }, hint = "Moja pozycja") {
                                                 Icon(AppIcon.Locate, contentDescription = "Moja pozycja",

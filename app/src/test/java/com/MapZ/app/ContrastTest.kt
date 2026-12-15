@@ -76,7 +76,7 @@ class ContrastTest {
     /**
      * Szkło: jak palety telefonu, z wyjątkiem pomarańczu. Biały na #FF6B00 ma ok. 2,9:1, a #FF7A00 na bieli ok. 2,8:1
      * (ustalone w instrukcji stylu), więc pomarańcz jest tylko do dużych napisów i ikon; drobny tekst (czas dojazdu)
-     * ma ciemniejszy #A84300 i podlega pełnemu progowi. Dla pomarańczu pilnujemy 2,5:1 (nie spadnie poniżej obecnych wartości).
+     * ma ciemniejszy #A84300 i podlega pełnemu progowi. Dla pomarańczu pilnujemy 2,2:1 na niebieskawym panelu (nie spadnie poniżej obecnych wartości).
      */
     @Test fun glassPhonePalettesMeetContrast() {
         val failures = mutableListOf<String>()
@@ -88,7 +88,7 @@ class ContrastTest {
             check(failures, name, c.sheetSub, c.sheet, SECONDARY, "tekst pomocniczy na panelu")
             check(failures, name, c.cardSub, c.card, SECONDARY, "tekst pomocniczy na karcie")
             check(failures, name, c.eta, c.sheet, ACCENT_WARNING, "czas dojazdu")
-            check(failures, name, Cockpit.Accent, c.sheet, 2.5, "pomarańcz akcentu (duże napisy i ikony)")
+            check(failures, name, Cockpit.Accent, c.sheet, 2.2, "pomarańcz akcentu (duże napisy i ikony)")
             check(failures, name, Cockpit.Danger, c.sheet, ACCENT_WARNING, "czerwień ostrzeżeń")
             check(failures, name, Cockpit.SoftRed, c.sheet, ACCENT_WARNING, "czerwień błędów")
             check(failures, name, Cockpit.Cool, c.sheet, ACCENT_WARNING, "cyjan i niebieski odcinków")

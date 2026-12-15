@@ -124,10 +124,10 @@ fun DirectionsTop(
     Column(modifier = Modifier.statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp).enterMotion()) {
         Surface(
             shape = cockpitPanelShape(24.dp),
-            color = Cockpit.Panel.copy(alpha = GLASS_ALPHA),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-            shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth()
+            color = panelColor(PanelKind.Sheet),
+            border = BorderStroke(1.dp, if (CockpitMode.glass) GlassTokens.baseBorder else Color.White.copy(alpha = 0.08f)),
+            shadowElevation = glassElevation(6.dp),
+            modifier = Modifier.fillMaxWidth().glassShadow()
         ) {
             Row(modifier = Modifier.cockpitDepth(24.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {

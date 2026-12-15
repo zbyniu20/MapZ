@@ -64,7 +64,7 @@ fun MapDrawerContent(
 ) {
     ModalDrawerSheet(
         drawerShape = if (CockpitMode.amber) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-        drawerContainerColor = Cockpit.Panel,
+        drawerContainerColor = if (CockpitMode.glass) panelColor(PanelKind.Sheet) else Cockpit.Panel,
         drawerContentColor = Cockpit.Text,
         drawerTonalElevation = 0.dp,
         windowInsets = androidx.compose.foundation.layout.WindowInsets(0)   // nagłówek sięga pod pasek stanu, bez białego pasa u góry

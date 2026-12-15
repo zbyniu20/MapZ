@@ -121,15 +121,15 @@ private val GlassDarkPalette = CockpitPalette(
 
 // Styl Szkło, jasny (motocockpit_light.json). Chłodne, niebieskawe tło zamiast kremowego.
 // Kontrast: biały na #FF6B00 ok. 2,9:1 i #FF7A00 na bieli ok. 2,8:1, więc pomarańcz tylko do dużych napisów i ikon;
-// drobny tekst (czas dojazdu) ma ciemniejszy #A84300. Inset (tory suwaków) to #E2E8F0, a nie biała kapsuła z JSON,
+// drobny tekst (czas dojazdu) ma ciemniejszy #983B00. Inset (tory suwaków) to #E2E8F0, a nie biała kapsuła z JSON,
 // bo biały tor zniknąłby na białej karcie. Czerwień i niebieski ciemniejsze niż w JSON (próg 5,5:1 na białym).
 private val GlassLightPalette = CockpitPalette(
     accent = Color(0xFFFF7A00), accentSoft = Color(0xFFE56A00), onAccent = Color(0xFFFFFFFF),
-    fill = Color(0xFFFF6B00), etaText = Color(0xFFA84300),
+    fill = Color(0xFFFF6B00), etaText = Color(0xFF983B00),
     sunken = Color(0xFFE2E8F0), ground = Color(0xFFEDF2F7), panel = Color(0xFFFFFFFF),
     panelHigh = Color(0xFFFFFFFF), inset = Color(0xFFE2E8F0), line = Color(0xFFCBD5E1),
     text = Color(0xFF0F172A), textDim = Color(0xFF475569),
-    danger = Color(0xFFB91C1C), cool = Color(0xFF0A66B5), softRed = Color(0xFFB3261E)
+    danger = Color(0xFFB91C1C), cool = Color(0xFF075499), softRed = Color(0xFFB3261E)
 )
 
 private val pal: CockpitPalette get() = when {
@@ -177,11 +177,23 @@ object Cockpit {
 /** Najczęstsze kształty w aplikacji w jednym miejscu (zmiana tu zmienia wygląd wszędzie). */
 object CockpitShape {
     /** Pigułka: przyciski, chipy, paski. W stylu Bursztyn ostrzejsza (squircle), jak przyciski na desce rozdzielczej. */
-    val Pill: Shape get() = if (CockpitMode.amber) ChamferShape(14.dp) else RoundedCornerShape(50)
+    val Pill: Shape get() = when {
+        CockpitMode.glass -> RoundedCornerShape(GlassRadius)   // Szkło: zaokrąglone, bez fazowania
+        CockpitMode.amber -> ChamferShape(14.dp)
+        else -> RoundedCornerShape(50)
+    }
     /** Duże zaokrąglenie: okna, arkusze, główne panele. */
-    val Sheet: Shape get() = if (CockpitMode.amber) ChamferShape(16.dp) else RoundedCornerShape(28.dp)
+    val Sheet: Shape get() = when {
+        CockpitMode.glass -> RoundedCornerShape(GlassRadius)
+        CockpitMode.amber -> ChamferShape(16.dp)
+        else -> RoundedCornerShape(28.dp)
+    }
     /** Karty, kafelki, pola. W stylu Bursztyn z fazowanymi narożnikami (ścięte dwa przeciwległe rogi). */
-    val Card: Shape get() = if (CockpitMode.amber) ChamferShape(13.dp) else RoundedCornerShape(16.dp)
+    val Card: Shape get() = when {
+        CockpitMode.glass -> RoundedCornerShape(GlassRadius)
+        CockpitMode.amber -> ChamferShape(13.dp)
+        else -> RoundedCornerShape(16.dp)
+    }
 }
 
 /**
@@ -189,11 +201,17 @@ object CockpitShape {
  * o ok. 60% tej długości (Bursztyn), żeby panel o tym samym rozmiarze wyglądał na tej samej wielkości.
  */
 /** Kształt okrągłych przycisków o boku [sizeDp]: koło (Klasyczny) albo ścięty kwadrat (Bursztyn). */
-fun cockpitRoundShape(sizeDp: Float): Shape =
-    if (CockpitMode.amber) ChamferShape((sizeDp * 0.28f).dp) else androidx.compose.foundation.shape.CircleShape
+fun cockpitRoundShape(sizeDp: Float): Shape = when {
+    CockpitMode.glass -> RoundedCornerShape(GlassRadius)   // Szkło: zaokrąglony kwadrat (kompas i tak rysuje MapLibre)
+    CockpitMode.amber -> ChamferShape((sizeDp * 0.28f).dp)
+    else -> androidx.compose.foundation.shape.CircleShape
+}
 
-fun cockpitPanelShape(radius: Dp): Shape =
-    if (CockpitMode.amber) ChamferShape(radius * 0.6f) else RoundedCornerShape(radius)
+fun cockpitPanelShape(radius: Dp): Shape = when {
+    CockpitMode.glass -> RoundedCornerShape(minOf(radius, GlassRadius))
+    CockpitMode.amber -> ChamferShape(radius * 0.6f)
+    else -> RoundedCornerShape(radius)
+}
 
 /** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem (fazowanie o długości [cut]). */
 class ChamferShape(private val cut: Dp) : Shape {

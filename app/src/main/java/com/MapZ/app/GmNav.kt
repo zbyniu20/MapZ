@@ -110,14 +110,23 @@ object GmColors {
     // (jasny panel, z cieniem na mapie). Kolory ze wspólnej skali powierzchni Cockpit.
     // Palety są getterami (nie jednorazowymi wartościami): kolory Cockpit zależą od wyglądu paneli z Ustawień,
     // więc zmiana motywu musi działać od razu, bez restartu aplikacji.
-    val Light: GmPalette get() = GmPalette(
+    // Szkło: karta manewru to Card, dolny panel i przyciski to Pill (półprzezroczyste), prędkość bez tła (tylko cień tekstu).
+    // speedBg ma alfę 0, ale kolor ekranu: ContrastTest liczy kontrast z samego RGB.
+    private val Glass: GmPalette get() = GmPalette(
+        sheet = GlassTokens.pill, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
+        eta = Cockpit.EtaText,
+        button = GlassTokens.pill, buttonIcon = GlassTokens.iconDefault, outline = GlassTokens.baseBorder,
+        card = GlassTokens.card, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
+        speedBg = Cockpit.Ground.copy(alpha = 0f), speedText = Cockpit.Text
+    )
+    val Light: GmPalette get() = if (CockpitMode.glass) Glass else GmPalette(
         sheet = Cockpit.PanelHigh, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.EtaText,
         button = Cockpit.PanelHigh, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
         card = Cockpit.PanelHigh, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
         speedBg = Cockpit.PanelHigh, speedText = Cockpit.Text
     )
-    val Dark: GmPalette get() = GmPalette(
+    val Dark: GmPalette get() = if (CockpitMode.glass) Glass else GmPalette(
         sheet = Cockpit.Panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
         eta = Cockpit.EtaText,
         button = Cockpit.Panel, buttonIcon = Cockpit.Text, outline = Cockpit.Line,
@@ -229,7 +238,7 @@ private fun WarningBanners(
             )
         } else null
         Surface(shape = CockpitShape.Pill, color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
-            shadowElevation = 6.dp) {
+            shadowElevation = glassElevation(6.dp), modifier = Modifier.glassShadow()) {
             Row(
                 modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
                     top = if (land) 8.dp else 10.dp, bottom = if (land) 8.dp else 10.dp),
@@ -497,8 +506,8 @@ fun GmNavigationOverlay(
             if (!following) {
                 val recenterSource = remember { MutableInteractionSource() }
                 Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button,
-                    border = BorderStroke(1.dp, c.outline), shadowElevation = 6.dp,
-                    interactionSource = recenterSource, modifier = Modifier.heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
+                    border = BorderStroke(1.dp, c.outline), shadowElevation = glassElevation(6.dp),
+                    interactionSource = recenterSource, modifier = Modifier.glassShadow().heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
                     Row(
                         modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -514,9 +523,9 @@ fun GmNavigationOverlay(
                 shape = cockpitPanelShape(28.dp),
                 color = c.sheet,
                 border = BorderStroke(1.dp, c.outline),
-                shadowElevation = 16.dp,
+                shadowElevation = glassElevation(16.dp),
                 // Wysokość licznika: kamera ustawia znacznik pojazdu zawsze nad nim
-                modifier = Modifier.fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }
+                modifier = Modifier.glassShadow().fillMaxWidth().onSizeChanged { onPanelHeight(if (land) 0 else it.height) }
             ) {
                 if (land) {
                     LandscapeCockpit(progress, arrived, speedKmh, limit, altitudeM, c, requestStop, onOverview, stopArmed = stopArmed,
@@ -856,8 +865,8 @@ private fun CockpitTurnCard(
         shape = cockpitPanelShape(24.dp),
         color = c.card,
         border = BorderStroke(1.dp, c.outline),
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        shadowElevation = glassElevation(8.dp),
+        modifier = Modifier.glassShadow().fillMaxWidth()
             .height((if (land) NavTuning.TURN_CARD_HEIGHT_LANDSCAPE_DP else NavTuning.TURN_CARD_HEIGHT_PORTRAIT_DP).dp)
     ) {
         // Poświata od strony skrętu: rośnie w miarę zbliżania się do manewru (czytana tylko przy rysowaniu)
@@ -993,9 +1002,9 @@ private fun CockpitTurnCard(
 internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, hint: String? = null, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     HintBox(hint) {
-        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = 6.dp,
+        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = glassElevation(6.dp),
             interactionSource = source,
-            modifier = Modifier.size(size.dp).pressScale(source)) {
+            modifier = Modifier.glassShadow().size(size.dp).pressScale(source)) {
             // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
             Box(contentAlignment = Alignment.Center,
                 modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
@@ -1029,9 +1038,9 @@ fun RecordButton(
         // Spoczynek: sam obrys w kolorze akcentu (pełna czerwień i pulsowanie dopiero podczas nagrywania),
         // bo duża czerwona kropka wyglądała, jakby nagrywanie już trwało, i odciągała wzrok od manewru
         HintBox("Nagraj przejazd") {
-            Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = 6.dp,
+            Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = glassElevation(6.dp),
                 border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
-                modifier = Modifier.size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
+                modifier = Modifier.glassShadow().size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
                 // Pierścień z podpisem „REC”: jednoznacznie „nagraj przejazd”, a nie pusty znak bez znaczenia
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     modifier = Modifier.fillMaxSize()) {
@@ -1068,7 +1077,8 @@ fun RecordButton(
 /** Wskaźnik wysokości nad poziomem morza (np. „Wys. 12 m”; trójkąt w górę przy wartości ujemnej wprowadzał w błąd). */
 @Composable
 fun AltitudeChip(altitudeM: Double, bg: Color, fg: Color, outline: Color, fontSizeSp: Int = 14) {
-    Surface(shape = CockpitShape.Pill, color = bg, border = BorderStroke(1.dp, outline), shadowElevation = 4.dp) {
+    Surface(shape = CockpitShape.Pill, color = bg, border = BorderStroke(1.dp, outline), shadowElevation = glassElevation(4.dp),
+        modifier = Modifier.glassShadow()) {
         Text(
             altitudeLabel(altitudeM),
             color = fg, fontSize = fontSizeSp.sp, fontWeight = FontWeight.Bold,
@@ -1084,8 +1094,8 @@ private fun SimSpeedSlider(kmh: Int, onChange: (Int) -> Unit, c: GmPalette, land
         shape = cockpitPanelShape(22.dp),
         color = c.sheet,
         border = BorderStroke(1.dp, c.outline),
-        shadowElevation = 8.dp,
-        modifier = Modifier.fillMaxWidth()
+        shadowElevation = glassElevation(8.dp),
+        modifier = Modifier.glassShadow().fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.cockpitDepth(22.dp).padding(start = 16.dp, end = 14.dp, top = if (land) 2.dp else 4.dp,
