@@ -22,6 +22,12 @@ val GlassRadius = 16.dp
 
 /** Kolory szkła zależne od motywu (jasny/ciemny z [CockpitMode.light]). Przezroczystości z tabeli instrukcji. */
 object GlassTokens {
+    /**
+     * Próba: karta manewru i kapsuła czasu w nawigacji bez okienka (sam tekst z cieniem na zaciemnionej mapie, jak prędkość).
+     * false = dotychczasowe szklane panele.
+     */
+    const val NAV_FRAMELESS = true
+
     private val dark: Boolean get() = !CockpitMode.light
     private fun rgba(r: Int, g: Int, b: Int, a: Float) = Color(r, g, b, (a * 255f + 0.5f).toInt())
 
@@ -50,7 +56,7 @@ object GlassTokens {
     /** Podświetlenie górnej krawędzi (linia 1 dp). */
     val topLine: Color get() = if (dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.85f)
     /** Zaciemnienie nad mapą (pod panelami): od koloru ekranu do przezroczystego. */
-    val scrim: Color get() = if (dark) rgba(11, 16, 23, 0.75f) else rgba(237, 242, 247, 0.45f)
+    val scrim: Color get() = if (dark) rgba(11, 16, 23, 0.75f) else rgba(237, 242, 247, if (NAV_FRAMELESS) 0.62f else 0.45f)
 
     val shadowNear: Color get() = if (dark) Color.Black.copy(alpha = 0.40f) else rgba(0x0F, 0x17, 0x2A, 0.12f)
     val shadowFar: Color get() = if (dark) Color.Black.copy(alpha = 0.45f) else rgba(0x0F, 0x17, 0x2A, 0.14f)
@@ -121,4 +127,18 @@ fun Modifier.glassShadow(radius: Dp = GlassRadius, elevation: Dp = 12.dp): Modif
         }
         n.restore()
     }
+}
+
+/**
+ * Szkło: tekst bez okienka. Dokłada cień do wszystkich napisów w środku (jasny cień w jasnym motywie, ciemny w ciemnym),
+ * żeby liczby i nazwy ulic były czytelne wprost na mapie.
+ */
+@androidx.compose.runtime.Composable
+fun GlassTextShadowScope(enabled: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) {
+    if (!enabled) { content(); return }
+    val shadow = androidx.compose.ui.graphics.Shadow(
+        color = if (CockpitMode.light) Color.White.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.7f),
+        offset = androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 10f
+    )
+    androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(shadow = shadow), content)
 }

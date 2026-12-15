@@ -760,10 +760,12 @@ private fun GlassTripCapsule(
     labelSp: Int, valueSp: Int, padH: Int, padV: Int, onTap: (() -> Unit)? = null, modifier: Modifier = Modifier
 ) {
     val shape = cockpitPanelShape(14.dp)
+    val frameless = GlassTokens.NAV_FRAMELESS
+    GlassTextShadowScope(frameless) {
     Row(
-        modifier = modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
+        modifier = modifier.then(if (frameless) Modifier else Modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
             .background(panelColor(PanelKind.Card)).border(1.dp, GlassTokens.baseBorder, shape)
-            .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() }
+            .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() })
             .then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) } else Modifier)
             .padding(horizontal = padH.dp, vertical = padV.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -788,6 +790,7 @@ private fun GlassTripCapsule(
                 Text("przyjazd " + arrivalClock(panelTimeMs), fontSize = labelSp.sp, color = c.sheetSub, maxLines = 1)
             } else Text("—", color = c.sheetText, fontFamily = NumberFont, fontSize = valueSp.sp, fontWeight = FontWeight.Bold)
         }
+    }
     }
 }
 
@@ -1023,12 +1026,15 @@ private fun CockpitTurnCard(
     // Karta ma zawsze jedną wielkość (NavTuning.TURN_CARD_HEIGHT_*): nie zwija się już przy dalekim manewrze, a treść
     // (nazwa drogi, podpis, „Wyznaczam nową trasę…”) dopasowuje się do ramki zamiast ją zmieniać.
     val compact = false
+    // Szkło, próba: karta bez okienka (sam tekst z cieniem na zaciemnionej mapie), patrz GlassTokens.NAV_FRAMELESS
+    val frameless = CockpitMode.glass && GlassTokens.NAV_FRAMELESS
+    GlassTextShadowScope(frameless) {
     Surface(
         shape = cockpitPanelShape(24.dp),
-        color = c.card,
-        border = BorderStroke(1.dp, c.outline),
+        color = if (frameless) Color.Transparent else c.card,
+        border = if (frameless) null else BorderStroke(1.dp, c.outline),
         shadowElevation = glassElevation(8.dp),
-        modifier = Modifier.glassShadow().fillMaxWidth()
+        modifier = (if (frameless) Modifier else Modifier.glassShadow()).fillMaxWidth()
             .height((if (land) NavTuning.TURN_CARD_HEIGHT_LANDSCAPE_DP else NavTuning.TURN_CARD_HEIGHT_PORTRAIT_DP).dp)
     ) {
         // Poświata od strony skrętu: rośnie w miarę zbliżania się do manewru (czytana tylko przy rysowaniu)
@@ -1046,9 +1052,9 @@ private fun CockpitTurnCard(
                     ringCenterX = if (land) 8.dp + 28.dp else 12.dp + 42.dp,
                     ringRadius = if (land) 56.dp else 84.dp
                 )
-                .cockpitDepth(24.dp)
+                .then(if (frameless) Modifier else Modifier.cockpitDepth(24.dp))
                 // Szkło (pion): pomarańczowy pasek 5 dp u góry karty (przycina go kształt karty)
-                .then(if (CockpitMode.glass && !land) Modifier.drawBehind {
+                .then(if (CockpitMode.glass && !land && !frameless) Modifier.drawBehind {
                     drawRect(Cockpit.Accent, size = Size(size.width, 5.dp.toPx()))
                 } else Modifier)
                 .padding(if (compact) 6.dp else if (land) 8.dp else 12.dp),
@@ -1161,6 +1167,7 @@ private fun CockpitTurnCard(
                 SpeedSign(signLimit, signCamera, land, speedKmh)
             }
         }
+    }
     }
 }
 
