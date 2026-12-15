@@ -186,8 +186,9 @@ fun SettingsScreen(
                 }
             }
             Text(
-                "Bursztyn to nowy wygląd: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
-                        "Działa razem z motywem (jasny/ciemny) powyżej.",
+                "Bursztyn: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
+                        "Szkło: pomarańczowy akcent, chłodne tło i pismo Inter. " +
+                        "Style działają razem z motywem (jasny/ciemny) powyżej.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
