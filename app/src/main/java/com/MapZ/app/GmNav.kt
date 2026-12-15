@@ -500,7 +500,7 @@ fun GmNavigationOverlay(
         // ---------- Szkło, poziom: zwarta kapsuła czasu i dystansu w prawym dolnym rogu ----------
         if (CockpitMode.glass && land) {
             GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor,
-                altitudeM, { tripAnim.value }, labelSp = 12, valueSp = 22, padH = 18, padV = 9,
+                altitudeM, { tripAnim.value }, labelSp = 15, valueSp = 32, padH = 20, padV = 10,
                 modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(cutout).navigationBarsPadding().padding(12.dp))
         }
 
