@@ -118,15 +118,16 @@ fun NorthToggleButton(extras: NavExtras, size: Int, buttonColor: Color, iconColo
     val desc = if (extras.northUp) "Mapa: północ u góry. Stuknij, aby obracać mapę z kierunkiem jazdy"
     else "Mapa obraca się z kierunkiem jazdy. Stuknij, aby ustawić północ u góry"
     HintBox(if (extras.northUp) "Północ u góry (stuknij: obracaj z jazdą)" else "Mapa obraca się z jazdą (stuknij: północ u góry)") {
+        val frameless = glassFrameless
         Surface(
             onClick = extras.onToggleNorth,
             shape = cockpitRoundShape(size.toFloat()),
-            color = buttonColor,
+            color = if (frameless) androidx.compose.ui.graphics.Color.Transparent else buttonColor,
             shadowElevation = glassElevation(6.dp),
-            modifier = Modifier.glassShadow().size(size.dp).semantics { contentDescription = desc }
+            modifier = (if (frameless) Modifier.glassHalo() else Modifier.glassShadow()).size(size.dp).semantics { contentDescription = desc }
         ) {
             Box(contentAlignment = Alignment.Center,
-                modifier = if (CockpitMode.glass) Modifier.fillMaxSize().cockpitDepth((size / 2f).dp) else Modifier) {
+                modifier = if (CockpitMode.glass && !frameless) Modifier.fillMaxSize().cockpitDepth((size / 2f).dp) else Modifier) {
                 Text(if (extras.northUp) "N" else "↑", color = if (extras.northUp) Cockpit.Accent else iconColor,
                     fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }

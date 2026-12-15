@@ -209,11 +209,15 @@ private fun WarningBanners(
             initialValue = 0.15f, targetValue = 0.6f,
             animationSpec = infiniteRepeatable(tween(450), RepeatMode.Reverse), label = "overspeedGlow"
         )
+        val frameless = glassFrameless
+        GlassTextShadowScope(frameless) {
         Surface(
-            shape = CockpitShape.Pill, color = Cockpit.Danger, shadowElevation = 6.dp,
+            shape = CockpitShape.Pill, color = if (frameless) Color.Transparent else Cockpit.Danger,
+            shadowElevation = if (frameless) 0.dp else 6.dp,
             // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu).
             // Odstęp w pionie rezerwuje na nią miejsce: inaczej przykrywała ostrzeżenie pod spodem (np. „Słońce w oczy”)
             modifier = Modifier.padding(vertical = 6.dp).drawBehind {
+                if (frameless) return@drawBehind
                 val g = 9.dp.toPx()
                 drawRoundRect(
                     Cockpit.Danger.copy(alpha = warn.value),
@@ -225,9 +229,13 @@ private fun WarningBanners(
         ) {
             Text(
                 "Jedziesz zdecydowanie za szybko",
-                color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (land) 17.sp else 20.sp,
+                // Bez okienka: czerwony napis z cieniem, pulsuje jasnością
+                color = if (frameless) Cockpit.Danger.copy(alpha = 0.78f + (warn.value - 0.15f) / 0.45f * 0.22f) else Color.White,
+                fontWeight = if (frameless) FontWeight.ExtraBold else FontWeight.Bold,
+                fontSize = if (frameless) (if (land) 20.sp else 24.sp) else (if (land) 17.sp else 20.sp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
             )
+        }
         }
     }
 
@@ -244,10 +252,13 @@ private fun WarningBanners(
                 animationSpec = infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "hazardPulse"
             )
         } else null
-        Surface(shape = CockpitShape.Pill, color = c.card, border = BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
-            shadowElevation = glassElevation(6.dp), modifier = Modifier.glassShadow()) {
+        val frameless = glassFrameless
+        GlassTextShadowScope(frameless) {
+        Surface(shape = CockpitShape.Pill, color = if (frameless) Color.Transparent else c.card,
+            border = if (frameless) null else BorderStroke(1.5.dp, accent.copy(alpha = 0.7f)),
+            shadowElevation = glassElevation(6.dp), modifier = if (frameless) Modifier else Modifier.glassShadow()) {
             Row(
-                modifier = Modifier.cockpitDepth(28.dp).padding(start = 12.dp, end = 18.dp,
+                modifier = (if (frameless) Modifier else Modifier.cockpitDepth(28.dp)).padding(start = 12.dp, end = 18.dp,
                     top = if (land) 8.dp else 10.dp, bottom = if (land) 8.dp else 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -277,6 +288,7 @@ private fun WarningBanners(
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }
+        }
         }
     }
 }
@@ -1175,12 +1187,14 @@ private fun CockpitTurnCard(
 internal fun GmRoundButton(c: GmPalette, size: Int, onClick: () -> Unit, hint: String? = null, content: @Composable () -> Unit) {
     val source = remember { MutableInteractionSource() }
     HintBox(hint) {
-        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = c.button, shadowElevation = glassElevation(6.dp),
+        val frameless = glassFrameless
+        Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()),
+            color = if (frameless) Color.Transparent else c.button, shadowElevation = glassElevation(6.dp),
             interactionSource = source,
-            modifier = Modifier.glassShadow().size(size.dp).pressScale(source)) {
+            modifier = (if (frameless) Modifier.glassHalo() else Modifier.glassShadow()).size(size.dp).pressScale(source)) {
             // Głębia: jasna krawędź od góry, ciemna od dołu (jak światło padające z góry)
             Box(contentAlignment = Alignment.Center,
-                modifier = Modifier.fillMaxSize().cockpitDepth((size / 2f).dp)) { content() }
+                modifier = Modifier.fillMaxSize().then(if (frameless) Modifier else Modifier.cockpitDepth((size / 2f).dp))) { content() }
         }
     }
 }
@@ -1211,9 +1225,13 @@ fun RecordButton(
         // Spoczynek: sam obrys w kolorze akcentu (pełna czerwień i pulsowanie dopiero podczas nagrywania),
         // bo duża czerwona kropka wyglądała, jakby nagrywanie już trwało, i odciągała wzrok od manewru
         HintBox("Nagraj przejazd") {
-            Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()), color = buttonColor, shadowElevation = glassElevation(6.dp),
-                border = BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
-                modifier = Modifier.glassShadow().size(size.dp).semantics { contentDescription = "Nagraj przejazd" }) {
+            val frameless = glassFrameless
+            GlassTextShadowScope(frameless) {
+            Surface(onClick = onClick, shape = cockpitRoundShape(size.toFloat()),
+                color = if (frameless) Color.Transparent else buttonColor, shadowElevation = glassElevation(6.dp),
+                border = if (frameless) null else BorderStroke(1.5.dp, Cockpit.Accent.copy(alpha = 0.7f)),
+                modifier = (if (frameless) Modifier.glassHalo() else Modifier.glassShadow()).size(size.dp)
+                    .semantics { contentDescription = "Nagraj przejazd" }) {
                 // Pierścień z podpisem „REC”: jednoznacznie „nagraj przejazd”, a nie pusty znak bez znaczenia
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                     modifier = Modifier.fillMaxSize()) {
@@ -1221,6 +1239,7 @@ fun RecordButton(
                     Text("REC", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp, color = Cockpit.Accent,
                         modifier = Modifier.padding(top = 2.dp))
                 }
+            }
             }
         }
     } else {

@@ -142,3 +142,22 @@ fun GlassTextShadowScope(enabled: Boolean, content: @androidx.compose.runtime.Co
     )
     androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(shadow = shadow), content)
 }
+
+/** Szkło, nawigacja bez okienek: dotyczy też przycisków i ostrzeżeń ([GlassTokens.NAV_FRAMELESS]). */
+val glassFrameless: Boolean get() = CockpitMode.glass && GlassTokens.NAV_FRAMELESS
+
+/**
+ * Miękka poświata za przyciskiem bez tła: ciemna w ciemnym motywie, jasna w jasnym. Zastępuje okienko, bo sama ikona
+ * na mapie ginie, a taka plama nie ma krawędzi. Rysowana poza obrysem elementu (promień ok. 0,85 większego boku).
+ */
+fun Modifier.glassHalo(): Modifier = this.drawBehind {
+    val c = if (CockpitMode.light) Color.White else Color.Black
+    val r = maxOf(size.width, size.height) * 0.85f
+    drawCircle(
+        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+            0f to c.copy(alpha = if (CockpitMode.light) 0.65f else 0.55f), 0.6f to c.copy(alpha = 0.30f), 1f to Color.Transparent,
+            center = center, radius = r
+        ),
+        radius = r
+    )
+}
