@@ -120,10 +120,13 @@ object GmColors {
     // Szkło: karta manewru to Card, dolny panel i przyciski to Pill (półprzezroczyste), prędkość bez tła (tylko cień tekstu).
     // speedBg ma alfę 0, ale kolor ekranu: ContrastTest liczy kontrast z samego RGB.
     private val Glass: GmPalette get() = GmPalette(
-        sheet = GlassTokens.panel, sheetText = Cockpit.Text, sheetSub = Cockpit.TextDim,
+        // Bez okienek podpisy leżą wprost na mapie: mocniejszy kolor niż przygaszony TextDim (czytelność)
+        sheet = GlassTokens.panel, sheetText = Cockpit.Text,
+        sheetSub = if (glassFrameless) Cockpit.Text.copy(alpha = 0.88f) else Cockpit.TextDim,
         eta = Cockpit.EtaText,
         button = GlassTokens.pill, buttonIcon = GlassTokens.iconDefault, outline = GlassTokens.baseBorder,
-        card = GlassTokens.card, cardTab = Cockpit.Panel, cardSub = Cockpit.TextDim,
+        card = GlassTokens.card, cardTab = Cockpit.Panel,
+        cardSub = if (glassFrameless) Cockpit.Text.copy(alpha = 0.88f) else Cockpit.TextDim,
         speedBg = Cockpit.Ground.copy(alpha = 0f), speedText = Cockpit.Text
     )
     val Light: GmPalette get() = if (CockpitMode.glass) Glass else GmPalette(
@@ -230,7 +233,7 @@ private fun WarningBanners(
             Text(
                 "Jedziesz zdecydowanie za szybko",
                 // Bez okienka: czerwony napis z cieniem, pulsuje jasnością
-                color = if (frameless) Cockpit.Danger.copy(alpha = 0.78f + (warn.value - 0.15f) / 0.45f * 0.22f) else Color.White,
+                color = if (frameless) Color(0xFFFF7B6B).copy(alpha = 0.82f + (warn.value - 0.15f) / 0.45f * 0.18f) else Color.White,
                 fontWeight = if (frameless) FontWeight.ExtraBold else FontWeight.Bold,
                 fontSize = if (frameless) (if (land) 20.sp else 24.sp) else (if (land) 17.sp else 20.sp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
@@ -512,7 +515,7 @@ fun GmNavigationOverlay(
         // ---------- Szkło, poziom: zwarta kapsuła czasu i dystansu w prawym dolnym rogu ----------
         if (CockpitMode.glass && land) {
             GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor,
-                altitudeM, { tripAnim.value }, labelSp = 15, valueSp = 32, padH = 20, padV = 10,
+                altitudeM, { tripAnim.value }, labelSp = 17, valueSp = 42, padH = 28, padV = 12, minWidthDp = 380,
                 modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(cutout).navigationBarsPadding().padding(12.dp))
         }
 
@@ -539,17 +542,21 @@ fun GmNavigationOverlay(
             }
             if (!following) {
                 val recenterSource = remember { MutableInteractionSource() }
-                Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = c.button,
-                    border = BorderStroke(1.dp, c.outline), shadowElevation = glassElevation(6.dp),
-                    interactionSource = recenterSource, modifier = Modifier.glassShadow().heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
+                val frameless = glassFrameless
+                GlassTextShadowScope(frameless) {
+                Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = if (frameless) Color.Transparent else c.button,
+                    border = if (frameless) null else BorderStroke(1.dp, c.outline), shadowElevation = glassElevation(6.dp),
+                    interactionSource = recenterSource,
+                    modifier = (if (frameless) Modifier else Modifier.glassShadow()).heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
                     Row(
-                        modifier = Modifier.cockpitDepth(28.dp).padding(horizontal = 24.dp, vertical = 14.dp),
+                        modifier = (if (frameless) Modifier else Modifier.cockpitDepth(28.dp)).padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(AppIcon.Locate, contentDescription = null, tint = Cockpit.Accent, modifier = Modifier.size(24.dp))
                         Spacer(Modifier.width(10.dp))
                         Text("Wyśrodkuj", color = c.sheetText, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                     }
+                }
                 }
             }
 
@@ -769,18 +776,20 @@ private fun GlassPortraitBottom(
 private fun GlassTripCapsule(
     progress: NavProgress?, arrived: Boolean, c: GmPalette, panelDistLabel: String, panelDistM: Double, panelTimeMs: Long,
     etaColor: Color, altitudeM: Double?, tripFraction: () -> Float,
-    labelSp: Int, valueSp: Int, padH: Int, padV: Int, onTap: (() -> Unit)? = null, modifier: Modifier = Modifier
+    labelSp: Int, valueSp: Int, padH: Int, padV: Int, onTap: (() -> Unit)? = null, modifier: Modifier = Modifier,
+    minWidthDp: Int = 0
 ) {
     val shape = cockpitPanelShape(14.dp)
     val frameless = GlassTokens.NAV_FRAMELESS
     GlassTextShadowScope(frameless) {
     Row(
-        modifier = modifier.then(if (frameless) Modifier else Modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
+        modifier = modifier.widthIn(min = minWidthDp.dp).then(if (frameless) Modifier else Modifier.glassShadow(radius = 14.dp, elevation = 8.dp).clip(shape)
             .background(panelColor(PanelKind.Card)).border(1.dp, GlassTokens.baseBorder, shape)
             .cockpitDepth(14.dp).cockpitTripLine(14.dp) { tripFraction() })
             .then(if (onTap != null) Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) } else Modifier)
             .padding(horizontal = padH.dp, vertical = padV.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (minWidthDp > 0) Arrangement.SpaceEvenly else Arrangement.Start
     ) {
         val has = progress != null && !arrived
         Column {
@@ -1059,11 +1068,11 @@ private fun CockpitTurnCard(
         Row(
             modifier = Modifier
                 // Poświata tylko spod pierścienia ikony (lewy skraj karty: padding + połowa pierścienia), nie plama obok tekstu
-                .cockpitAurora(
+                .then(if (frameless) Modifier else Modifier.cockpitAurora(
                     side = turnSide(next?.sign), accent = Cockpit.Accent, power = { glowPower.value },
                     ringCenterX = if (land) 8.dp + 28.dp else 12.dp + 42.dp,
                     ringRadius = if (land) 56.dp else 84.dp
-                )
+                ))
                 .then(if (frameless) Modifier else Modifier.cockpitDepth(24.dp))
                 // Szkło (pion): pomarańczowy pasek 5 dp u góry karty (przycina go kształt karty)
                 .then(if (CockpitMode.glass && !land && !frameless) Modifier.drawBehind {

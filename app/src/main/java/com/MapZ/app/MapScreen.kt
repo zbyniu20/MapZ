@@ -1627,7 +1627,8 @@ fun MapScreen(mapView: MapView) {
         val img = if (showBeacon && thenInstr != null && beaconDist != null) {
             // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
             val thenText = beaconDistanceText(beaconDist)
-            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide)
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide,
+                frameless = glassFrameless)
         } else if (nextStreet != null) {
             ManeuverIcons.streetLabel(nextStreet, night, density)
         } else {

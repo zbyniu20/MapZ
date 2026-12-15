@@ -268,7 +268,8 @@ object ManeuverIcons {
         } else c.drawRoundRect(rect, rad, rad, paint)
     }
 
-    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0, boost: Float = 0.9f): Bitmap {
+    fun beacon(sign: Int, kind: Int, distText: String, street: String?, night: Boolean, density: Float, side: Int = 0, boost: Float = 0.9f, frameless: Boolean = false): Bitmap {
+        // frameless (Szkło): bez plakietki, tylko pierścień i napisy z cieniem oraz miękka plama zaciemnienia, ogonek w kolorze akcentu
         // Telefon: latarnia mniejsza (0,9), żeby nie zasłaniała drogi; Android Auto przekazuje 1,22 (ekran auta jest daleko od oczu)
         val d = density * boost
         val lime = android.graphics.Color.rgb(150, 204, 30)
@@ -279,10 +280,12 @@ object ManeuverIcons {
 
         val distPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = ink; textSize = 23f * d
+            if (frameless) setShadowLayer(7f * d, 0f, 2f * d, if (night) android.graphics.Color.argb(230, 0, 0, 0) else android.graphics.Color.argb(230, 255, 255, 255))
             typeface = MapFonts.numbers(800) ?: android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = sub; textSize = 15f * d
+            color = if (frameless) ink else sub; textSize = 15f * d
+            if (frameless) setShadowLayer(6f * d, 0f, 2f * d, if (night) android.graphics.Color.argb(230, 0, 0, 0) else android.graphics.Color.argb(230, 255, 255, 255))
             typeface = MapFonts.text(500) ?: android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         }
         val dm = android.content.res.Resources.getSystem().displayMetrics
@@ -307,8 +310,14 @@ object ManeuverIcons {
         val c = Canvas(bmp)
         val rect = RectF(3f, 3f, w - 3f, 3f + bodyH)
         val rad = bodyH / 2f
-        // Miękki cień pod plakietką
-        drawBeaconBody(c, RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad,
+        // Miękki cień pod plakietką (bez okienka: szersza, miękka plama zaciemnienia zamiast plakietki)
+        if (frameless) {
+            drawBeaconBody(c, RectF(rect.left, rect.top, rect.right, rect.bottom), rad,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (night) android.graphics.Color.argb(150, 0, 0, 0) else android.graphics.Color.argb(150, 255, 255, 255)
+                    maskFilter = android.graphics.BlurMaskFilter(9f * d, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                })
+        } else drawBeaconBody(c, RectF(rect.left, rect.top + 2f * d, rect.right, rect.bottom + 2f * d), rad,
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(if (night) 110 else 45, 0, 0, 0); maskFilter = android.graphics.BlurMaskFilter(4f * d, android.graphics.BlurMaskFilter.Blur.NORMAL) })
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bgCol }
         // side: 0 ogonek na środku, 1 przy lewym końcu (plakietka na prawo od punktu), -1 przy prawym (na lewo od punktu)
@@ -319,11 +328,15 @@ object ManeuverIcons {
             lineTo(tailX + 11f * d, rect.bottom - 2f)
             close()
         }
-        drawBeaconBody(c, rect, rad, bg)
-        c.drawPath(tailPath, bg)
-        drawBeaconBody(c, rect, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = lineCol; style = Paint.Style.STROKE; strokeWidth = 1.2f * d
-        })
+        if (frameless) {
+            c.drawPath(tailPath, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Cockpit.Accent.toArgb() })
+        } else {
+            drawBeaconBody(c, rect, rad, bg)
+            c.drawPath(tailPath, bg)
+            drawBeaconBody(c, rect, rad, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = lineCol; style = Paint.Style.STROKE; strokeWidth = 1.2f * d
+            })
+        }
         // Pierścień z ikoną skrętu: wygląd jak na górnej karcie (tor + zielony pierścień, zielona strzałka).
         // Latarnia opisuje manewr „potem”, więc pierścień jest pełny (bez postępu dojazdu).
         val cx = rect.left + padH + disc / 2f
