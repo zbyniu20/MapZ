@@ -434,10 +434,6 @@ fun GmNavigationOverlay(
 
             if (lanes != null && !arrived) LaneRow(lanes, c.card)
 
-            // Szkło, poziom: zwarta kapsuła czasu i dystansu pod kartą manewru
-            if (CockpitMode.glass && land) GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor,
-                altitudeM, { tripAnim.value }, labelSp = 12, valueSp = 22, padH = 18, padV = 9,
-                modifier = Modifier.align(Alignment.Start))
 
             // „Brak GPS” / „Brak sieci”: widoczne od razu, ale bez zasłaniania manewru
             if (!arrived) NavStatusBanners(extras, Modifier.align(Alignment.CenterHorizontally))
@@ -495,6 +491,13 @@ fun GmNavigationOverlay(
             NorthToggleButton(extras, s, c.button, c.buttonIcon)
             // Przycisk „Cała trasa” (ikona trasy) usunięty z pionowego widoku jazdy: nie był potrzebny, a zajmował miejsce
             // przy dymku „Potem…”. Poziomo „Trasa” zostaje w dolnym panelu (LandscapeCockpit).
+        }
+
+        // ---------- Szkło, poziom: zwarta kapsuła czasu i dystansu w prawym dolnym rogu ----------
+        if (CockpitMode.glass && land) {
+            GlassTripCapsule(progress, arrived, c, panelDistLabel, panelDistM, panelTimeMs, etaColor,
+                altitudeM, { tripAnim.value }, labelSp = 12, valueSp = 22, padH = 18, padV = 9,
+                modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(cutout).navigationBarsPadding().padding(12.dp))
         }
 
         // ---------- Dół: „Wyśrodkuj”, szybsza trasa i licznik ----------
