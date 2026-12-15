@@ -220,7 +220,25 @@ private fun WarningBanners(
             // Czerwona poświata wokół pigułki pulsuje (rysowana poza granicami, czytana tylko przy rysowaniu).
             // Odstęp w pionie rezerwuje na nią miejsce: inaczej przykrywała ostrzeżenie pod spodem (np. „Słońce w oczy”)
             modifier = Modifier.padding(vertical = 6.dp).drawBehind {
-                if (frameless) return@drawBehind
+                if (frameless) {
+                    // Bez okienka: miękki pas zaciemnienia (jasny w jasnym motywie) pod napisem, pulsuje czerwoną krawędzią
+                    val base = if (CockpitMode.light) Color.White else Color.Black
+                    val padX = 28.dp.toPx(); val padY = 10.dp.toPx()
+                    val tl = Offset(-padX, -padY); val sz = Size(size.width + 2 * padX, size.height + 2 * padY)
+                    drawRoundRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Transparent, 0.3f to base.copy(alpha = 0.72f), 0.7f to base.copy(alpha = 0.72f), 1f to Color.Transparent,
+                            startY = tl.y, endY = tl.y + sz.height
+                        ),
+                        topLeft = tl, size = sz, cornerRadius = CornerRadius(sz.height / 2f)
+                    )
+                    drawRoundRect(
+                        Cockpit.Danger.copy(alpha = 0.05f + warn.value * 0.30f),
+                        topLeft = Offset(-padX * 0.6f, -padY * 0.2f), size = Size(size.width + padX * 1.2f, size.height + padY * 0.4f),
+                        cornerRadius = CornerRadius(size.height / 2f)
+                    )
+                    return@drawBehind
+                }
                 val g = 9.dp.toPx()
                 drawRoundRect(
                     Cockpit.Danger.copy(alpha = warn.value),
@@ -233,7 +251,7 @@ private fun WarningBanners(
             Text(
                 "Jedziesz zdecydowanie za szybko",
                 // Bez okienka: czerwony napis z cieniem, pulsuje jasnością
-                color = if (frameless) Color(0xFFFF7B6B).copy(alpha = 0.82f + (warn.value - 0.15f) / 0.45f * 0.18f) else Color.White,
+                color = if (frameless) (if (CockpitMode.light) Color(0xFF8E1410) else Color.White) else Color.White,
                 fontWeight = if (frameless) FontWeight.ExtraBold else FontWeight.Bold,
                 fontSize = if (frameless) (if (land) 20.sp else 24.sp) else (if (land) 17.sp else 20.sp),
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = if (land) 8.dp else 10.dp)
