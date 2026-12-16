@@ -1,7 +1,7 @@
 # Szkło: stan prac i instrukcja dla następcy
 
-Stan na 2026-12-15, gałąź `claude/nifty-goodall-4x8o83`, ostatni commit `07d8786`. Specyfikacja: `INSTRUKCJA.md` (ten sam folder), kolory: `motocockpit_dark.json` i `motocockpit_light.json`.
-**Zacznij od: segment 6 (znaczniki i kolory trasy), po potwierdzeniu użytkownika.** Najpierw przeczytaj ten plik, potem sekcje „Segment 6–9” w `INSTRUKCJA.md`.
+Stan na 2026-12-16, gałąź `claude/nifty-goodall-4x8o83`, ostatni commit `e105a79`, PR #18 do `main` (otwarty, niezmergowany), wersja 1.5.17 (kod 53). Specyfikacja: `INSTRUKCJA.md` (ten sam folder), kolory: `motocockpit_dark.json` i `motocockpit_light.json`.
+**Zacznij od: segment 6 (znaczniki i kolory trasy), po potwierdzeniu użytkownika i po zmergowaniu PR #18.** Najpierw przeczytaj ten plik, potem sekcje „Segment 6–9” w `INSTRUKCJA.md`.
 
 ## Zasady (użytkownik je powtarzał)
 - Mapa zachowuje się jak dotąd (kamera, pochylenie, śledzenie). Zmieniają się tylko UI, motywy, paleta mapy i warstwy. Bez reliefu (hillshade, raster-dem) i bez nowych źródeł kafli.
@@ -33,6 +33,8 @@ Stan na 2026-12-15, gałąź `claude/nifty-goodall-4x8o83`, ostatni commit `07d8
 - **Zoom:** `navRoadZoom(...)` w `MapScreenEffects.kt` (wspólny dla telefonu i auta), `NavTuning.MANEUVER_ZOOM = false` wyłącza zoom przy manewrach.
 - **Dymek „Potem”:** `BeaconPlacement.side(..., edgeLeft, edgeRight)` omija kolumnę przycisków (80 dp) i w poziomie lewą kolumnę kart.
 - Usunięto ostrzeżenie „Słońce w oczy” (na życzenie użytkownika).
+- **Jasny motyw (sprawdzony na telefonie 2026-12-16):** akcent `GlassLightPalette.accent` = `#A84300` (kontrast ok. 6:1; `accentSoft`, `fill`, `etaText` bez zmian). Zaciemnienie mapy w `MapScreen.kt` (płaskowyż 400/270 dp, alfa 0,90) oraz `glassHalo()` i `GlassTextShadowScope` mocniejsze. `Modifier.glassPlate()` (w `GlassStyle.kt`) to miękka plakietka pod „Wyśrodkuj” i „Pomiń przystanek”. Przycisk zakończenia w jasnym: biały z czerwoną obwódką. Baner ostrzeżenia o prędkości wyśrodkowany.
+- **Beta test całej aplikacji (ciemny i jasny, pion):** menu, Ustawienia, wyszukiwanie, Zapisane, Moje trasy, Przejazdy, Ostatnie trasy/miejsca, Mapy offline, pętla 100 km, panel trasy (pogoda, krętość, Manewry), kategorie POI, REC działają. Naprawione: ikony Noclegi/Apteki/Bankomaty (`AppIcon.Bed/Pharmacy/Atm`), poświata pustych stanów (`CockpitStates.kt`), menu boczne kryjące w Szkle (`MapDrawer.kt`), suwak przezroczystości paneli ukryty w Szkle (`SettingsScreen.kt`), pinezka z przytrzymania nie chowa się pod chipami (`dropPin` w `MapScreen.kt`), duplikaty miejscowości w `PlaceSearch.search`.
 
 ## Co zostało
 1. **Segment 6**: `CockpitMarker.puck` (`navigationPuck.*` z JSON), `MapLayers.addAppLayers` linie `route-*` (aktywny pomarańcz `#FF6B00`→`#FF9E00` z poświatą, nadchodzący cyjan `#00B4FF`→`#00E5FF`), `MapLayers.brandHex()` = `#FF7A1A` dla szkła. Geometrii nie ruszaj.
@@ -42,13 +44,15 @@ Stan na 2026-12-15, gałąź `claude/nifty-goodall-4x8o83`, ostatni commit `07d8
 5. **Warstwa inteligentna 10–14** (patrz `INSTRUKCJA.md`), dopiero po stylu.
 
 ## Niezweryfikowane i znane problemy
-- Nie sprawdzono w jasnym motywie: nic z „bez okienek” (ani ostrzeżenia, ani karty, ani przycisków). Przetestuj jasny motyw przed segmentem 6.
-- Nie sprawdzono na ekranie: karta pasów w Szkle, „Wyśrodkuj”, „Pomiń przystanek”, pasek serii zakrętów w poziomie, kolizje dymka „Potem” w poziomie, baner zagrożenia w trybie bez okienek.
+- Jasny motyw sprawdzony w pionie (nawigacja, mapa, menu, pętla, plan trasy, wyszukiwanie, Przejazdy). Nie sprawdzono jasnego w poziomie ani styli Cockpit i Bursztyn po tych zmianach.
+- Nie sprawdzono na ekranie: „Wyśrodkuj” z plakietką (`glassPlate`), dedupe wyszukiwania i przesuwanie kamery pinezki na urządzeniu, import GPX, szczegóły przejazdu, Android Auto.
+- Jasny motyw: dymek „Kręta” przy trasie ucina się przy prawej krawędzi; ramka przycisku „Anuluj” w dialogu jest bardzo słaba; znacznik pozycji jest nadal limonkowy (to segment 6); napisy mapy wciąż lekko prześwitują pod tekstem nawigacji, a piny pod kartą manewru mogą się nakładać (to warstwa mapy).
+- Ekrany startowe/POI: po stuknięciu POI na mapie na karcie miejsca prześwitują napisy mapy.
 - Poziom: podpis „w kierunku …” na karcie manewru ucina się pod tabliczką drogi (karta ma stałe 96 dp).
 - Poziom z pasami ruchu i suwakiem symulacji na niskim ekranie: suwak może nachodzić na kartę pasów.
-- Małe pomarańczowe podpisy na jasnym tle mają niski kontrast (~2,8:1). Propozycja: ciemniejszy `#983B00` w jasnym motywie. Użytkownik nie odpowiedział.
 - Linia postępu trasy (`tripFraction`) nie jest rysowana w trybie bez okienek.
-- Wersja: `versionCode = 52`. Pamięć projektu mówi, by przy commicie podbijać kod wersji i zgłaszać gotowość do Play. Dla commitów Szkła nie robiono tego i użytkownik nie odpowiedział, więc zapytaj go przed publikacją.
+- Wersja: `versionCode = 53` (1.5.17) już podbita. Przy kolejnym commicie podbij kod i zapytaj użytkownika o gotowość do Play.
+- Telefon testowy ma w ustawieniach MapZ włączony „Tryb testowy (symulacja)”; test REC dodał wpis do „Przejazdy” (16 gru 08:59, 0,0 km).
 - Pułapka narzędzi: hook GateGuard może odrzucić pierwszy Edit/Write pliku w sesji, dopóki nie wskażesz plików importujących, funkcji i dosłownej instrukcji użytkownika. Nie wyłączaj go zmienną środowiskową. Równoległe edycje mogą zastosować się częściowo, sprawdź po nich.
 
 ## Gdzie czego szukać
