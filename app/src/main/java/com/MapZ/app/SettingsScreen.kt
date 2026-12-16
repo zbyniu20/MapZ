@@ -452,6 +452,8 @@ fun SettingsScreen(
                 ChipButton("Rozmiar: mały (poziomo)", null, selected = settings.panelSize == "small",
                     onClick = { onSettingsChange(settings.copy(panelSize = "small")) })
             }
+            // W stylu Szkło nawigacja jest bez okienek, więc przezroczystość paneli nic nie zmienia
+            if (!(CockpitMode.glass && GlassTokens.NAV_FRAMELESS)) {
             Text("Przezroczystość paneli: ${100 - settings.panelOpacity}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             androidx.compose.material3.Slider(
@@ -460,6 +462,7 @@ fun SettingsScreen(
                 valueRange = 0f..40f,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+            }
             val fields = remember(settings.panelFields) { PanelInfo.parse(settings.panelFields) }
             Text("Dodatkowe pola w panelu jazdy", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

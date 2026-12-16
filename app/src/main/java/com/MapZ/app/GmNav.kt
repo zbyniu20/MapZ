@@ -473,7 +473,15 @@ fun GmNavigationOverlay(
 
             // Pionowo ostrzeżenia są w tej kolumnie; poziomo stoją po stronie mapy (patrz niżej), bo dolny stos lewej kolumny
             // przykrywał je przy małej wysokości ekranu
-            if (!land) WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c)
+            // Ostrzeżenia są wyśrodkowane (Column nie ma wspólnego wyrównania, więc pigułka lądowała przy lewej krawędzi);
+            // opakowanie tylko wtedy, gdy coś się pokazuje, żeby pusta kolumna nie dokładała odstępu
+            val bannerShown = !arrived && ((limit != null && speedKmh != null && speedKmh > limit + 20) ||
+                (hazardText != null && hazardKind != "curve"))
+            if (!land && bannerShown) Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, false, c) }
 
             // Pod kartą manewru naraz jeden dodatkowy element: pasy ruchu, potem ostrzeżenie (prędkość, fotoradar, korek),
             // dopiero potem pasek zakrętów. Dzięki temu stos u góry nie zasłania drogi.
@@ -565,7 +573,7 @@ fun GmNavigationOverlay(
                 Surface(onClick = onRecenter, shape = CockpitShape.Pill, color = if (frameless) Color.Transparent else c.button,
                     border = if (frameless) null else BorderStroke(1.dp, c.outline), shadowElevation = glassElevation(6.dp),
                     interactionSource = recenterSource,
-                    modifier = (if (frameless) Modifier else Modifier.glassShadow()).heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
+                    modifier = (if (frameless) Modifier.glassPlate() else Modifier.glassShadow()).heightIn(min = 56.dp).pressScale(recenterSource, 0.94f)) {
                     Row(
                         modifier = (if (frameless) Modifier else Modifier.cockpitDepth(28.dp)).padding(horizontal = 24.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -720,8 +728,8 @@ private fun GlassPortraitBottom(
     val over = SpeedZones.zone(speedKmh, limit) == SpeedZone.OVER
     // Prędkość leży bezpośrednio na mapie: delikatny cień tekstu zapewnia czytelność
     val textShadow = if (over) OverSpeedShadow else androidx.compose.ui.graphics.Shadow(
-        color = if (CockpitMode.light) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.55f),
-        offset = Offset(0f, 2f), blurRadius = 8f
+        color = if (CockpitMode.light) Color.White.copy(alpha = 0.97f) else Color.Black.copy(alpha = 0.7f),
+        offset = Offset(0f, 0f), blurRadius = 16f
     )
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         if (notes.isNotEmpty()) {
@@ -750,13 +758,14 @@ private fun GlassPortraitBottom(
             val stopSource = remember { MutableInteractionSource() }
             AnimatedVisibility(visible = stopShown || stopArmed, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
             Surface(onClick = requestStop, shape = cockpitRoundShape(48f),
-                color = if (stopArmed) Cockpit.Danger else panelColor(PanelKind.Pill),
-                border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed) 1f else 0.6f)),
+                // Jasny motyw: kapsuła kryje mocniej, a krzyżyk i obwódka są pełną czerwienią (blady róż ginął na mapie)
+                color = if (stopArmed) Cockpit.Danger else if (CockpitMode.light) Color.White.copy(alpha = 0.82f) else panelColor(PanelKind.Pill),
+                border = BorderStroke(1.5.dp, Cockpit.Danger.copy(alpha = if (stopArmed || CockpitMode.light) 1f else 0.6f)),
                 shadowElevation = glassElevation(6.dp), interactionSource = stopSource,
                 modifier = Modifier.glassShadow().size(48.dp).pressScale(stopSource)) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().cockpitDepth(24.dp)) {
                     Icon(AppIcon.Close, contentDescription = if (stopArmed) "Potwierdź zakończenie nawigacji" else "Zakończ nawigację",
-                        tint = if (stopArmed) Color.White else Color(0xFFFF8A7F), modifier = Modifier.size(22.dp))
+                        tint = if (stopArmed) Color.White else if (CockpitMode.light) Cockpit.Danger else Color(0xFFFF8A7F), modifier = Modifier.size(22.dp))
                 }
             }
             }

@@ -56,7 +56,7 @@ object GlassTokens {
     /** Podświetlenie górnej krawędzi (linia 1 dp). */
     val topLine: Color get() = if (dark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.85f)
     /** Zaciemnienie nad mapą (pod panelami): od koloru ekranu do przezroczystego. */
-    val scrim: Color get() = if (dark) rgba(11, 16, 23, 0.75f) else rgba(237, 242, 247, if (NAV_FRAMELESS) 0.62f else 0.45f)
+    val scrim: Color get() = if (dark) rgba(11, 16, 23, 0.75f) else rgba(237, 242, 247, if (NAV_FRAMELESS) 0.90f else 0.45f)
 
     val shadowNear: Color get() = if (dark) Color.Black.copy(alpha = 0.40f) else rgba(0x0F, 0x17, 0x2A, 0.12f)
     val shadowFar: Color get() = if (dark) Color.Black.copy(alpha = 0.45f) else rgba(0x0F, 0x17, 0x2A, 0.14f)
@@ -137,8 +137,8 @@ fun Modifier.glassShadow(radius: Dp = GlassRadius, elevation: Dp = 12.dp): Modif
 fun GlassTextShadowScope(enabled: Boolean, content: @androidx.compose.runtime.Composable () -> Unit) {
     if (!enabled) { content(); return }
     val shadow = androidx.compose.ui.graphics.Shadow(
-        color = if (CockpitMode.light) Color.White.copy(alpha = 0.8f) else Color.Black.copy(alpha = 0.7f),
-        offset = androidx.compose.ui.geometry.Offset(0f, 2f), blurRadius = 10f
+        color = if (CockpitMode.light) Color.White.copy(alpha = 0.97f) else Color.Black.copy(alpha = 0.85f),
+        offset = androidx.compose.ui.geometry.Offset(0f, 0f), blurRadius = 16f
     )
     androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(shadow = shadow), content)
 }
@@ -155,9 +155,28 @@ fun Modifier.glassHalo(): Modifier = this.drawBehind {
     val r = maxOf(size.width, size.height) * 0.85f
     drawCircle(
         brush = androidx.compose.ui.graphics.Brush.radialGradient(
-            0f to c.copy(alpha = if (CockpitMode.light) 0.65f else 0.55f), 0.6f to c.copy(alpha = 0.30f), 1f to Color.Transparent,
+            0f to c.copy(alpha = if (CockpitMode.light) 0.88f else 0.70f), 0.6f to c.copy(alpha = if (CockpitMode.light) 0.55f else 0.45f), 1f to Color.Transparent,
             center = center, radius = r
         ),
         radius = r
     )
+}
+
+/**
+ * Miękka płyta pod napisem bez okienka (np. „Wyśrodkuj”, „Pomiń przystanek”): kilka warstw zaokrąglonego prostokąta
+ * o malejącym zasięgu, więc brzeg jest rozmyty i nie wygląda jak okienko, a etykiety mapy pod napisem nie prześwitują.
+ */
+fun Modifier.glassPlate(radius: Dp = 28.dp): Modifier = this.drawBehind {
+    val c = if (CockpitMode.light) Color.White else Color.Black
+    val a = if (CockpitMode.light) 0.34f else 0.28f
+    val r = radius.toPx()
+    for (i in 0..3) {
+        val grow = (3 - i) * 6.dp.toPx()
+        drawRoundRect(
+            color = c.copy(alpha = a),
+            topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),
+            size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r + grow)
+        )
+    }
 }

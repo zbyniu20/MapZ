@@ -57,7 +57,7 @@ fun CockpitEmptyState(
     ) {
         Box(
             modifier = Modifier.size(ring).drawBehind {
-                if (!CockpitMode.amber) drawCircle(tint.copy(alpha = 0.10f), radius = size.minDimension * 0.85f)
+                if (!CockpitMode.amber) drawCircle(tint.copy(alpha = 0.10f), radius = size.minDimension * 0.62f)
             },
             contentAlignment = Alignment.Center
         ) {

@@ -144,7 +144,7 @@ fun SkipStopChip(extras: NavExtras, color: Color, textColor: Color, outline: Col
     Surface(onClick = skip, shape = CockpitShape.Pill, color = if (frameless) androidx.compose.ui.graphics.Color.Transparent else color,
         shadowElevation = glassElevation(6.dp),
         border = if (frameless) null else BorderStroke(1.dp, outline),
-        modifier = (if (frameless) Modifier else Modifier.glassShadow()).heightIn(min = 56.dp)) {
+        modifier = (if (frameless) Modifier.glassPlate() else Modifier.glassShadow()).heightIn(min = 56.dp)) {
         Row(modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Pomiń przystanek", color = textColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }

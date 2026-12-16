@@ -199,9 +199,9 @@ enum class PoiCategory(val label: String, val icon: androidx.compose.ui.graphics
     ), 25000, listOf("shop:motorcycle", "shop:motorcycle_repair", "craft:motorcycle_repair")),
     TOILET("Toalety", AppIcon.Toilet, listOf("nw[\"amenity\"=\"toilets\"]"), 5000, listOf("amenity:toilets")),
     SHOP("Sklepy", AppIcon.Shop, listOf("nw[\"shop\"~\"^(convenience|supermarket)$\"]"), 5000, listOf("shop:convenience", "shop:supermarket")),
-    PHARMACY("Apteki", AppIcon.Shop, listOf("nw[\"amenity\"=\"pharmacy\"]"), 5000, listOf("amenity:pharmacy")),
-    ATM("Bankomaty", AppIcon.Shop, listOf("nw[\"amenity\"=\"atm\"]"), 5000, listOf("amenity:atm")),
-    LODGING("Noclegi", AppIcon.Parking, listOf("nw[\"tourism\"~\"^(hotel|motel|hostel|guest_house)$\"]"), 15000,
+    PHARMACY("Apteki", AppIcon.Pharmacy, listOf("nw[\"amenity\"=\"pharmacy\"]"), 5000, listOf("amenity:pharmacy")),
+    ATM("Bankomaty", AppIcon.Atm, listOf("nw[\"amenity\"=\"atm\"]"), 5000, listOf("amenity:atm")),
+    LODGING("Noclegi", AppIcon.Bed, listOf("nw[\"tourism\"~\"^(hotel|motel|hostel|guest_house)$\"]"), 15000,
         listOf("tourism:hotel", "tourism:motel", "tourism:hostel", "tourism:guest_house")),
     VIEWPOINT("Widoki", AppIcon.Locate, listOf("nw[\"tourism\"=\"viewpoint\"]"), 20000, listOf("tourism:viewpoint"));
 

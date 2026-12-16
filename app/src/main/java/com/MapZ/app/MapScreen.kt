@@ -554,6 +554,14 @@ fun MapScreen(mapView: MapView) {
     fun dropPin(p: GeoPoint) {
         val placeholder = Place("Wybrany punkt", "Szukam adresu…", p)
         selectedPlace = placeholder
+        // Pinezka pod chipami u góry albo pod kartą miejsca byłaby niewidoczna: w takim razie przesuwamy kamerę (zoom bez zmian)
+        map?.let { m ->
+            val sp = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
+            val h = context.resources.displayMetrics.heightPixels
+            if (sp.y < with(density) { 300.dp.toPx() } || sp.y > h * 0.62f) {
+                m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 400)
+            }
+        }
         scope.launch {
             val found = try {
                 withContext(Dispatchers.IO) { PlaceSearch.reverse(p) }
@@ -1162,7 +1170,8 @@ fun MapScreen(mapView: MapView) {
         val land = orientationNow == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val lift = when {
             land -> 0
-            nav.navigating -> navPanelPx
+            // Szkło: liczba prędkości wystaje w lewo ponad zmierzony panel, więc ikona „i” dostaje zapas nad nią
+            nav.navigating -> navPanelPx + if (CockpitMode.glass) (24 * d).toInt() else 0
             else -> bottomPanelPx
         }
         val bottom = (8 * d).toInt() + lift
@@ -2457,13 +2466,19 @@ fun MapScreen(mapView: MapView) {
             // Szkło: zaciemnienie od koloru ekranu do przezroczystego (u góry 330 dp, u dołu 170 dp), pod panelami;
             // daje wrażenie szronionego szkła nawet bez rozmycia tła
             if (CockpitMode.glass) {
+                // Jasny motyw w nawigacji bez okienek: zaciemnienie trzyma się mocno dłużej (plateau), bo napisy leżą wprost
+                // na mapie i etykiety ulic prześwitywały pod cyframi
+                val plateau = CockpitMode.light && glassFrameless
+                val sc = GlassTokens.scrim
                 Box(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(330.dp)
-                        .background(Brush.verticalGradient(listOf(GlassTokens.scrim, Color.Transparent)))
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(if (plateau) 400.dp else 330.dp)
+                        .background(if (plateau) Brush.verticalGradient(0f to sc, 0.6f to sc.copy(alpha = sc.alpha * 0.95f), 1f to Color.Transparent)
+                            else Brush.verticalGradient(listOf(sc, Color.Transparent)))
                 )
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp)
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, GlassTokens.scrim)))
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (plateau) 270.dp else 170.dp)
+                        .background(if (plateau) Brush.verticalGradient(0f to Color.Transparent, 0.4f to sc.copy(alpha = sc.alpha * 0.92f), 1f to sc)
+                            else Brush.verticalGradient(listOf(Color.Transparent, sc)))
                 )
             }
 

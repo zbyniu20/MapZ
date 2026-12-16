@@ -121,10 +121,10 @@ private val GlassDarkPalette = CockpitPalette(
 
 // Styl Szkło, jasny (motocockpit_light.json). Chłodne, niebieskawe tło zamiast kremowego.
 // Kontrast: biały na #FF6B00 ok. 2,9:1 i #FF7A00 na bieli ok. 2,8:1, więc pomarańcz tylko do dużych napisów i ikon;
-// drobny tekst (czas dojazdu) ma ciemniejszy #983B00. Inset (tory suwaków) to #E2E8F0, a nie biała kapsuła z JSON,
+// drobny tekst (czas dojazdu) ma ciemniejszy #983B00, a akcent jako tekst i ikona to przygaszony pomarańcz #A84300 (ok. 6:1 na bieli). Inset (tory suwaków) to #E2E8F0, a nie biała kapsuła z JSON,
 // bo biały tor zniknąłby na białej karcie. Czerwień i niebieski ciemniejsze niż w JSON (próg 5,5:1 na białym).
 private val GlassLightPalette = CockpitPalette(
-    accent = Color(0xFFFF7A00), accentSoft = Color(0xFFE56A00), onAccent = Color(0xFFFFFFFF),
+    accent = Color(0xFFA84300), accentSoft = Color(0xFFE56A00), onAccent = Color(0xFFFFFFFF),
     fill = Color(0xFFFF6B00), etaText = Color(0xFF983B00),
     sunken = Color(0xFFE2E8F0), ground = Color(0xFFEDF2F7), panel = Color(0xFFFFFFFF),
     panelHigh = Color(0xFFFFFFFF), inset = Color(0xFFE2E8F0), line = Color(0xFFCBD5E1),
