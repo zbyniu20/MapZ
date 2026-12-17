@@ -15,8 +15,8 @@ android {
         applicationId = "com.MapZ.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 58
-        versionName = "1.5.22"
+        versionCode = 59
+        versionName = "1.5.23"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

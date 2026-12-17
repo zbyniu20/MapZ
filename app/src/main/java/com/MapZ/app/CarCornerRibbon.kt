@@ -115,7 +115,7 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
         this.near = near
         corner = c
         distanceM = distM
-        background = carPanelBackground(d, 14f, pal.card, if (dangerous) pal.danger else pal.outline, (if (dangerous) 3 else 2) * d.toInt().coerceAtLeast(1))
+        background = carPanelBackground(d, 14f, pal.card, if (dangerous && !CockpitMode.glass) pal.danger else pal.outline, (if (dangerous && !CockpitMode.glass) 3 else 2) * d.toInt().coerceAtLeast(1))
         contentDescription = "${if (c.left) "Lewy" else "Prawy"} zakręt, ostrość ${c.severity}, za ${distText(distM)}"
         invalidate()
     }

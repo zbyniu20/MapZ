@@ -24,8 +24,10 @@ import androidx.compose.ui.graphics.toArgb
  * W stylu Klasycznym zostaje systemowa pogrubiona.
  */
 internal fun carFont(ctx: Context, numbers: Boolean, weight: Int = 700): Typeface {
-    if (!CockpitMode.amber) return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    val base = androidx.core.content.res.ResourcesCompat.getFont(ctx, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk)
+    if (!CockpitMode.amber && !CockpitMode.glass) return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    // Szkło: Inter Tight na liczbach i tekście, jak na telefonie
+    val base = androidx.core.content.res.ResourcesCompat.getFont(ctx,
+        if (CockpitMode.glass) R.font.inter_tight else if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk)
         ?: return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
 }
@@ -37,21 +39,31 @@ private fun argb(a: Int, r: Int, g: Int, b: Int): Int = (a shl 24) or (r shl 16)
 internal class CarPalette(val light: Boolean) {
     // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
     private val amber = CockpitMode.amber
-    val card = if (amber) (if (light) rgb(252, 249, 243) else rgb(18, 22, 29))
+    // Styl Szkło (motocockpit_*.json): półprzezroczyste panele, pomarańczowy akcent, chłodne szarości. Bez rozmycia tła,
+    // więc krycie wyższe niż na telefonie (0,34): mapa za gęstym tekstem w aucie musi być przyciemniona
+    private val glass = CockpitMode.glass
+    val card = if (glass) (if (light) argb(214, 236, 244, 252) else argb(190, 22, 29, 38))
+        else if (amber) (if (light) rgb(252, 249, 243) else rgb(18, 22, 29))
         else if (light) rgb(251, 250, 246) else rgb(28, 29, 32)
     // Cienka bursztynowa obwódka paneli (zamiast szarej): spójna z akcentem aplikacji
-    val outline = if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
+    // Szkło: półprzezroczysta (alfa < 255) obwódka gradientowa, rysuje ją GlassCarDrawable; kolor wskazuje wariant jasny/ciemny
+    val outline = if (glass) (if (light) argb(150, 120, 140, 165) else argb(160, 255, 255, 255))
+        else if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
         else if (light) rgb(214, 212, 202) else rgb(60, 62, 68)
-    val text = if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
+    val text = if (glass) (if (light) rgb(15, 23, 42) else Color.WHITE)
+        else if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
         else if (light) rgb(24, 25, 28) else Color.WHITE
-    val sub = if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
+    val sub = if (glass) (if (light) rgb(71, 85, 105) else rgb(154, 165, 177))
+        else if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
         else if (light) rgb(85, 87, 92) else rgb(160, 163, 170)
     // Tor łuku i nieaktywne kreski w jasnym trybie: ciemniejsze (≥ 3:1 na panelu, było ok. 1,5:1), w ciemnym bez zmian
-    val track = if (amber) (if (light) rgb(130, 137, 148) else rgb(35, 41, 51))
+    val track = if (glass) (if (light) rgb(130, 142, 158) else rgb(56, 68, 82))
+        else if (amber) (if (light) rgb(130, 137, 148) else rgb(35, 41, 51))
         else if (light) rgb(140, 140, 134) else rgb(58, 60, 66)
     // Akcent: w jasnym panelu ciemniejszy (>= 5,5:1; limonka i jasny bursztyn na bieli giną w słońcu), w ciemnym jak na telefonie.
     // Kolory pilnuje ContrastTest.
-    val accent: Int = if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
+    val accent: Int = if (glass) (if (light) rgb(168, 67, 0) else rgb(255, 122, 0))
+        else if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
         else if (light) rgb(38, 104, 0) else rgb(184, 242, 58)
     /** Kolor ikony manewru: w jasnym Bursztynie ciemniejszy brąz (kontrast ok. 8:1 zamiast 6:1), poza tym [accent]. */
     val maneuver: Int = if (amber && light) rgb(105, 60, 0) else accent
@@ -75,12 +87,52 @@ internal class CarPalette(val light: Boolean) {
  * narożnikiem (Bursztyn), jak [ChamferShape] na telefonie.
  */
 internal fun carPanelBackground(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int): android.graphics.drawable.Drawable =
-    if (CockpitMode.amber) ChamferDrawable(fill, stroke, strokePx.toFloat(), radiusDp * 0.6f * density)
+    if (CockpitMode.glass) GlassCarDrawable(fill, stroke, strokePx.toFloat(), minOf(radiusDp, 20f) * density)
+    else if (CockpitMode.amber) ChamferDrawable(fill, stroke, strokePx.toFloat(), radiusDp * 0.6f * density)
     else GradientDrawable().apply {
         cornerRadius = radiusDp * density
         setColor(fill)
         if (strokePx > 0) setStroke(strokePx, stroke)
     }
+
+/**
+ * Panel w stylu Szkło na ekranie auta: zaokrąglone, półprzezroczyste tło, obwódka gradientowa (jasny lewy górny róg, ciemny środek,
+ * jasny prawy dolny; kolor wariantu bierze z [stroke]) i cienka linia światła przy górnej krawędzi. Bez rozmycia i bez cienia.
+ * Pełna, kryjąca obwódka (alarm, akcent) albo przycisk bez obwódki rysują się zwyczajnie.
+ */
+internal class GlassCarDrawable(private val fill: Int, private val stroke: Int, private val strokeW: Float, private val radius: Float) :
+    android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun draw(c: Canvas) {
+        val h = strokeW / 2f
+        rect.set(bounds.left + h, bounds.top + h, bounds.right - h, bounds.bottom - h)
+        val r = minOf(radius, rect.width() / 2f, rect.height() / 2f)
+        paint.style = Paint.Style.FILL; paint.shader = null; paint.color = fill
+        c.drawRoundRect(rect, r, r, paint)
+        if (strokeW <= 0f) return
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = strokeW
+        if (Color.alpha(stroke) < 255) {
+            val lightEdge = (Color.red(stroke) + Color.green(stroke) + Color.blue(stroke)) / 3 < 200   // jasny motyw: stalowa obwódka
+            val c1 = if (lightEdge) argb(242, 255, 255, 255) else argb(158, 255, 255, 255)
+            val c2 = if (lightEdge) argb(51, 255, 255, 255) else argb(13, 255, 255, 255)
+            val c3 = if (lightEdge) argb(115, 120, 140, 165) else argb(56, 255, 255, 255)
+            paint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(c1, c2, c3), floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, r, r, paint)
+            paint.shader = null
+            // Światło przy górnej krawędzi
+            paint.strokeWidth = maxOf(1f, strokeW / 2f); paint.color = if (lightEdge) argb(217, 255, 255, 255) else argb(51, 255, 255, 255)
+            c.drawLine(rect.left + r, rect.top + strokeW, rect.right - r, rect.top + strokeW, paint)
+        } else {
+            paint.color = stroke
+            c.drawRoundRect(rect, r, r, paint)
+        }
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
 
 internal class ChamferDrawable(private val fill: Int, private val stroke: Int, private val strokeW: Float, private val cut: Float) :
     android.graphics.drawable.Drawable() {
@@ -135,7 +187,8 @@ internal object CarDims {
 
 internal fun View.carPanel(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int) {
     background = carPanelBackground(density, radiusDp, fill, stroke, strokePx)
-    elevation = 12f * density
+    // Szkło: cień platformy prześwitywałby przez półprzezroczyste tło
+    elevation = if (CockpitMode.glass) 0f else 12f * density
 }
 
 /**
@@ -150,8 +203,9 @@ object MapFonts {
 
     private fun load(numbers: Boolean, weight: Int): Typeface? {
         val c = appContext ?: return null
-        if (!CockpitMode.amber) return null
-        val base = androidx.core.content.res.ResourcesCompat.getFont(c, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk) ?: return null
+        if (!CockpitMode.amber && !CockpitMode.glass) return null
+        val base = androidx.core.content.res.ResourcesCompat.getFont(c,
+            if (CockpitMode.glass) R.font.inter_tight else if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk) ?: return null
         return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
     }
 }

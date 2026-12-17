@@ -99,6 +99,17 @@ object MapStyleTweaks {
         label = "#1E293B", halo = "#F1F5F9", waterLabel = "#2F6DA3"
     )
 
+    /** Szkło, noc na ekranie auta: jak [GLASS_NIGHT], ale ciemniej i spokojniej (mapa nie rozświetla kabiny). */
+    private val GLASS_NIGHT_CAR = Palette(
+        background = "#101922",
+        water = "#123A4E", waterway = "#215872",
+        landcover = "#1E3F2E", building = "#2B3644",
+        major = "#9AA7B6", mid = "#76869A", minor = "#56667A",
+        casing = "#080D12", casingMajor = "#080D12", faint = "#394659",
+        label = "#C4CEDA", halo = "#101922", waterLabel = "#6FA2C0",
+        landuse = "#16212D"
+    )
+
     private var declutterStyle: Style? = null
     private val origFilters = HashMap<String, Expression?>()
 
@@ -230,9 +241,9 @@ object MapStyleTweaks {
     }
 
     fun apply(style: Style, styleName: String, car: Boolean = false) {
-        // Szkło: własne palety dla telefonu; ekran auta zostaje na dotychczasowej palecie do segmentu 8
-        val glass = CockpitMode.glass && !car
-        val p = if (styleName == "dark") (if (car) NIGHT_CAR else if (glass) GLASS_NIGHT else NIGHT)
+        // Szkło: własne palety mapy (telefon i auto)
+        val glass = CockpitMode.glass
+        val p = if (styleName == "dark") (if (glass) (if (car) GLASS_NIGHT_CAR else GLASS_NIGHT) else if (car) NIGHT_CAR else NIGHT)
         else (if (glass) GLASS_DAY else DAY)
         try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
         // Ekran auta: duże jednolite pola (tło, woda) dostają ledwie widoczną fakturę, a tereny zielone cienkie obrysy pól

@@ -840,7 +840,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         MapFonts.appContext = carContext.applicationContext
         // Styl graficzny ustawiamy przed budową widoków (czcionki i kształty powstają w konstruktorach). Bez tego Android Auto
         // uruchomiony bez ekranu telefonu startował w stylu Klasycznym.
-        CockpitMode.amber = settings(force = true).uiStyle == "amber"
+        CockpitMode.applyStyle(settings(force = true).uiStyle)
         val glow = EdgeGlowView(ctx).apply { color = CarPalette(false).danger }
         root.addView(glow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         edgeGlow = glow
