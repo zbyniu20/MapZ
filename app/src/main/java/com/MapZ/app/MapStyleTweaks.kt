@@ -32,7 +32,8 @@ object MapStyleTweaks {
         val faint: String,       // service, track, path: ciemniejsze i wyciszone
         val label: String,
         val halo: String,
-        val waterLabel: String
+        val waterLabel: String,
+        val landuse: String = background   // zabudowa i tereny miejskie w nocy (Szkło: odcień jaśniejszy od tła, żeby miasto nie zlewało się z nim)
     )
 
     // Dzień: chłodna, stonowana mapa dopasowana do białych paneli i zielonego akcentu,
@@ -79,12 +80,13 @@ object MapStyleTweaks {
      * drogi cienkie i neutralne z ciemną obwódką, budynki ciche, żeby trasa (cyjan/pomarańcz) i panele były na pierwszym planie.
      */
     private val GLASS_NIGHT = Palette(
-        background = "#121922",
-        water = "#16384D", waterway = "#1E465C",
-        landcover = "#20392F", building = "#2A3441",
-        major = "#8A97A6", mid = "#6E7B8A", minor = "#515D6B",
-        casing = "#0D131A", casingMajor = "#0D131A", faint = "#38434F",
-        label = "#CBD4DF", halo = "#121922", waterLabel = "#5E93B3"
+        background = "#1A2633",
+        water = "#17465F", waterway = "#2A6D8F",
+        landcover = "#27503A", building = "#364454",
+        major = "#C0CBD8", mid = "#93A4B8", minor = "#6A7A8F",
+        casing = "#0A0F15", casingMajor = "#0A0F15", faint = "#46536A",
+        label = "#DCE4EE", halo = "#1A2633", waterLabel = "#86BBDB",
+        landuse = "#22324A"
     )
 
     /** Szkło, dzień (motocockpit_light.json): chłodne tło, łagodny błękit wody i świeża zieleń, białe drogi z cienką szarą obwódką. */
@@ -288,7 +290,7 @@ object MapStyleTweaks {
                         // Bazowy styl nocny ma własne, prawie czarne wypełnienia terenu (zabudowa, lotniska, molo).
                         // Na jaśniejszym tle byłyby czarnymi plamami, więc malujemy je kolorami naszej palety.
                         "landuse" -> if (styleName == "dark") layer.setProperties(
-                            PropertyFactory.fillColor(if (layer.id.contains("park")) p.landcover else p.background)
+                            PropertyFactory.fillColor(if (layer.id.contains("park")) p.landcover else p.landuse)
                         )
                         "aeroway" -> if (styleName == "dark") layer.setProperties(PropertyFactory.fillColor(p.building))
                         "transportation" -> if (styleName == "dark" && layer.id.contains("pier")) {
