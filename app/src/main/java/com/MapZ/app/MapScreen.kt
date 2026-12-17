@@ -1290,7 +1290,9 @@ fun MapScreen(mapView: MapView) {
     // Styl graficzny: Klasyczny albo Bursztyn (kolory, kształty i pismo wszystkich paneli)
     LaunchedEffect(settings.uiStyle) { CockpitMode.applyStyle(settings.uiStyle) }
 
-    LaunchedEffect(map, effectiveStyle) {
+    // Zmiana stylu graficznego też przeładowuje styl mapy (paleta, warstwy i obrazy zależą od stylu), więc działa bez restartu.
+    // Efekt stoi pod LaunchedEffect(settings.uiStyle), który ustawia flagi stylu, więc w środku flagi są już nowe.
+    LaunchedEffect(map, effectiveStyle, settings.uiStyle) {
         val m = map ?: return@LaunchedEffect
         mapStyle = null
         m.setStyle(Style.Builder().fromUri(styleUrl(effectiveStyle))) { style ->

@@ -82,6 +82,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var presentation: Presentation? = null
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
+    /** Styl graficzny, z którym zbudowano ekran auta (zmiana w Ustawieniach przeładowuje mapę). */
+    private var appliedUiStyle: String? = null
     private var style: Style? = null
 
     // Nakładki na mapie
@@ -840,7 +842,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         MapFonts.appContext = carContext.applicationContext
         // Styl graficzny ustawiamy przed budową widoków (czcionki i kształty powstają w konstruktorach). Bez tego Android Auto
         // uruchomiony bez ekranu telefonu startował w stylu Klasycznym.
-        CockpitMode.applyStyle(settings(force = true).uiStyle)
+        CockpitMode.applyStyle(settings(force = true).uiStyle); appliedUiStyle = settings(force = false).uiStyle
         val glow = EdgeGlowView(ctx).apply { color = CarPalette(false).danger }
         root.addView(glow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         edgeGlow = glow
@@ -1701,7 +1703,14 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu).
         // Globalnego CockpitMode.light nie ruszamy: auto ma własny dzień/noc, a widoki auta dostają [light] wprost,
         // więc nie przestawiamy palety telefonu.
-        CockpitMode.applyStyle(settings(force = false).uiStyle)
+        val uiStyle = settings(force = false).uiStyle
+        CockpitMode.applyStyle(uiStyle)
+        // Styl graficzny zmieniony w Ustawieniach przy podłączonym aucie: przeładuj mapę (paleta, warstwy, obrazy)
+        if (appliedUiStyle != uiStyle) {
+            val first = appliedUiStyle == null
+            appliedUiStyle = uiStyle
+            if (!first) map?.let { loadStyle(it) }
+        }
         overlayDirty = true     // karty mogły zmienić rozmiar albo widoczność: ponowne rozmieszczenie płytek
         topCard?.update(state, light)
         altCard?.update(state, light)
