@@ -631,6 +631,8 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     /** Szkło: podpis „km/h” pod dużą liczbą prędkości (zamiast łuku wokół niej). */
     private val unitText = text(ctx, 20f, true)
     private lateinit var gaugeBox: android.widget.FrameLayout
+    private lateinit var leftCol: LinearLayout
+    private lateinit var rightCol: LinearLayout
     private var glassLayout: Boolean? = null
     val view = LinearLayout(ctx)
 
@@ -653,7 +655,8 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             v.forEach { addView(it) }
         }
         etaLabel.text = "PRZYJAZD"
-        val left = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
+        leftCol = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
+        val left = leftCol
         gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
             // Tekst w środku łuku: oba wiersze wycentrowane względem siebie (węższy nie ucieka w lewo)
@@ -671,6 +674,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             addView(unitText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = (62 * d).toInt() })
         }
         val right = col(distLabel, distValue, gravity = Gravity.END)
+        rightCol = right
         // Pola na całą szerokość kolumny, tekst wyśrodkowany: dystans w prawo, ale nie przyklejony do krawędzi
         listOf(distLabel, distValue).forEach {
             it.gravity = Gravity.CENTER_HORIZONTAL
@@ -690,7 +694,8 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         gauge.pal = p
         listOf(etaLabel, distLabel, limitText, simLabel, unitText).forEach { it.setTextColor(p.sub) }
-        listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
+        distValue.setTextColor(p.text)
+        etaClock.setTextColor(if (CockpitMode.glass) p.text else p.text)
         etaDur.setTextColor(p.accent)   // czas do celu w kolorze akcentu (jak na telefonie)
     }
 
@@ -707,7 +712,7 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val toStop = stopDist != null
         val timeMs = if (toStop) p.stopTimeMs else state.etaMs   // ten sam czas co w powiadomieniu i w hoście
         val distM = stopDist ?: p.remainingM
-        etaClock.text = arrivalClock(timeMs)
+        etaClock.text = if (CockpitMode.glass) "przyjazd " + arrivalClock(timeMs) else arrivalClock(timeMs)
         etaDur.text = formatDuration(timeMs)
         // Kolor akcentu motywu bez utrudnień (jak na telefonie), czerwony z korkami
         etaDur.setTextColor(if (state.trafficHindrance) pal.danger else pal.accent)
@@ -736,8 +741,25 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         gauge.visibility = if (glass) View.GONE else View.VISIBLE
         unitText.visibility = if (glass) View.VISIBLE else View.GONE
         speedText.translationY = if (glass) -10f * d else 2.5f * d
-        gaugeBox.layoutParams = (gaugeBox.layoutParams as LinearLayout.LayoutParams).apply {
-            width = ((if (glass) 150 else 156) * d).toInt()
+        // Układ jak na telefonie: prędkość · DO CELU · POZOSTAŁO (czas) z „przyjazd”. Inne style: PRZYJAZD · prędkościomierz · DO CELU
+        view.removeAllViews()
+        leftCol.removeAllViews()
+        if (glass) {
+            etaLabel.text = "POZOSTAŁO"
+            etaClock.textSize = 22f; etaDur.textSize = 46f
+            unitText.text = "KM/H"
+            listOf(etaLabel, etaDur, etaClock, simLabel).forEach { leftCol.addView(it) }
+            view.addView(gaugeBox, LinearLayout.LayoutParams((150 * d).toInt(), (156 * d).toInt()))
+            view.addView(rightCol, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
+            view.addView(leftCol, LinearLayout.LayoutParams((168 * d).toInt(), -2))
+        } else {
+            etaLabel.text = "PRZYJAZD"
+            etaClock.textSize = 42f; etaDur.textSize = 30f
+            unitText.text = "km/h"
+            listOf(etaLabel, etaClock, etaDur, simLabel).forEach { leftCol.addView(it) }
+            view.addView(leftCol, LinearLayout.LayoutParams((140 * d).toInt(), -2))
+            view.addView(gaugeBox, LinearLayout.LayoutParams((156 * d).toInt(), (156 * d).toInt()))
+            view.addView(rightCol, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
         }
         speedText.textSize = if (glass) (if (speedDigits == 3) SPEED_SP_3_GLASS else SPEED_SP_2_GLASS) else (if (speedDigits == 3) SPEED_SP_3 else SPEED_SP_2)
     }
