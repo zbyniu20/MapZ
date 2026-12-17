@@ -80,13 +80,13 @@ object MapStyleTweaks {
      * drogi cienkie i neutralne z ciemną obwódką, budynki ciche, żeby trasa (cyjan/pomarańcz) i panele były na pierwszym planie.
      */
     private val GLASS_NIGHT = Palette(
-        background = "#1A2633",
-        water = "#17465F", waterway = "#2A6D8F",
-        landcover = "#27503A", building = "#364454",
-        major = "#C0CBD8", mid = "#93A4B8", minor = "#6A7A8F",
-        casing = "#0A0F15", casingMajor = "#0A0F15", faint = "#46536A",
-        label = "#DCE4EE", halo = "#1A2633", waterLabel = "#86BBDB",
-        landuse = "#22324A"
+        background = "#243246",
+        water = "#1F5F86", waterway = "#3C88B2",
+        landcover = "#2F6048", building = "#3A495E",
+        major = "#E6ECF4", mid = "#C3CFDD", minor = "#8FA1B7",
+        casing = "#141D2A", casingMajor = "#101823", faint = "#3E4D63",
+        label = "#E4EAF2", halo = "#243246", waterLabel = "#9CCBE8",
+        landuse = "#2A3A50"
     )
 
     /** Szkło, dzień (motocockpit_light.json): chłodne tło, łagodny błękit wody i świeża zieleń, białe drogi z cienką szarą obwódką. */
@@ -101,13 +101,13 @@ object MapStyleTweaks {
 
     /** Szkło, noc na ekranie auta: jak [GLASS_NIGHT], ale ciemniej i spokojniej (mapa nie rozświetla kabiny). */
     private val GLASS_NIGHT_CAR = Palette(
-        background = "#101922",
-        water = "#123A4E", waterway = "#215872",
-        landcover = "#1E3F2E", building = "#2B3644",
-        major = "#9AA7B6", mid = "#76869A", minor = "#56667A",
-        casing = "#080D12", casingMajor = "#080D12", faint = "#394659",
-        label = "#C4CEDA", halo = "#101922", waterLabel = "#6FA2C0",
-        landuse = "#16212D"
+        background = "#1A2536",
+        water = "#184B6B", waterway = "#2F6D8F",
+        landcover = "#24503A", building = "#2E3B4D",
+        major = "#B9C4D2", mid = "#9AA9BB", minor = "#72839A",
+        casing = "#0F1620", casingMajor = "#0B121A", faint = "#313F54",
+        label = "#C9D3DF", halo = "#1A2536", waterLabel = "#7FAECB",
+        landuse = "#202E41"
     )
 
     private var declutterStyle: Style? = null
