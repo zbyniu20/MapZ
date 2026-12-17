@@ -119,6 +119,27 @@ object RouteGradient {
         return out
     }
 
+    /**
+     * Szkło: MapLibre interpoluje kolory liniowo między sąsiednimi punktami, więc cyjan obok pomarańczu dałby zieloną smugę.
+     * Między punktami o różnicy krętości >= 0,5 wstawiamy punkt pośredni (krętość średnia), który [colorFor] zamienia na jasny neutralny.
+     */
+    private fun glassBridge(stops: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
+        if (!CockpitMode.glass) return stops
+        val out = ArrayList<Pair<Double, Double>>(stops.size * 2)
+        for (i in stops.indices) {
+            val cur = stops[i]
+            if (i > 0) {
+                val prev = stops[i - 1]
+                if (kotlin.math.abs(cur.second - prev.second) >= 0.5) {
+                    val mid = (prev.first + cur.first) / 2.0
+                    if (mid > prev.first && mid < cur.first) out.add(mid to (prev.second + cur.second) / 2.0)
+                }
+            }
+            out.add(cur)
+        }
+        return out
+    }
+
     /** Jednolity kolor trasy w punkcie [t] (0..1), taki jak środek gradientu: do krótkiego odcinka przy pojeździe. */
     fun solidColorAt(stops: List<Pair<Double, Double>>, t: Double, dark: Boolean, vivid: Boolean, traffic: Boolean): Int {
         val v = RouteNear.valueAt(stops, t)
@@ -147,7 +168,7 @@ object RouteGradient {
                 lineExpr = build(stops.map { (p, v) -> p to (if (v >= 1.5) red else if (v >= 0.5) orange else free) }, t, passed, fadeT)
                 casingHex = if (dark) "#05070A" else "#FFFFFF"
             } else {
-                lineExpr = build(stops.map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed, fadeT)
+                lineExpr = build(glassBridge(stops).map { (p, v) -> p to colorFor(v, dark, vivid) }, t, passed, fadeT)
                 casingHex = if (dark) "#05070A" else "#FFFFFF"
             }
             val casing = android.graphics.Color.parseColor(casingHex)
@@ -183,6 +204,11 @@ object RouteGradient {
             CockpitMode.glass -> android.graphics.Color.parseColor(if (dark) GLASS_COOL_DARK else GLASS_COOL_LIGHT)
             dark -> if (vivid) COOL_VIVID else COOL_ON_DARK
             else -> COOL
+        }
+        if (CockpitMode.glass && x < 1.0) {
+            // Cyjan i pomarańcz mieszane wprost dają zieleń: przejście idzie przez jasny, neutralny punkt
+            val neutral = android.graphics.Color.rgb(0xF2, 0xF6, 0xFA)
+            return if (x <= 0.5) mix(cool, neutral, x * 2.0) else mix(neutral, MID, (x - 0.5) * 2.0)
         }
         return if (x <= 1.0) mix(cool, MID, x) else mix(MID, HOT, x - 1.0)
     }

@@ -505,6 +505,10 @@ object CockpitMarker {
     }
 
     /** Stożek światła przed pojazdem (kąt ok. 68°), w limonkowym kolorze, gasnący z odległością. Siatka [sizePx] × [sizePx]. */
+    /** Kolor stożka światła: w Szkle niebieski jak strzałka pozycji, inaczej akcent stylu. */
+    private fun beamC(alpha: Int): Int =
+        if (CockpitMode.glass) (alpha shl 24) or ((if (CockpitMode.light) 0x0EA5E9 else 0x38BDF8)) else lime(alpha)
+
     fun beam(sizePx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -519,7 +523,7 @@ object CockpitMarker {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 cx, cy, r,
-                intArrayOf(lime(0x99), lime(0x44), lime(0x00)),
+                intArrayOf(beamC(0x99), beamC(0x44), beamC(0x00)),
                 floatArrayOf(0.12f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
         }
