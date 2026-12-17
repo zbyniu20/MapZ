@@ -287,6 +287,9 @@ object MapStyleTweaks {
                             if (car) layer.setProperties(PropertyFactory.fillPattern(texWater))
                         }
                         "landcover", "park" -> {
+                            // Mokradła ze stylu bazowego mają gotową teksturę (beż z rysunkiem trawy), której nie da się przemalować,
+                            // więc wyglądały jak jasne plamy. Chowamy tę warstwę: teren zostaje w kolorze tła.
+                            if (layer.id == "landcover_wetland") layer.setProperties(PropertyFactory.visibility(Property.NONE))
                             layer.setProperties(
                                 PropertyFactory.fillColor(p.landcover),
                                 PropertyFactory.fillOpacity(0.85f)

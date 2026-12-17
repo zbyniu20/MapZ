@@ -526,17 +526,8 @@ fun MapScreen(mapView: MapView) {
 
     fun stopNavigation() {
         NavSession.stop()
-        followMode = FollowMode.NORTH_UP
-        map?.let { m ->
-            m.animateCamera(
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder(m.cameraPosition)
-                        .tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0)
-                        .build()
-                ),
-                600
-            )
-        }
+        followMode = FollowMode.HEADING
+        // po jeździe follower sam wraca do widoku 3D jak w aucie
     }
 
     // Dotarcie do celu: po chwili kończymy nawigację i wracamy do zwykłej mapy (bez planowania trasy)
@@ -2212,7 +2203,7 @@ fun MapScreen(mapView: MapView) {
             if (idle < 300L) continue   // palec jeszcze na mapie
             val due = CameraReturn.due(st.navigating, idle, returnLimitMs[0], st.progress?.distanceToNextM ?: Double.MAX_VALUE, st.speedKmh)
             if (due && (st.navigating || freeCameraAllowed())) {
-                val mode = if (st.navigating) FollowMode.forNavigation(navNorthUp) else FollowMode.NORTH_UP
+                val mode = if (st.navigating) FollowMode.forNavigation(navNorthUp) else FollowMode.HEADING
                 followMode = mode
                 animateToFollow(mode)
                 break
@@ -2243,7 +2234,9 @@ fun MapScreen(mapView: MapView) {
                 // niewiarygodny, rysujemy neutralny znacznik. Kamera (gdy śledzi) ma zoom z tabeli dróg bez manewrów.
                 follower.setTarget(
                     // Pojazd niżej przy większej prędkości (więcej drogi przed nim), tylko gdy mapa obraca się z kierunkiem jazdy
-                    FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh), 0.0, 0.0,
+                    // Pochylenie 3D takie samo jak na ekranie auta (przy północy u góry mapa zostaje płaska)
+                    FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh),
+                        if (followMode == FollowMode.HEADING) navTilt(nav.speedKmh, Double.MAX_VALUE) else 0.0, 0.0,
                         if (freeCam && followMode == FollowMode.HEADING) mapView.height * PhoneZoom.freeDriveVehicleShift(nav.speedKmh) * 2.0 else 0.0,
                         0.0, 0.0,
                         moveCamera = freeCam,
@@ -3259,7 +3252,8 @@ private class MapUiState {
     var roundTripLoading by mutableStateOf(false)
     var map by mutableStateOf<MapLibreMap?>(null)
     var mapStyle by mutableStateOf<Style?>(null)
-    var followMode by mutableStateOf(FollowMode.OFF)
+    // Start jak w aucie: kamera śledzi pojazd w widoku 3D (kierunek jazdy), a nie płaska mapa z północą u góry
+    var followMode by mutableStateOf(FollowMode.HEADING)
     var chipsCollapsed by mutableStateOf(false)                       // skróty nad mapą chowają się na czas przesuwania mapy
     val returning = booleanArrayOf(false)        // trwa animowany powrót do śledzenia: klatki followera nie nadpisują kamery
     val lastFrame = arrayOfNulls<FollowFrame>(1) // ostatnia klatka followera (cel animowanego powrotu)

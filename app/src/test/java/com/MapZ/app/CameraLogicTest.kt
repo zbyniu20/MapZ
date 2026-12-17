@@ -13,7 +13,7 @@ class CameraLogicTest {
     // --- tryb śledzenia ---
 
     @Test fun followMode_cycle() {
-        assertEquals(FollowMode.NORTH_UP, FollowMode.OFF.next())
+        assertEquals(FollowMode.HEADING, FollowMode.OFF.next())
         assertEquals(FollowMode.HEADING, FollowMode.NORTH_UP.next())
         assertEquals(FollowMode.NORTH_UP, FollowMode.HEADING.next())
         assertEquals(FollowMode.HEADING, FollowMode.NORTH_UP.toggleCompass())
