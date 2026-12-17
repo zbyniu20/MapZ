@@ -1108,7 +1108,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             vehicle != "arrow" -> CockpitMarker.vehicle(vehicle, 96)
             else -> CockpitMarker.puck(96)
         })
-        val haloHex = MapLayers.brandHex()
+        val haloHex = MapLayers.puckHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
             st.getLayer("route-line")?.setProperties(

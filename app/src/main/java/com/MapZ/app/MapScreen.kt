@@ -1507,7 +1507,7 @@ fun MapScreen(mapView: MapView) {
             settings.vehicleIcon != "arrow" -> CockpitMarker.vehicle(settings.vehicleIcon, 96)
             else -> CockpitMarker.puck(96)
         })
-        val haloHex = MapLayers.brandHex()
+        val haloHex = MapLayers.puckHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
         // Styl dzienny: halo i koło dokładności mocniej widoczne (na jasnej mapie ledwo je było widać)

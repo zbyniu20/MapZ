@@ -31,8 +31,18 @@ object MapLayers {
         }
     }
 
-    /** Kolor akcentu na mapie: limonka (Klasyczny) albo bursztyn */
-    fun brandHex(): String = if (CockpitMode.amber) "#F6B53C" else "#A8DD24"
+    /** Kolor akcentu na mapie: limonka (Klasyczny), bursztyn albo pomarańcz Szkła */
+    fun brandHex(): String = when {
+        CockpitMode.amber -> "#F6B53C"
+        CockpitMode.glass -> "#FF7A1A"
+        else -> "#A8DD24"
+    }
+
+    /** Kolor poświaty i koła dokładności wokół znacznika pozycji: w Szkle niebieski (jak strzałka), inaczej akcent stylu. */
+    fun puckHex(): String = when {
+        CockpitMode.glass -> if (CockpitMode.light) "#0EA5E9" else "#38BDF8"
+        else -> brandHex()
+    }
 
 
     // Darmowe style mapy bez klucza API (OpenFreeMap, dane OpenStreetMap)

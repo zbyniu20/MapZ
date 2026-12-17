@@ -1,6 +1,6 @@
 # Szkło: stan prac i instrukcja dla następcy
 
-Stan na 2026-12-16, gałąź `claude/nifty-goodall-4x8o83`, ostatni commit `e105a79`, PR #18 do `main` (otwarty, niezmergowany), wersja 1.5.17 (kod 53). Specyfikacja: `INSTRUKCJA.md` (ten sam folder), kolory: `motocockpit_dark.json` i `motocockpit_light.json`.
+Stan na 2026-12-16, gałąź `claude/nifty-goodall-4x8o83`, PR #18 do `main` (otwarty, niezmergowany), wersja 1.5.18 (kod 54); segment 6 zrobiony w kodzie, czeka na zrzuty użytkownika (trasa: prosty=cyjan, kręty=pomarańcz, bardzo kręty=czerwony; strzałka niebieska). Specyfikacja: `INSTRUKCJA.md` (ten sam folder), kolory: `motocockpit_dark.json` i `motocockpit_light.json`.
 **Zacznij od: segment 6 (znaczniki i kolory trasy), po potwierdzeniu użytkownika i po zmergowaniu PR #18.** Najpierw przeczytaj ten plik, potem sekcje „Segment 6–9” w `INSTRUKCJA.md`.
 
 ## Zasady (użytkownik je powtarzał)

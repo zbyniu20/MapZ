@@ -179,7 +179,11 @@ object RouteGradient {
      */
     private fun colorFor(v: Double, dark: Boolean, vivid: Boolean = false): Int {
         val x = v.coerceIn(0.0, 2.0)
-        val cool = if (dark) (if (vivid) COOL_VIVID else COOL_ON_DARK) else COOL
+        val cool = when {
+            CockpitMode.glass -> android.graphics.Color.parseColor(if (dark) GLASS_COOL_DARK else GLASS_COOL_LIGHT)
+            dark -> if (vivid) COOL_VIVID else COOL_ON_DARK
+            else -> COOL
+        }
         return if (x <= 1.0) mix(cool, MID, x) else mix(MID, HOT, x - 1.0)
     }
 

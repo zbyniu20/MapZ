@@ -30,12 +30,15 @@ import kotlin.math.max
 const val CURVY_COOL = "#4DA3FF"    // prosto
 val CURVY_MID: String get() = MapLayers.brandHex()     // kręto (akcent: limonka lub bursztyn)
 const val CURVY_HOT = "#FF4D3D"     // bardzo kręto
+/** Szkło: prosty odcinek to cyjan (`map.route.upcoming*` z motocockpit_*.json), kręty pomarańcz (`brandHex`). */
+const val GLASS_COOL_DARK = "#00C8FF"
+const val GLASS_COOL_LIGHT = "#0284C7"
 
 /** Kolor linii trasy zależny od krętości odcinka (właściwość „c”: 0 prosto, 1 kręto, 2 bardzo kręto). */
 fun curvyColor(): Expression = Expression.match(
     Expression.toNumber(Expression.get("c")),
     Expression.color(android.graphics.Color.parseColor(CURVY_MID)),
-    Expression.stop(0, Expression.color(android.graphics.Color.parseColor(CURVY_COOL))),
+    Expression.stop(0, Expression.color(android.graphics.Color.parseColor(if (CockpitMode.glass) GLASS_COOL_DARK else CURVY_COOL))),
     Expression.stop(2, Expression.color(android.graphics.Color.parseColor(CURVY_HOT)))
 )
 
