@@ -1047,7 +1047,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
             tl.leftMargin = leftBase
             tl.bottomMargin = lp.bottomMargin
-            tl.rightMargin = 0
+            // Szkło (jak telefon poziomo): prędkość z limitem po lewej, DO CELU i POZOSTAŁO po prawej, panel na całą szerokość
+            tl.rightMargin = if (CockpitMode.glass) margin else 0
+            tl.width = if (CockpitMode.glass) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT
             tv.layoutParams = tl
         }
         stationPrompt?.view?.let { pv ->

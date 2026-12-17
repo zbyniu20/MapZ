@@ -142,11 +142,15 @@ internal class GlassCarDrawable(private val fill: Int, private val stroke: Int, 
  * Szkło w aucie bez okienek: miękka płyta pod tekstem. Kilka warstw zaokrąglonego prostokąta zmniejszających się do środka,
  * więc brzeg jest rozmyty i nie wygląda jak ramka, a etykiety mapy pod napisami nie prześwitują (odpowiednik glassPlate na telefonie).
  */
+private const val SHOW_PLATE = false
+
 internal class GlassCarPlate(private val light: Boolean, private val radius: Float, private val density: Float) :
     android.graphics.drawable.Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     override fun draw(c: Canvas) {
+        // Płyta pod tekstem usunięta na życzenie (czarne tło): w aucie sam tekst i cyfry, czytelność daje cień napisów
+        if (!SHOW_PLATE) return
         paint.style = Paint.Style.FILL
         paint.color = if (light) argb(46, 255, 255, 255) else argb(36, 0, 0, 0)
         for (i in 0..7) {
@@ -165,8 +169,8 @@ internal class GlassCarPlate(private val light: Boolean, private val radius: Flo
 /** Szkło w aucie: cień pod każdym napisem w widoku i jego dzieciach (ciemny w ciemnym motywie, jasny w jasnym), czytelny wprost na mapie. */
 internal fun View.applyGlassTextShadow(light: Boolean, density: Float) {
     if (this is android.widget.TextView) {
-        val col = if (light) argb(247, 255, 255, 255) else argb(217, 0, 0, 0)
-        if (shadowColor != col || shadowRadius == 0f) setShadowLayer(8f * density, 0f, 0f, col)   // dzień/noc zmienia kolor cienia
+        val col = if (light) argb(255, 255, 255, 255) else argb(255, 0, 0, 0)
+        if (shadowColor != col || shadowRadius == 0f) setShadowLayer(12f * density, 0f, 0f, col)   // dzień/noc zmienia kolor cienia
     } else if (this is android.view.ViewGroup) {
         for (i in 0 until childCount) getChildAt(i).applyGlassTextShadow(light, density)
     }
@@ -463,11 +467,12 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         limitSign.speedState = RoadRef.speedState(state.speedKmh, signLimit)
         limitSign.camera = signLimit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
         // W nawigacji miejsce na znak limitu jest zawsze zarezerwowane (INVISIBLE), żeby teksty nie zmieniały szerokości
-        limitSign.visibility = if (signLimit != null) View.VISIBLE else if (state.navigating) View.INVISIBLE else View.GONE
+        limitSign.visibility = if (CockpitMode.glass) View.GONE   // Szkło: znak stoi przy prędkości (CarTripPanel), jak na telefonie
+            else if (signLimit != null) View.VISIBLE else if (state.navigating) View.INVISIBLE else View.GONE
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
-            if (distText != null) { dist.text = distText; dist.textSize = if (compact) 30f else 44f }
+            if (distText != null) { dist.text = distText; dist.textSize = if (CockpitMode.glass) (if (compact) 36f else 62f) else (if (compact) 30f else 44f) }
             head.text = headline
             val ref = RoadRef.parse(headline)
             plaque.set(ref)
@@ -612,8 +617,8 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
 
 private const val SPEED_SP_2 = 86f
 private const val SPEED_SP_3 = 66f
-private const val SPEED_SP_2_GLASS = 96f
-private const val SPEED_SP_3_GLASS = 76f
+private const val SPEED_SP_2_GLASS = 140f
+private const val SPEED_SP_3_GLASS = 110f
 
 /** Dolny panel jak na telefonie: PRZYJAZD · prędkościomierz z limitem · DO CELU. */
 internal class CarTripPanel(ctx: Context, private val density: Float) {
@@ -630,6 +635,10 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val simLabel = text(ctx, 16f, true)
     /** Szkło: podpis „km/h” pod dużą liczbą prędkości (zamiast łuku wokół niej). */
     private val unitText = text(ctx, 20f, true)
+    /** Szkło: „Wys. 12 m” pod dystansem, jak na telefonie. */
+    private val altText = text(ctx, 24f, true).apply { visibility = View.GONE }
+    /** Szkło: znak limitu obok prędkości (jak na telefonie), nie w karcie manewru. */
+    private val limitSign = LimitSignView(ctx).apply { visibility = View.GONE }
     private lateinit var gaugeBox: android.widget.FrameLayout
     private lateinit var leftCol: LinearLayout
     private lateinit var rightCol: LinearLayout
@@ -671,9 +680,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             addView(speedText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             unitText.text = "km/h"
             unitText.visibility = View.GONE
-            addView(unitText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = (62 * d).toInt() })
+            addView(unitText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = (74 * d).toInt() })
         }
-        val right = col(distLabel, distValue, gravity = Gravity.END)
+        val right = col(distLabel, distValue, altText, gravity = Gravity.END)
         rightCol = right
         // Pola na całą szerokość kolumny, tekst wyśrodkowany: dystans w prawo, ale nie przyklejony do krawędzi
         listOf(distLabel, distValue).forEach {
@@ -693,9 +702,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         pal = p
         view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         gauge.pal = p
-        listOf(etaLabel, distLabel, limitText, simLabel, unitText).forEach { it.setTextColor(p.sub) }
+        listOf(etaLabel, distLabel, limitText, simLabel, unitText, altText).forEach { it.setTextColor(p.sub) }
         distValue.setTextColor(p.text)
-        etaClock.setTextColor(if (CockpitMode.glass) p.text else p.text)
+        etaClock.setTextColor(if (CockpitMode.glass) p.sub else p.text)   // Szkło: „przyjazd 10:03” przygaszony jak na telefonie
         etaDur.setTextColor(p.accent)   // czas do celu w kolorze akcentu (jak na telefonie)
     }
 
@@ -713,11 +722,13 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val timeMs = if (toStop) p.stopTimeMs else state.etaMs   // ten sam czas co w powiadomieniu i w hoście
         val distM = stopDist ?: p.remainingM
         etaClock.text = if (CockpitMode.glass) "przyjazd " + arrivalClock(timeMs) else arrivalClock(timeMs)
-        etaDur.text = formatDuration(timeMs)
+        etaDur.text = if (CockpitMode.glass) smallUnit(formatDuration(timeMs)) else formatDuration(timeMs)
         // Kolor akcentu motywu bez utrudnień (jak na telefonie), czerwony z korkami
         etaDur.setTextColor(if (state.trafficHindrance) pal.danger else pal.accent)
         distLabel.text = if (toStop) "DO PUNKTU" else "DO CELU"
-        distValue.text = formatDistanceShort(distM)
+        distValue.text = if (CockpitMode.glass) smallUnit(formatDistanceShort(distM)) else formatDistanceShort(distM)
+        val alt = state.altitudeM
+        altText.text = if (alt != null) altitudeLabel(alt) else ""
         simLabel.text = if (state.simulate) "TEST" else ""
         simLabel.visibility = if (state.simulate) View.VISIBLE else View.GONE
 
@@ -728,6 +739,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         limitText.text = ""   // limit widać już na znaku u góry
         gauge.limit = limit
         gauge.invalidate()
+        limitSign.limit = limit
+        limitSign.speedState = RoadRef.speedState(speed, limit)
+        limitSign.camera = limit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
     }
 
     /**
@@ -740,21 +754,35 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val d = density
         gauge.visibility = if (glass) View.GONE else View.VISIBLE
         unitText.visibility = if (glass) View.VISIBLE else View.GONE
-        speedText.translationY = if (glass) -10f * d else 2.5f * d
-        // Układ jak na telefonie: prędkość · DO CELU · POZOSTAŁO (czas) z „przyjazd”. Inne style: PRZYJAZD · prędkościomierz · DO CELU
+        speedText.translationY = if (glass) -14f * d else 2.5f * d
+        // Układ jak na telefonie: prędkość + znak limitu · DO CELU · POZOSTAŁO (czas) z „przyjazd”, wszystko większe.
+        // Inne style: PRZYJAZD · prędkościomierz · DO CELU
         view.removeAllViews()
         leftCol.removeAllViews()
+        limitSign.visibility = if (glass) View.VISIBLE else View.GONE
         if (glass) {
             etaLabel.text = "POZOSTAŁO"
-            etaClock.textSize = 22f; etaDur.textSize = 46f
+            // Jak na telefonie: kolumny wyrównane do lewej, podpis nad dużą liczbą, pod nią drobniejsza linia
+            listOf(etaLabel, etaDur, etaClock, simLabel).forEach { it.gravity = Gravity.START; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            listOf(distLabel, distValue, altText).forEach { it.gravity = Gravity.START; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            leftCol.gravity = Gravity.START; rightCol.gravity = Gravity.START
+            altText.visibility = View.VISIBLE
+            etaLabel.textSize = 26f; distLabel.textSize = 26f
+            etaClock.textSize = 28f; etaDur.textSize = 66f; distValue.textSize = 66f
             unitText.text = "KM/H"
             listOf(etaLabel, etaDur, etaClock, simLabel).forEach { leftCol.addView(it) }
-            view.addView(gaugeBox, LinearLayout.LayoutParams((150 * d).toInt(), (156 * d).toInt()))
-            view.addView(rightCol, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
-            view.addView(leftCol, LinearLayout.LayoutParams((168 * d).toInt(), -2))
+            view.addView(gaugeBox, LinearLayout.LayoutParams((196 * d).toInt(), (176 * d).toInt()))
+            view.addView(limitSign, LinearLayout.LayoutParams((84 * d).toInt(), (84 * d).toInt()).apply { leftMargin = (4 * d).toInt() })
+            view.addView(android.view.View(view.context), LinearLayout.LayoutParams(0, 1, 1f))   // rozpycha: DO CELU i POZOSTAŁO po prawej
+            view.addView(rightCol, LinearLayout.LayoutParams((210 * d).toInt(), -2).apply { leftMargin = (24 * d).toInt() })
+            view.addView(leftCol, LinearLayout.LayoutParams((230 * d).toInt(), -2))
         } else {
             etaLabel.text = "PRZYJAZD"
-            etaClock.textSize = 42f; etaDur.textSize = 30f
+            altText.visibility = View.GONE
+            listOf(distLabel, distValue).forEach { it.gravity = Gravity.CENTER_HORIZONTAL; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            rightCol.gravity = Gravity.END
+            etaLabel.textSize = 22f; distLabel.textSize = 22f
+            etaClock.textSize = 42f; etaDur.textSize = 30f; distValue.textSize = 46f
             unitText.text = "km/h"
             listOf(etaLabel, etaClock, etaDur, simLabel).forEach { leftCol.addView(it) }
             view.addView(leftCol, LinearLayout.LayoutParams((140 * d).toInt(), -2))
@@ -762,6 +790,21 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             view.addView(rightCol, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
         }
         speedText.textSize = if (glass) (if (speedDigits == 3) SPEED_SP_3_GLASS else SPEED_SP_2_GLASS) else (if (speedDigits == 3) SPEED_SP_3 else SPEED_SP_2)
+    }
+
+    /** „11,9 km” → liczba duża, jednostka o połowę mniejsza (jak na telefonie). */
+    private fun smallUnit(t: String): CharSequence {
+        val sp = android.text.SpannableString(t)
+        var i = 0
+        while (i < t.length) {
+            if (t[i].isLetter()) {   // jednostka od pierwszej litery do końca; „1 h 05 min” zostaje w całości liczbą
+                var j = i
+                while (j < t.length && (t[j].isLetter())) j++
+                sp.setSpan(android.text.style.RelativeSizeSpan(0.5f), i, j, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                i = j
+            } else i++
+        }
+        return sp
     }
 
     private var shownSpeed = -1f
