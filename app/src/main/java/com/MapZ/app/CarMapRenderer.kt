@@ -1711,6 +1711,12 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             appliedUiStyle = uiStyle
             if (!first) map?.let { loadStyle(it) }
         }
+        if (CockpitMode.glass) {
+            // Szkło bez okienek: cienie pod tekstem we wszystkich elementach HUD (nowe widoki, np. sloty wstęgi, też je dostaną)
+            val dens = topStack?.resources?.displayMetrics?.density ?: carScale
+            listOf(topCard?.view, altCard?.view, tripPanel?.view, curveCard?.view, cornerRibbon?.view, idlePanel?.view,
+                warnView, statusBanner?.view).forEach { it?.applyGlassTextShadow(light, dens) }
+        }
         overlayDirty = true     // karty mogły zmienić rozmiar albo widoczność: ponowne rozmieszczenie płytek
         topCard?.update(state, light)
         altCard?.update(state, light)

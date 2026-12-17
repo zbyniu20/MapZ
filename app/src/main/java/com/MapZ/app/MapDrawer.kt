@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -63,6 +64,16 @@ fun MapDrawerContent(
     onSettings: () -> Unit
 ) {
     ModalDrawerSheet(
+        // Szkło: gradientowa krawędź szuflady (jasna u góry, przygaszona w środku), jak obwódki paneli
+        modifier = if (CockpitMode.glass) Modifier.drawWithContent {
+            drawContent()
+            val w = 1.5.dp.toPx()
+            drawRect(
+                Brush.verticalGradient(listOf(GlassTokens.edge1, GlassTokens.edge2, GlassTokens.edge3)),
+                topLeft = Offset(size.width - w, 28.dp.toPx()),
+                size = androidx.compose.ui.geometry.Size(w, size.height - 56.dp.toPx())
+            )
+        } else Modifier,
         drawerShape = if (CockpitMode.amber) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
         drawerContainerColor = if (CockpitMode.glass) panelColor(PanelKind.Sheet).copy(alpha = 1f) else Cockpit.Panel,   // bez prześwitu: napisy mapy za menu psuły czytelność
         drawerContentColor = Cockpit.Text,

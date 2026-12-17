@@ -1288,6 +1288,7 @@ fun MapScreen(mapView: MapView) {
         mapStyle = null
         m.setStyle(Style.Builder().fromUri(styleUrl(effectiveStyle))) { style ->
             MapStyleTweaks.apply(style, effectiveStyle)
+            if (CockpitMode.glass) MapStyleTweaks.hideMinorPoi(style)
             addAppLayers(style)
             TrafficLayer.sync(style, settings.tomtomKey, settings.showTraffic, ALT_LAYER)
             mapStyle = style

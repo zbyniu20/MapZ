@@ -32,9 +32,9 @@ object GlassTokens {
     private fun rgba(r: Int, g: Int, b: Int, a: Float) = Color(r, g, b, (a * 255f + 0.5f).toInt())
 
     /** Karta manewru i ostrzeżenia. */
-    val card: Color get() = if (dark) rgba(22, 29, 38, 0.34f) else rgba(232, 242, 252, 0.30f)
+    val card: Color get() = if (dark) rgba(22, 29, 38, 0.52f) else rgba(232, 242, 252, 0.50f)
     /** Kapsuły, chipy, przyciski, zwarte panele. */
-    val pill: Color get() = if (dark) rgba(17, 23, 32, 0.22f) else rgba(232, 242, 252, 0.20f)
+    val pill: Color get() = if (dark) rgba(17, 23, 32, 0.62f) else rgba(232, 242, 252, 0.58f)
     /**
      * Dolny panel jazdy (czas, dystans, prędkość): mocniej kryjący niż [pill], bo pod gęstymi napisami nachodziłyby na nie
      * etykiety ulic z mapy. Do czasu rozbicia bloku na zwarte kapsuły (segment 4).
@@ -152,10 +152,10 @@ val glassFrameless: Boolean get() = CockpitMode.glass && GlassTokens.NAV_FRAMELE
  */
 fun Modifier.glassHalo(): Modifier = this.drawBehind {
     val c = if (CockpitMode.light) Color.White else Color.Black
-    val r = maxOf(size.width, size.height) * 0.85f
+    val r = maxOf(size.width, size.height) * (if (CockpitMode.light) 0.85f else 0.68f)
     drawCircle(
         brush = androidx.compose.ui.graphics.Brush.radialGradient(
-            0f to c.copy(alpha = if (CockpitMode.light) 0.88f else 0.70f), 0.6f to c.copy(alpha = if (CockpitMode.light) 0.55f else 0.45f), 1f to Color.Transparent,
+            0f to c.copy(alpha = if (CockpitMode.light) 0.88f else 0.52f), 0.55f to c.copy(alpha = if (CockpitMode.light) 0.55f else 0.30f), 1f to Color.Transparent,
             center = center, radius = r
         ),
         radius = r
@@ -168,10 +168,11 @@ fun Modifier.glassHalo(): Modifier = this.drawBehind {
  */
 fun Modifier.glassPlate(radius: Dp = 28.dp): Modifier = this.drawBehind {
     val c = if (CockpitMode.light) Color.White else Color.Black
-    val a = if (CockpitMode.light) 0.34f else 0.28f
+    // Osiem cienkich warstw zamiast czterech grubych: łączne krycie to samo, ale brzeg jest gładki (bez widocznych schodków)
+    val a = if (CockpitMode.light) 0.17f else 0.14f
     val r = radius.toPx()
-    for (i in 0..3) {
-        val grow = (3 - i) * 6.dp.toPx()
+    for (i in 0..7) {
+        val grow = (7 - i) * 3.5.dp.toPx()
         drawRoundRect(
             color = c.copy(alpha = a),
             topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),

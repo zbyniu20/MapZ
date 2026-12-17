@@ -152,6 +152,21 @@ object MapStyleTweaks {
         } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
     }
 
+    /**
+     * Szkło na telefonie: drobne etykiety punktów (sklepy, kluby, pomniki, w widoku 3D pochylone kursywą) tylko rozpraszają,
+     * więc zostają wyłącznie parkingi, jak w aucie. Nazwy ulic i miejscowości bez zmian. Stacje i szukane miejsca mają własne warstwy.
+     */
+    fun hideMinorPoi(style: Style) {
+        try {
+            for (layer in style.layers) {
+                if (layer !is SymbolLayer || layer.sourceLayer != "poi") continue
+                val orig = origFilters.getOrPut(layer.id) { layer.filter }
+                val parking = Expression.eq(Expression.get("class"), Expression.literal("parking"))
+                layer.setFilter(if (orig != null) Expression.all(orig, parking) else parking)
+            }
+        } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
+    }
+
     /** Najniższy budynek 3D w metrach: poniżej (domki, szopy) płaska mapa, bez „rozrzuconych kresek”. */
     private const val MIN_BUILDING_HEIGHT_M = 8.0
 
