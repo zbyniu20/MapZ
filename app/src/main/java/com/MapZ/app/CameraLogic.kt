@@ -24,9 +24,9 @@ enum class FollowMode {
 
     val tracking: Boolean get() = this != OFF
 
-    /** Przycisk „Moja pozycja”: wyłączone → północ u góry → kierunek jazdy → północ u góry... (z trybu śledzenia nie wracamy do OFF; to robi gest). */
+    /** Przycisk „Moja pozycja”: wyłączone → kierunek jazdy (3D) → północ u góry → kierunek jazdy... (z trybu śledzenia nie wracamy do OFF; to robi gest). */
     fun next(): FollowMode = when (this) {
-        OFF -> NORTH_UP
+        OFF -> HEADING
         NORTH_UP -> HEADING
         HEADING -> NORTH_UP
     }

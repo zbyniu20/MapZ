@@ -526,17 +526,8 @@ fun MapScreen(mapView: MapView) {
 
     fun stopNavigation() {
         NavSession.stop()
-        followMode = FollowMode.NORTH_UP
-        map?.let { m ->
-            m.animateCamera(
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder(m.cameraPosition)
-                        .tilt(0.0).bearing(0.0).padding(0.0, 0.0, 0.0, 0.0)
-                        .build()
-                ),
-                600
-            )
-        }
+        followMode = FollowMode.HEADING
+        // po jeździe follower sam wraca do widoku 3D jak w aucie
     }
 
     // Dotarcie do celu: po chwili kończymy nawigację i wracamy do zwykłej mapy (bez planowania trasy)
@@ -554,6 +545,14 @@ fun MapScreen(mapView: MapView) {
     fun dropPin(p: GeoPoint) {
         val placeholder = Place("Wybrany punkt", "Szukam adresu…", p)
         selectedPlace = placeholder
+        // Pinezka pod chipami u góry albo pod kartą miejsca byłaby niewidoczna: w takim razie przesuwamy kamerę (zoom bez zmian)
+        map?.let { m ->
+            val sp = m.projection.toScreenLocation(LatLng(p.lat, p.lon))
+            val h = context.resources.displayMetrics.heightPixels
+            if (sp.y < with(density) { 300.dp.toPx() } || sp.y > h * 0.62f) {
+                m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 400)
+            }
+        }
         scope.launch {
             val found = try {
                 withContext(Dispatchers.IO) { PlaceSearch.reverse(p) }
@@ -1162,7 +1161,8 @@ fun MapScreen(mapView: MapView) {
         val land = orientationNow == android.content.res.Configuration.ORIENTATION_LANDSCAPE
         val lift = when {
             land -> 0
-            nav.navigating -> navPanelPx
+            // Szkło: liczba prędkości wystaje w lewo ponad zmierzony panel, więc ikona „i” dostaje zapas nad nią
+            nav.navigating -> navPanelPx + if (CockpitMode.glass) (24 * d).toInt() else 0
             else -> bottomPanelPx
         }
         val bottom = (8 * d).toInt() + lift
@@ -1279,13 +1279,16 @@ fun MapScreen(mapView: MapView) {
     // Wygląd paneli Cockpit (ciemny / jasny) wybrany w Ustawieniach
     LaunchedEffect(themeDark) { CockpitMode.light = !themeDark }
     // Styl graficzny: Klasyczny albo Bursztyn (kolory, kształty i pismo wszystkich paneli)
-    LaunchedEffect(settings.uiStyle) { CockpitMode.amber = settings.uiStyle == "amber" }
+    LaunchedEffect(settings.uiStyle) { CockpitMode.applyStyle(settings.uiStyle) }
 
-    LaunchedEffect(map, effectiveStyle) {
+    // Zmiana stylu graficznego też przeładowuje styl mapy (paleta, warstwy i obrazy zależą od stylu), więc działa bez restartu.
+    // Efekt stoi pod LaunchedEffect(settings.uiStyle), który ustawia flagi stylu, więc w środku flagi są już nowe.
+    LaunchedEffect(map, effectiveStyle, settings.uiStyle) {
         val m = map ?: return@LaunchedEffect
         mapStyle = null
         m.setStyle(Style.Builder().fromUri(styleUrl(effectiveStyle))) { style ->
             MapStyleTweaks.apply(style, effectiveStyle)
+            if (CockpitMode.glass) MapStyleTweaks.hideMinorPoi(style)
             addAppLayers(style)
             TrafficLayer.sync(style, settings.tomtomKey, settings.showTraffic, ALT_LAYER)
             mapStyle = style
@@ -1498,7 +1501,7 @@ fun MapScreen(mapView: MapView) {
             settings.vehicleIcon != "arrow" -> CockpitMarker.vehicle(settings.vehicleIcon, 96)
             else -> CockpitMarker.puck(96)
         })
-        val haloHex = MapLayers.brandHex()
+        val haloHex = MapLayers.puckHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
         // Styl dzienny: halo i koło dokładności mocniej widoczne (na jasnej mapie ledwo je było widać)
@@ -1617,7 +1620,14 @@ fun MapScreen(mapView: MapView) {
         val beaconSide0 = map?.let { m ->
             val turn = nav.progress?.nextInstruction?.sign
             val left = turn != null && turn in setOf(Sign.U_TURN_LEFT, Sign.KEEP_LEFT, Sign.SHARP_LEFT, Sign.LEFT, Sign.SLIGHT_LEFT)
-            beaconPlacement.side(m, nav.route, nextPoint, left, context.resources.displayMetrics.widthPixels, beaconW, beaconW * 0.5f, edge = 16f * density)
+            val dm = context.resources.displayMetrics
+            // Latarnia nie wchodzi pod kolumnę przycisków z prawej ani (poziomo) pod lewą kolumnę paneli
+            val rightReserve = if (nav.navigating) 80f * density else 16f * density
+            val leftReserve = if (nav.navigating && dm.widthPixels > dm.heightPixels)
+                (PanelPrefsLogic.panelWidthDp(dm.widthPixels / density, PanelPrefsLogic.widthFraction(settings.panelSize)) + 24f) * density + cutoutLeftPx
+            else 16f * density
+            beaconPlacement.side(m, nav.route, nextPoint, left, dm.widthPixels, beaconW, beaconW * 0.5f, edge = 16f * density,
+                edgeLeft = leftReserve, edgeRight = rightReserve)
         } ?: 0
         // Punkt skrętu dojechał do krawędzi ekranu: strona wymuszona w klatce kamery (latarnia nie wychodzi poza ekran)
         val forced = beaconForced[0]?.takeIf { it.first == nextPoint }?.second
@@ -1627,7 +1637,8 @@ fun MapScreen(mapView: MapView) {
         val img = if (showBeacon && thenInstr != null && beaconDist != null) {
             // „Potem” zaznacza, że to manewr po bieżącym skręcie, nie bieżący
             val thenText = beaconDistanceText(beaconDist)
-            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide)
+            ManeuverIcons.beacon(thenInstr.sign, rampKind(thenInstr.text, thenInstr.sign), thenText, nextStreet, night, density, side = beaconSide,
+                frameless = glassFrameless)
         } else if (nextStreet != null) {
             ManeuverIcons.streetLabel(nextStreet, night, density)
         } else {
@@ -2058,7 +2069,7 @@ fun MapScreen(mapView: MapView) {
                     if (cs != 0 && bw > 0f) {
                         val wv = mapView.width
                         val edgePx = 16f * context.resources.displayMetrics.density   // jak w BeaconPlacement: margines od krawędzi
-                        val fitsRight = bxy.x + bw <= wv - edgePx
+                        val fitsRight = bxy.x + bw <= wv - maxOf(edgePx, 80f * context.resources.displayMetrics.density)
                         val fitsLeft = bxy.x - bw >= edgePx
                         val want = when {
                             cs == 1 && !fitsRight && fitsLeft -> -1
@@ -2193,7 +2204,7 @@ fun MapScreen(mapView: MapView) {
             if (idle < 300L) continue   // palec jeszcze na mapie
             val due = CameraReturn.due(st.navigating, idle, returnLimitMs[0], st.progress?.distanceToNextM ?: Double.MAX_VALUE, st.speedKmh)
             if (due && (st.navigating || freeCameraAllowed())) {
-                val mode = if (st.navigating) FollowMode.forNavigation(navNorthUp) else FollowMode.NORTH_UP
+                val mode = if (st.navigating) FollowMode.forNavigation(navNorthUp) else FollowMode.HEADING
                 followMode = mode
                 animateToFollow(mode)
                 break
@@ -2224,7 +2235,9 @@ fun MapScreen(mapView: MapView) {
                 // niewiarygodny, rysujemy neutralny znacznik. Kamera (gdy śledzi) ma zoom z tabeli dróg bez manewrów.
                 follower.setTarget(
                     // Pojazd niżej przy większej prędkości (więcej drogi przed nim), tylko gdy mapa obraca się z kierunkiem jazdy
-                    FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh), 0.0, 0.0,
+                    // Pochylenie 3D takie samo jak na ekranie auta (przy północy u góry mapa zostaje płaska)
+                    FollowFrame(loc.lat, loc.lon, nav.bearing, PhoneZoom.freeDrive(nav.speedKmh),
+                        if (followMode == FollowMode.HEADING) navTilt(nav.speedKmh, Double.MAX_VALUE) else 0.0, 0.0,
                         if (freeCam && followMode == FollowMode.HEADING) mapView.height * PhoneZoom.freeDriveVehicleShift(nav.speedKmh) * 2.0 else 0.0,
                         0.0, 0.0,
                         moveCamera = freeCam,
@@ -2261,18 +2274,18 @@ fun MapScreen(mapView: MapView) {
             val verySharp = nav.progress?.nextCurve?.verySharp == true
             // Zoom jak w Mapach Google: z rodzaju drogi i prędkości, a przy manewrze kadrowanie zależne od CZASU do niego
             // (max(200 m, prędkość × 10 s)); zakręt liczy się tylko, gdy jest bardzo ostry
-            val cruiseZoom = roadClassZoom(nav.speedKmh, nav.progress?.speedLimitKmh, Double.MAX_VALUE)
-            val zoomForRoad = rampZoomCap(roundaboutZoomCap(
-                laneJunctionZoom(PhoneZoom.approach(cruiseZoom, nav.speedKmh, toNext, toCurve, verySharp), nav.lanes, toNext),
-                nav.progress?.nextInstruction?.sign
-            ), nav.progress?.nextInstruction?.text)
+            // Wspólny wzór z Android Auto (navRoadZoom): domyślnie bez dodatkowego przybliżania przy manewrach
+            val zoomForRoad = navRoadZoom(
+                nav.speedKmh, nav.progress?.speedLimitKmh, toNext, toCurve, verySharp, nav.lanes,
+                nav.progress?.nextInstruction?.sign, nav.progress?.nextInstruction?.text
+            )
             // Telefon pokazuje mapę dalej niż tabela dróg (tabela jest dobrana pod widok auta): przesunięcie PHONE_ZOOM_OFFSET (-1,6)
             // stosujemy do wszystkich dróg naraz (pokrętło do strojenia: -0.3 = trochę dalej, +0.3 = trochę bliżej)
             val navZoomOffset = NavTuning.PHONE_ZOOM_OFFSET
             // Ostrzeżenie, pasy ruchu albo seria zakrętów zasłaniają górę mapy. Oddalamy tyle, by między pojazdem a dolną
             // krawędzią górnego stosu mieściło się tyle samo metrów drogi co bez nich (skala: metry/px ~ 2^-zoom).
             var coverComp = 0.0
-            if (portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
+            if (NavTuning.MANEUVER_ZOOM && portraitNow && nav.navigating && topStackBasePx > 0 && topStackPx > topStackBasePx) {
                 val h = mapView.height.toDouble()
                 val vehicleY = topPadding + (h - topPadding - bottomPadding) / 2.0
                 val stackTop = with(density) { 40.dp.toPx() }.toDouble()                // pasek stanu + margines
@@ -2446,7 +2459,31 @@ fun MapScreen(mapView: MapView) {
             )
 
             // Noc: winieta u dołu ekranu (pod dolnymi panelami), żeby karty „unosiły się” nad mapą; dzień bez zmian
-            if (!CockpitMode.light) Box(
+            // Szkło: zaciemnienie od koloru ekranu do przezroczystego (u góry 330 dp, u dołu 170 dp), pod panelami;
+            // daje wrażenie szronionego szkła nawet bez rozmycia tła
+            if (CockpitMode.glass) {
+                // Jasny motyw w nawigacji bez okienek: zaciemnienie trzyma się mocno dłużej (plateau), bo napisy leżą wprost
+                // na mapie i etykiety ulic prześwitywały pod cyframi
+                val plateau = CockpitMode.light && glassFrameless
+                val sc = GlassTokens.scrim
+                // Ekran poziomy ma tylko ok. 400-450 dp wysokości: stałe 400 + 270 dp zakrywało całą mapę, więc zaciemnienie
+                // dostaje górny limit jako ułamek wysokości ekranu
+                val screenH = LocalConfiguration.current.screenHeightDp.dp
+                val topH = minOf(if (plateau) 400.dp else 330.dp, screenH * 0.45f)
+                val botH = minOf(if (plateau) 270.dp else 170.dp, screenH * 0.30f)
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topH)
+                        .background(if (plateau) Brush.verticalGradient(0f to sc, 0.6f to sc.copy(alpha = sc.alpha * 0.95f), 1f to Color.Transparent)
+                            else Brush.verticalGradient(listOf(sc, Color.Transparent)))
+                )
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(botH)
+                        .background(if (plateau) Brush.verticalGradient(0f to Color.Transparent, 0.4f to sc.copy(alpha = sc.alpha * 0.92f), 1f to sc)
+                            else Brush.verticalGradient(listOf(Color.Transparent, sc)))
+                )
+            }
+
+            if (!CockpitMode.light && !CockpitMode.glass) Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(260.dp)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f), Color.Black.copy(alpha = 0.45f))))
             )
@@ -2563,6 +2600,7 @@ fun MapScreen(mapView: MapView) {
                                         recordedM = nav.recordedM,
                                         onRecord = { NavSession.toggleRecording() },
                                         curveSeries = nav.curveSeries,
+                                        corners = nav.corners,
                                         altitudeM = nav.altitudeM,
                                         lanes = nav.lanes,
                                         altSavingMin = nav.altOffer?.savingMin,
@@ -2777,7 +2815,7 @@ fun MapScreen(mapView: MapView) {
                                     val mapButtons: @Composable () -> Unit = {
                                         Column(horizontalAlignment = Alignment.End) {
                                             RecordButton(nav.recording, nav.recordedM, { NavSession.toggleRecording() },
-                                                Cockpit.Panel)
+                                                if (CockpitMode.glass) panelColor(PanelKind.Pill) else Cockpit.Panel)
                                             Spacer(Modifier.height(12.dp))
                                             MapRoundButton(onClick = { centerOnMe() }, hint = "Moja pozycja") {
                                                 Icon(AppIcon.Locate, contentDescription = "Moja pozycja",
@@ -3215,7 +3253,8 @@ private class MapUiState {
     var roundTripLoading by mutableStateOf(false)
     var map by mutableStateOf<MapLibreMap?>(null)
     var mapStyle by mutableStateOf<Style?>(null)
-    var followMode by mutableStateOf(FollowMode.OFF)
+    // Start jak w aucie: kamera śledzi pojazd w widoku 3D (kierunek jazdy), a nie płaska mapa z północą u góry
+    var followMode by mutableStateOf(FollowMode.HEADING)
     var chipsCollapsed by mutableStateOf(false)                       // skróty nad mapą chowają się na czas przesuwania mapy
     val returning = booleanArrayOf(false)        // trwa animowany powrót do śledzenia: klatki followera nie nadpisują kamery
     val lastFrame = arrayOfNulls<FollowFrame>(1) // ostatnia klatka followera (cel animowanego powrotu)

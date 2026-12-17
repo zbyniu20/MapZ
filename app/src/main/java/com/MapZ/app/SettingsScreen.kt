@@ -175,16 +175,20 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                ProfilePill("Cockpit", settings.uiStyle != "amber") {
+                ProfilePill("Cockpit", settings.uiStyle != "amber" && settings.uiStyle != "glass") {
                     onSettingsChange(settings.copy(uiStyle = "classic"))
                 }
                 ProfilePill("Bursztyn", settings.uiStyle == "amber") {
                     onSettingsChange(settings.copy(uiStyle = "amber"))
                 }
+                ProfilePill("Szkło", settings.uiStyle == "glass") {
+                    onSettingsChange(settings.copy(uiStyle = "glass"))
+                }
             }
             Text(
-                "Bursztyn to nowy wygląd: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
-                        "Działa razem z motywem (jasny/ciemny) powyżej.",
+                "Bursztyn: ciepłe światło jak w zegarach motocykla, fazowane panele i nowe pismo. " +
+                        "Szkło: pomarańczowy akcent, chłodne tło i pismo Inter. " +
+                        "Style działają razem z motywem (jasny/ciemny) powyżej.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -229,7 +233,7 @@ fun SettingsScreen(
             )
             SettingSwitch(
                 title = "Ostrzeżenia drogowe",
-                subtitle = "Przejazdy kolejowe, szkoły przy trasie i słońce nisko w kierunku jazdy",
+                subtitle = "Przejazdy kolejowe i szkoły przy trasie",
                 checked = settings.roadWarnings,
                 onChange = { onSettingsChange(settings.copy(roadWarnings = it)) }
             )
@@ -448,6 +452,8 @@ fun SettingsScreen(
                 ChipButton("Rozmiar: mały (poziomo)", null, selected = settings.panelSize == "small",
                     onClick = { onSettingsChange(settings.copy(panelSize = "small")) })
             }
+            // W stylu Szkło nawigacja jest bez okienek, więc przezroczystość paneli nic nie zmienia
+            if (!(CockpitMode.glass && GlassTokens.NAV_FRAMELESS)) {
             Text("Przezroczystość paneli: ${100 - settings.panelOpacity}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             androidx.compose.material3.Slider(
@@ -456,6 +462,7 @@ fun SettingsScreen(
                 valueRange = 0f..40f,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+            }
             val fields = remember(settings.panelFields) { PanelInfo.parse(settings.panelFields) }
             Text("Dodatkowe pola w panelu jazdy", color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

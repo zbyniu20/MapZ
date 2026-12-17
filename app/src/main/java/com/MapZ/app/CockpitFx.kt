@@ -62,7 +62,10 @@ fun turnSide(sign: Int?): Int = when (sign) {
  * bardzo delikatny i rozproszony, w ciemnym głębszy. Używać na Surface bez własnego shadowElevation.
  */
 fun Modifier.cockpitShadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    this.shadow(
+    if (CockpitMode.glass) {
+        // Szkło: cień dwuwarstwowy, ciasny (1 dp) i rozległy (12 dp)
+        this.glassShadow(elevation = elevation)
+    } else this.shadow(
         elevation = elevation, shape = shape, clip = false,
         ambientColor = if (CockpitMode.light) Color(0x14101828) else Color(0x66000000),
         spotColor = if (CockpitMode.light) Color(0x33101828) else Color(0x99000000)
@@ -73,6 +76,52 @@ fun Modifier.cockpitShadow(elevation: Dp, shape: androidx.compose.ui.graphics.Sh
  * cienka krawędź, jasna od góry i ciemna od dołu, jakby światło padało z góry.
  * Stosować na pierwszym elemencie wewnątrz Surface (przed padding), z tym samym promieniem rogów.
  */
+/**
+ * Warstwy szkła panelu o promieniu [r] px (kolor tła i cień daje Surface): połysk liniowy 135° i radialny z lewego
+ * górnego rogu oraz ziarno pod treścią, a na wierzchu obwódka gradientowa 1 dp i podświetlenie górnej krawędzi.
+ * Bez rozmycia tła: wrażenie szronionego szkła daje zaciemnienie nad mapą (MapScreen).
+ */
+private fun androidx.compose.ui.draw.CacheDrawScope.glassDepth(r: Float): androidx.compose.ui.draw.DrawResult {
+    val w = size.width
+    val h = size.height
+    val sw = 1.dp.toPx()
+    val hi = GlassTokens.highlight
+    val body = androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, w, h, CornerRadius(r)))
+    }
+    val sheen = Brush.linearGradient(
+        0f to hi, 0.55f to Color.White.copy(alpha = 0.02f), 1f to Color.White.copy(alpha = 0.02f),
+        start = Offset.Zero, end = Offset(w, h)
+    )
+    val cornerGlow = Brush.radialGradient(
+        0f to hi, 0.6f to Color.Transparent,
+        center = Offset.Zero, radius = maxOf(w * 1.3f, h)
+    )
+    val grain = ShaderBrush(
+        androidx.compose.ui.graphics.ImageShader(
+            GlassGrain, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated
+        )
+    )
+    val edge = Brush.linearGradient(
+        0f to GlassTokens.edge1, 0.48f to GlassTokens.edge2, 1f to GlassTokens.edge3,
+        start = Offset.Zero, end = Offset(w, h)
+    )
+    val topLine = GlassTokens.topLine
+    return onDrawWithContent {
+        withTransform({ clipPath(body) }) {
+            drawRect(sheen)
+            drawRect(cornerGlow)
+            drawRect(grain)
+        }
+        drawContent()
+        drawRoundRect(
+            edge, topLeft = Offset(sw / 2f, sw / 2f), size = Size(w - sw, h - sw),
+            cornerRadius = CornerRadius((r - sw / 2f).coerceAtLeast(0f)), style = Stroke(sw)
+        )
+        if (w > 2f * r) drawLine(topLine, Offset(r, sw / 2f), Offset(w - r, sw / 2f), strokeWidth = sw)
+    }
+}
+
 /** Prostokąt ze ściętym prawym górnym i lewym dolnym narożnikiem (jak [ChamferShape]) */
 private fun chamferPath(l: Float, t: Float, r: Float, b: Float, cut: Float): androidx.compose.ui.graphics.Path =
     androidx.compose.ui.graphics.Path().apply {
@@ -80,6 +129,7 @@ private fun chamferPath(l: Float, t: Float, r: Float, b: Float, cut: Float): and
     }
 
 fun Modifier.cockpitDepth(corner: Dp): Modifier = drawWithCache {
+    if (CockpitMode.glass) return@drawWithCache glassDepth(minOf(corner, GlassRadius).toPx())
     val r = corner.toPx()
     val sw = 1.dp.toPx()
     val body = Brush.verticalGradient(

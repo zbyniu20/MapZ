@@ -128,19 +128,25 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
     val norm = remember(series.shape) { normalizeShape(series.shape) }
 
     DisposableEffect(Unit) { onDispose { CurveLayout.bottomPx = 0 } }
+    GlassTextShadowScope(glassFrameless) {
     Row(
         modifier = modifier
             .onGloballyPositioned { CurveLayout.bottomPx = it.boundsInWindow().bottom.toInt() }
-            .clip(cockpitPanelShape(20.dp))
-            .background(Cockpit.Panel.copy(alpha = 0.94f))
-            .border(1.dp, tone.copy(alpha = 0.55f), cockpitPanelShape(20.dp))
-            .cockpitDepth(20.dp)
-            .drawBehind {
-                // Pasek zbliżania na dolnej krawędzi
-                val h = 3.dp.toPx()
-                drawRect(tone.copy(alpha = 0.14f), Offset(0f, size.height - h), Size(size.width, h))
-                drawRect(tone.copy(alpha = 0.9f), Offset(0f, size.height - h), Size(size.width * approach.value, h))
-            }
+            .then(
+                // Szkło bez okienek: tylko miękka płyta pod napisami, bez ramki, tła i paska zbliżania
+                if (glassFrameless) Modifier.glassPlate(20.dp)
+                else Modifier
+                    .clip(cockpitPanelShape(20.dp))
+                    .background(Cockpit.Panel.copy(alpha = 0.94f))
+                    .border(1.dp, tone.copy(alpha = 0.55f), cockpitPanelShape(20.dp))
+                    .cockpitDepth(20.dp)
+                    .drawBehind {
+                        // Pasek zbliżania na dolnej krawędzi
+                        val h = 3.dp.toPx()
+                        drawRect(tone.copy(alpha = 0.14f), Offset(0f, size.height - h), Size(size.width, h))
+                        drawRect(tone.copy(alpha = 0.9f), Offset(0f, size.height - h), Size(size.width * approach.value, h))
+                    }
+            )
             .padding(start = 12.dp, end = 10.dp, top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -192,6 +198,7 @@ fun CurveStrip(series: CurveSeries, speedKmh: Int?, modifier: Modifier = Modifie
         Spacer(Modifier.width(8.dp))
         RecSpeedBadge(series.recKmh, over, tone)
     }
+    }
 }
 
 /** Zalecana prędkość w zakręcie: ciemna plakietka, a po przekroczeniu pulsująca na czerwono. */
@@ -208,10 +215,12 @@ private fun RecSpeedBadge(recKmh: Int, over: Boolean, tone: Color) {
             .size(width = 64.dp, height = 66.dp)
             .clip(CockpitShape.Card)
             .drawBehind {
-                val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f)) else Cockpit.PanelHigh
+                // Szkło bez okienek: bez wypełnienia, chyba że przekroczono zalecaną prędkość (wtedy pulsuje czerwień)
+                val bg = if (over) Cockpit.Danger.copy(alpha = 0.9f * (pulse?.value ?: 1f))
+                else if (glassFrameless) Color.Transparent else Cockpit.PanelHigh
                 drawRoundRect(bg, cornerRadius = CornerRadius(16.dp.toPx()))
             }
-            .border(1.5.dp, if (over) Cockpit.Danger else tone.copy(alpha = 0.7f), CockpitShape.Card),
+            .border(if (glassFrameless) 2.dp else 1.5.dp, if (over) Cockpit.Danger else tone.copy(alpha = 0.7f), CockpitShape.Card),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
     ) {

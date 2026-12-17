@@ -38,7 +38,7 @@ data class AppSettings(
     val avoid: AvoidOptions = AvoidOptions(),
     val showFuel: Boolean = true,        // stacje paliw na mapie i wzdłuż trasy
     val curveWarnings: Boolean = true,   // ostrzeżenia o ostrych zakrętach
-    val roadWarnings: Boolean = true,    // przejazdy kolejowe, szkoły, słońce w oczy
+    val roadWarnings: Boolean = true,    // przejazdy kolejowe, szkoły
     val cameraWarnings: Boolean = true,  // fotoradary i odcinkowe pomiary
     val voiceName: String = "",          // wybrany głos ("" = najlepszy automatycznie)
     val tomtomKey: String = "",          // darmowy klucz TomTom (korki i utrudnienia)
@@ -46,7 +46,7 @@ data class AppSettings(
     val rideMode: Boolean = false,
     val vehicleIcon: String = "arrow",  // znacznik pojazdu na mapie: "arrow" (strzałka), "bike" (motocykl) albo "car" (auto)
     val theme: String = "auto",         // motyw całej aplikacji i ekranu auta: "auto" (wg słońca), "light" albo "dark"
-    val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka) albo "amber" (Bursztyn)
+    val uiStyle: String = "classic",    // styl graficzny: "classic" (grafit i limonka), "amber" (Bursztyn) albo "glass" (Szkło)
     val wetRoad: Boolean = false,
     val routeColorMode: String = "curves",   // kolor trasy: "curves" (krętość) albo "traffic" (utrudnienia: pomarańcz i czerwień)
     val showCategoryChips: Boolean = true,   // rząd chipsów kategorii (stacje, kawa, warsztaty…) pod wyszukiwarką; domyślnie widoczny

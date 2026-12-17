@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 fun SplashIntro(onFinished: () -> Unit) {
     // Splash zawsze ciemny (jak okno startowe Androida), niezależnie od wyglądu paneli
     // Kolor drogi i poświaty: limonka (Klasyczny) albo bursztyn (styl Bursztyn)
-    val lime = if (CockpitMode.amber) androidx.compose.ui.graphics.Color(0xFFF6B53C) else androidx.compose.ui.graphics.Color(0xFFA8DD24)
+    val lime = androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(MapLayers.brandHex()))
     val bg = if (CockpitMode.amber) androidx.compose.ui.graphics.Color(0xFF0C0F14) else androidx.compose.ui.graphics.Color(0xFF0E1115)
     val road = remember { Animatable(0f) }     // ile drogi jest narysowane (0..1)
     val arrow = remember { Animatable(0f) }    // pojawienie się strzałki

@@ -19,7 +19,11 @@ import android.graphics.Shader
  */
 object CockpitMarker {
 
-    private val LIME: Int get() = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()
+    private val LIME: Int get() = when {
+        CockpitMode.amber -> 0xFFF6B53C.toInt()
+        CockpitMode.glass -> 0xFFFF7A1A.toInt()
+        else -> 0xFFA8DD24.toInt()
+    }
     /** Kolor akcentu z przezroczystością [alpha] (0-255) */
     private fun lime(alpha: Int): Int = (alpha shl 24) or (LIME and 0xFFFFFF)
 
@@ -269,7 +273,53 @@ object CockpitMarker {
         else -> 1f
     }
 
+    /**
+     * Strzałka pozycji w stylu Szkło (`map.navigationPuck` z motocockpit_*.json): niebieskie fasety (lewa ciemniejsza),
+     * biała obwódka i niebieska poświata; kształt i rozmiar jak w zwykłej strzałce.
+     */
+    private fun glassPuck(sizePx: Int): Bitmap {
+        val light = CockpitMode.light
+        val leftC = if (light) 0xFF1D63ED.toInt() else 0xFF1E6BFF.toInt()
+        val rightC = if (light) 0xFF38BDF8.toInt() else 0xFF4DB8FF.toInt()
+        val haloC = if (light) 0xFF0EA5E9.toInt() else 0xFF38BDF8.toInt()
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(sizePx / 128f, sizePx / 128f)
+        val tipX = 64f; val tipY = 14f
+        val wlX = 28f; val wrX = 100f; val wingY = 110f
+        val notchY = 88f
+        val arrow = Path().apply {
+            moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); lineTo(wlX, wingY); close()
+        }
+        val round = android.graphics.CornerPathEffect(5f)
+        c.save()
+        c.translate(0f, 5f)
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xB0000000.toInt(); pathEffect = round
+            maskFilter = BlurMaskFilter(7f, BlurMaskFilter.Blur.NORMAL)
+        })
+        c.restore()
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = (0x99 shl 24) or (haloC and 0xFFFFFF); pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 13f; strokeJoin = Paint.Join.ROUND
+            maskFilter = BlurMaskFilter(8f, BlurMaskFilter.Blur.NORMAL)
+        })
+        c.drawPath(arrow, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); pathEffect = round
+            style = Paint.Style.STROKE; strokeWidth = 10f; strokeJoin = Paint.Join.ROUND
+        })
+        val left = Path().apply { moveTo(tipX, tipY); lineTo(tipX, notchY); lineTo(wlX, wingY); close() }
+        val right = Path().apply { moveTo(tipX, tipY); lineTo(wrX, wingY); lineTo(tipX, notchY); close() }
+        c.drawPath(left, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = leftC; pathEffect = round })
+        c.drawPath(right, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = rightC; pathEffect = round })
+        c.drawLine(tipX, tipY + 6f, tipX, notchY - 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x80FFFFFF.toInt(); strokeWidth = 1.6f; strokeCap = Paint.Cap.ROUND
+        })
+        return bmp
+    }
+
     fun puck(sizePx: Int): Bitmap {
+        if (CockpitMode.glass) return glassPuck(sizePx)
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(sizePx / 128f, sizePx / 128f)
@@ -455,6 +505,10 @@ object CockpitMarker {
     }
 
     /** Stożek światła przed pojazdem (kąt ok. 68°), w limonkowym kolorze, gasnący z odległością. Siatka [sizePx] × [sizePx]. */
+    /** Kolor stożka światła: w Szkle niebieski jak strzałka pozycji, inaczej akcent stylu. */
+    private fun beamC(alpha: Int): Int =
+        if (CockpitMode.glass) (alpha shl 24) or ((if (CockpitMode.light) 0x0EA5E9 else 0x38BDF8)) else lime(alpha)
+
     fun beam(sizePx: Int): Bitmap {
         val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -469,7 +523,7 @@ object CockpitMarker {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = RadialGradient(
                 cx, cy, r,
-                intArrayOf(lime(0x99), lime(0x44), lime(0x00)),
+                intArrayOf(beamC(0x99), beamC(0x44), beamC(0x00)),
                 floatArrayOf(0.12f, 0.55f, 1f), Shader.TileMode.CLAMP
             )
         }

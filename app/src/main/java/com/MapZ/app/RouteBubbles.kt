@@ -84,7 +84,7 @@ object RouteBubbles {
         val sub: Int
         val border: Int
         if (selected) {
-            bg = if (CockpitMode.amber) 0xFFF6B53C.toInt() else 0xFFA8DD24.toInt()      // limonka MapZ Cockpit / bursztyn
+            bg = android.graphics.Color.parseColor(MapLayers.brandHex())      // limonka Cockpit / bursztyn / pomarańcz Szkła
             fg = 0xFF141A06.toInt()
             sub = 0xFF3A4A10.toInt()
             border = 0xFF141A06.toInt()
@@ -159,7 +159,7 @@ object RouteBubbles {
             style = Paint.Style.STROKE
             strokeWidth = stroke
             // Cień pod dymkiem; wybrany dymek Cockpit świeci limonką
-            if (selected) setShadowLayer(8f * density, 0f, 0f, (if (CockpitMode.amber) 0xCCF6B53C.toInt() else 0xCCA8DD24.toInt()))
+            if (selected) setShadowLayer(8f * density, 0f, 0f, (0xCC000000.toInt() or (android.graphics.Color.parseColor(MapLayers.brandHex()) and 0xFFFFFF)))
             else setShadowLayer(5f * density, 0f, 1.5f * density, 0x66000000)
         }
         c.drawPath(shape, line)

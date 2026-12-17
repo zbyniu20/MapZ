@@ -212,6 +212,29 @@ object AppIcon {
         outline(arc(12f, 9f, 5f, 180f, 360f, 12))
     } }
 
+    /** Noclegi: łóżko z poduszką. */
+    val Bed: ImageVector by lazy { icon("Bed") {
+        outline(listOf(3f to 6f, 3f to 19f))
+        outline(listOf(3f to 15f, 21f to 15f, 21f to 19f))
+        outline(listOf(3f to 11f, 21f to 11f, 21f to 15f))
+        outline(listOf(6f to 11f, 6f to 8f, 11f to 8f, 11f to 11f))
+    } }
+
+    /** Apteki: krzyż w ramce. */
+    val Pharmacy: ImageVector by lazy { icon("Pharmacy") {
+        outline(listOf(4f to 4f, 20f to 4f, 20f to 20f, 4f to 20f), closed = true)
+        outline(listOf(12f to 7.5f, 12f to 16.5f))
+        outline(listOf(7.5f to 12f, 16.5f to 12f))
+    } }
+
+    /** Bankomaty: banknot z kółkiem. */
+    val Atm: ImageVector by lazy { icon("Atm") {
+        outline(listOf(3f to 6f, 21f to 6f, 21f to 18f, 3f to 18f), closed = true)
+        outline(circle(12f, 12f, 3f), closed = true)
+        outline(listOf(6f to 12f, 6.5f to 12f))
+        outline(listOf(17.5f to 12f, 18f to 12f))
+    } }
+
     val Sun: ImageVector by lazy { icon("Sun") {
         outline(circle(12f, 12f, 4f), closed = true)
         for (i in 0 until 8) {

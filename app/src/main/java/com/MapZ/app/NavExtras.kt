@@ -3,6 +3,7 @@ package com.MapZ.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -117,14 +118,16 @@ fun NorthToggleButton(extras: NavExtras, size: Int, buttonColor: Color, iconColo
     val desc = if (extras.northUp) "Mapa: północ u góry. Stuknij, aby obracać mapę z kierunkiem jazdy"
     else "Mapa obraca się z kierunkiem jazdy. Stuknij, aby ustawić północ u góry"
     HintBox(if (extras.northUp) "Północ u góry (stuknij: obracaj z jazdą)" else "Mapa obraca się z jazdą (stuknij: północ u góry)") {
+        val frameless = glassFrameless
         Surface(
             onClick = extras.onToggleNorth,
             shape = cockpitRoundShape(size.toFloat()),
-            color = buttonColor,
-            shadowElevation = 6.dp,
-            modifier = Modifier.size(size.dp).semantics { contentDescription = desc }
+            color = if (frameless) androidx.compose.ui.graphics.Color.Transparent else buttonColor,
+            shadowElevation = glassElevation(6.dp),
+            modifier = (if (frameless) Modifier.glassHalo() else Modifier.glassShadow()).size(size.dp).semantics { contentDescription = desc }
         ) {
-            Box(contentAlignment = Alignment.Center) {
+            Box(contentAlignment = Alignment.Center,
+                modifier = if (CockpitMode.glass && !frameless) Modifier.fillMaxSize().cockpitDepth((size / 2f).dp) else Modifier) {
                 Text(if (extras.northUp) "N" else "↑", color = if (extras.northUp) Cockpit.Accent else iconColor,
                     fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
@@ -136,10 +139,15 @@ fun NorthToggleButton(extras: NavExtras, size: Int, buttonColor: Color, iconColo
 @Composable
 fun SkipStopChip(extras: NavExtras, color: Color, textColor: Color, outline: Color) {
     val skip = extras.onSkipStop ?: return
-    Surface(onClick = skip, shape = CockpitShape.Pill, color = color, shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, outline), modifier = Modifier.heightIn(min = 56.dp)) {
+    val frameless = glassFrameless
+    GlassTextShadowScope(frameless) {
+    Surface(onClick = skip, shape = CockpitShape.Pill, color = if (frameless) androidx.compose.ui.graphics.Color.Transparent else color,
+        shadowElevation = glassElevation(6.dp),
+        border = if (frameless) null else BorderStroke(1.dp, outline),
+        modifier = (if (frameless) Modifier.glassPlate() else Modifier.glassShadow()).heightIn(min = 56.dp)) {
         Row(modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Pomiń przystanek", color = textColor, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         }
+    }
     }
 }

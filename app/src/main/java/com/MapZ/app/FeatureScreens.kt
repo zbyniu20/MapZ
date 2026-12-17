@@ -365,9 +365,12 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
     val on = if (dark) Color.White else Color(0xFF1B1F24)
     val off = on.copy(alpha = 0.26f)
     val hint = laneHintOrAny(lanes)
-    Surface(shape = cockpitPanelShape(22.dp), color = background, shadowElevation = 8.dp) {
+    val frameless = glassFrameless
+    GlassTextShadowScope(frameless) {
+    Surface(shape = cockpitPanelShape(22.dp), color = if (frameless) Color.Transparent else background, shadowElevation = glassElevation(8.dp),
+        modifier = if (CockpitMode.glass && !frameless) Modifier.glassShadow() else Modifier) {
       Column(
-          modifier = Modifier.cockpitDepth(22.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+          modifier = (if (frameless) Modifier else Modifier.cockpitDepth(22.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
           horizontalAlignment = Alignment.CenterHorizontally
       ) {
         if (hint != null) {
@@ -381,8 +384,9 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
         val ink = Cockpit.OnAccent
         Row(verticalAlignment = Alignment.CenterVertically) {
             lanes.forEachIndexed { i, lane ->
-                if (i > 0) Box(Modifier.width(5.dp))
-                Canvas(Modifier.size(width = 54.dp, height = 72.dp)) {
+                if (i > 0) Box(Modifier.width(if (CockpitMode.glass) 4.dp else 5.dp))
+                // Szkło: węższe pasy (40 dp zamiast 54), karta zajmuje mniej miejsca
+                Canvas(Modifier.size(width = if (CockpitMode.glass) 40.dp else 54.dp, height = 72.dp)) {
                     if (lane.valid && CockpitMode.amber) {
                         // Bursztyn: fazowany kafel
                         val cut = 11.dp.toPx()
@@ -394,14 +398,17 @@ fun LaneRow(lanes: List<Lane>, background: Color) {
                     } else if (lane.valid) {
                         drawRoundRect(Cockpit.AccentFill, cornerRadius = CornerRadius(14.dp.toPx()))
                     } else {
-                        drawRoundRect(on.copy(alpha = 0.07f), cornerRadius = CornerRadius(14.dp.toPx()))
+                        // Bez okienek: niewłaściwe pasy mają własny, ciemniejszy kafel (czytelność strzałek na mapie)
+                        drawRoundRect(if (frameless) Color.Black.copy(alpha = if (CockpitMode.light) 0.10f else 0.40f) else on.copy(alpha = 0.07f),
+                            cornerRadius = CornerRadius(14.dp.toPx()))
                     }
-                    val color = if (lane.valid) ink else off
+                    val color = if (lane.valid) ink else if (frameless) on.copy(alpha = 0.55f) else off
                     lane.glyph.forEach { drawLaneArrow(it, color, size.width, size.height) }
                 }
             }
         }
       }
+    }
     }
 }
 

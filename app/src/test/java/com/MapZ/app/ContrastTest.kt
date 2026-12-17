@@ -26,7 +26,10 @@ class ContrastTest {
         Triple("Bursztyn ciemny", true, false), Triple("Bursztyn jasny", true, true)
     )
 
-    @After fun reset() { CockpitMode.amber = false; CockpitMode.light = false }
+    /** Szkło (pomarańcz #FF7A00 / #FF6B00): auto dostanie własną paletę w segmencie 8, więc tu tylko telefon. */
+    private val glassCombos = listOf(Pair("Szkło ciemny", false), Pair("Szkło jasny", true))
+
+    @After fun reset() { CockpitMode.amber = false; CockpitMode.glass = false; CockpitMode.light = false }
 
     private fun channel(v: Float): Double {
         val c = v.toDouble()
@@ -66,6 +69,35 @@ class ContrastTest {
             check(failures, name, Cockpit.Text, Cockpit.Panel, MAIN_TEXT, "tekst na Panel")
             check(failures, name, Cockpit.TextDim, Cockpit.Inset, SECONDARY, "tekst pomocniczy na Inset")
             check(failures, name, Cockpit.OnAccent, Cockpit.AccentFill, ICON, "napis na wypełnieniu akcentu")
+        }
+        assertTrue(failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * Szkło: jak palety telefonu, z wyjątkiem pomarańczu. Biały na #FF6B00 ma ok. 2,9:1, a #FF7A00 na bieli ok. 2,8:1
+     * (ustalone w instrukcji stylu), więc pomarańcz jest tylko do dużych napisów i ikon; drobny tekst (czas dojazdu)
+     * ma ciemniejszy #A84300 i podlega pełnemu progowi. Dla pomarańczu pilnujemy 2,2:1 na niebieskawym panelu (nie spadnie poniżej obecnych wartości).
+     */
+    @Test fun glassPhonePalettesMeetContrast() {
+        val failures = mutableListOf<String>()
+        for ((name, light) in glassCombos) {
+            CockpitMode.amber = false; CockpitMode.glass = true; CockpitMode.light = light
+            val c = if (light) GmColors.Light else GmColors.Dark
+            check(failures, name, c.sheetText, c.sheet, MAIN_TEXT, "tekst główny na panelu")
+            check(failures, name, c.speedText, c.speedBg, MAIN_TEXT, "prędkość na tarczy")
+            check(failures, name, c.sheetSub, c.sheet, SECONDARY, "tekst pomocniczy na panelu")
+            check(failures, name, c.cardSub, c.card, SECONDARY, "tekst pomocniczy na karcie")
+            check(failures, name, c.eta, c.sheet, ACCENT_WARNING, "czas dojazdu")
+            check(failures, name, Cockpit.Accent, c.sheet, 2.2, "pomarańcz akcentu (duże napisy i ikony)")
+            check(failures, name, Cockpit.Danger, c.sheet, ACCENT_WARNING, "czerwień ostrzeżeń")
+            check(failures, name, Cockpit.SoftRed, c.sheet, ACCENT_WARNING, "czerwień błędów")
+            check(failures, name, Cockpit.Cool, c.sheet, ACCENT_WARNING, "cyjan i niebieski odcinków")
+            check(failures, name, Cockpit.SpeedOk, c.sheet, ACCENT_WARNING, "prędkość w limicie (zielona)")
+            check(failures, name, Cockpit.SpeedWarn, c.sheet, ACCENT_WARNING, "prędkość ponad limit do 10 km/h (żółta)")
+            check(failures, name, c.buttonIcon, c.button, ICON, "ikona przycisku")
+            check(failures, name, Cockpit.Text, Cockpit.Panel, MAIN_TEXT, "tekst na Panel")
+            check(failures, name, Cockpit.TextDim, Cockpit.Inset, SECONDARY, "tekst pomocniczy na Inset")
+            check(failures, name, Cockpit.OnAccent, Cockpit.AccentFill, 2.5, "napis na pomarańczowym wypełnieniu (duży)")
         }
         assertTrue(failures.joinToString("\n"), failures.isEmpty())
     }

@@ -24,8 +24,10 @@ import androidx.compose.ui.graphics.toArgb
  * W stylu Klasycznym zostaje systemowa pogrubiona.
  */
 internal fun carFont(ctx: Context, numbers: Boolean, weight: Int = 700): Typeface {
-    if (!CockpitMode.amber) return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    val base = androidx.core.content.res.ResourcesCompat.getFont(ctx, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk)
+    if (!CockpitMode.amber && !CockpitMode.glass) return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    // Szkło: Inter Tight na liczbach i tekście, jak na telefonie
+    val base = androidx.core.content.res.ResourcesCompat.getFont(ctx,
+        if (CockpitMode.glass) R.font.inter_tight else if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk)
         ?: return Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
 }
@@ -37,21 +39,31 @@ private fun argb(a: Int, r: Int, g: Int, b: Int): Int = (a shl 24) or (r shl 16)
 internal class CarPalette(val light: Boolean) {
     // Styl Bursztyn: te same kolory co na telefonie (MotoTheme), w obu wariantach
     private val amber = CockpitMode.amber
-    val card = if (amber) (if (light) rgb(252, 249, 243) else rgb(18, 22, 29))
+    // Styl Szkło (motocockpit_*.json): półprzezroczyste panele, pomarańczowy akcent, chłodne szarości. Bez rozmycia tła,
+    // więc krycie wyższe niż na telefonie (0,34): mapa za gęstym tekstem w aucie musi być przyciemniona
+    private val glass = CockpitMode.glass
+    val card = if (glass) (if (light) argb(214, 236, 244, 252) else argb(190, 22, 29, 38))
+        else if (amber) (if (light) rgb(252, 249, 243) else rgb(18, 22, 29))
         else if (light) rgb(251, 250, 246) else rgb(28, 29, 32)
     // Cienka bursztynowa obwódka paneli (zamiast szarej): spójna z akcentem aplikacji
-    val outline = if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
+    // Szkło: półprzezroczysta (alfa < 255) obwódka gradientowa, rysuje ją GlassCarDrawable; kolor wskazuje wariant jasny/ciemny
+    val outline = if (glass) (if (light) argb(150, 120, 140, 165) else argb(160, 255, 255, 255))
+        else if (amber) (if (light) argb(150, 140, 82, 0) else argb(150, 246, 181, 60))
         else if (light) rgb(214, 212, 202) else rgb(60, 62, 68)
-    val text = if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
+    val text = if (glass) (if (light) rgb(15, 23, 42) else Color.WHITE)
+        else if (amber) (if (light) rgb(10, 15, 22) else rgb(244, 239, 231))
         else if (light) rgb(24, 25, 28) else Color.WHITE
-    val sub = if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
+    val sub = if (glass) (if (light) rgb(71, 85, 105) else rgb(154, 165, 177))
+        else if (amber) (if (light) rgb(79, 88, 101) else rgb(142, 149, 162))
         else if (light) rgb(85, 87, 92) else rgb(160, 163, 170)
     // Tor łuku i nieaktywne kreski w jasnym trybie: ciemniejsze (≥ 3:1 na panelu, było ok. 1,5:1), w ciemnym bez zmian
-    val track = if (amber) (if (light) rgb(130, 137, 148) else rgb(35, 41, 51))
+    val track = if (glass) (if (light) rgb(130, 142, 158) else rgb(56, 68, 82))
+        else if (amber) (if (light) rgb(130, 137, 148) else rgb(35, 41, 51))
         else if (light) rgb(140, 140, 134) else rgb(58, 60, 66)
     // Akcent: w jasnym panelu ciemniejszy (>= 5,5:1; limonka i jasny bursztyn na bieli giną w słońcu), w ciemnym jak na telefonie.
     // Kolory pilnuje ContrastTest.
-    val accent: Int = if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
+    val accent: Int = if (glass) (if (light) rgb(168, 67, 0) else rgb(255, 122, 0))
+        else if (amber) (if (light) rgb(140, 82, 0) else rgb(246, 181, 60))
         else if (light) rgb(38, 104, 0) else rgb(184, 242, 58)
     /** Kolor ikony manewru: w jasnym Bursztynie ciemniejszy brąz (kontrast ok. 8:1 zamiast 6:1), poza tym [accent]. */
     val maneuver: Int = if (amber && light) rgb(105, 60, 0) else accent
@@ -75,12 +87,94 @@ internal class CarPalette(val light: Boolean) {
  * narożnikiem (Bursztyn), jak [ChamferShape] na telefonie.
  */
 internal fun carPanelBackground(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int): android.graphics.drawable.Drawable =
-    if (CockpitMode.amber) ChamferDrawable(fill, stroke, strokePx.toFloat(), radiusDp * 0.6f * density)
+    // Szkło bez ramek (jak telefon w nawigacji): zwykłe panele to miękka płyta pod tekstem; panele z mocnym kolorem
+    // (przyciski, alarmy, obwódka akcentu) zostają szklane z obwódką
+    if (CockpitMode.glass && Color.alpha(fill) in 1..254 && Color.alpha(stroke) < 255)
+        GlassCarPlate(Color.red(fill) > 128, minOf(radiusDp, 20f) * density, density)
+    else if (CockpitMode.glass) GlassCarDrawable(fill, stroke, strokePx.toFloat(), minOf(radiusDp, 20f) * density)
+    else if (CockpitMode.amber) ChamferDrawable(fill, stroke, strokePx.toFloat(), radiusDp * 0.6f * density)
     else GradientDrawable().apply {
         cornerRadius = radiusDp * density
         setColor(fill)
         if (strokePx > 0) setStroke(strokePx, stroke)
     }
+
+/**
+ * Panel w stylu Szkło na ekranie auta: zaokrąglone, półprzezroczyste tło, obwódka gradientowa (jasny lewy górny róg, ciemny środek,
+ * jasny prawy dolny; kolor wariantu bierze z [stroke]) i cienka linia światła przy górnej krawędzi. Bez rozmycia i bez cienia.
+ * Pełna, kryjąca obwódka (alarm, akcent) albo przycisk bez obwódki rysują się zwyczajnie.
+ */
+internal class GlassCarDrawable(private val fill: Int, private val stroke: Int, private val strokeW: Float, private val radius: Float) :
+    android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun draw(c: Canvas) {
+        val h = strokeW / 2f
+        rect.set(bounds.left + h, bounds.top + h, bounds.right - h, bounds.bottom - h)
+        val r = minOf(radius, rect.width() / 2f, rect.height() / 2f)
+        paint.style = Paint.Style.FILL; paint.shader = null; paint.color = fill
+        c.drawRoundRect(rect, r, r, paint)
+        if (strokeW <= 0f) return
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = strokeW
+        if (Color.alpha(stroke) < 255) {
+            val lightEdge = (Color.red(stroke) + Color.green(stroke) + Color.blue(stroke)) / 3 < 200   // jasny motyw: stalowa obwódka
+            val c1 = if (lightEdge) argb(242, 255, 255, 255) else argb(158, 255, 255, 255)
+            val c2 = if (lightEdge) argb(51, 255, 255, 255) else argb(13, 255, 255, 255)
+            val c3 = if (lightEdge) argb(115, 120, 140, 165) else argb(56, 255, 255, 255)
+            paint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+                intArrayOf(c1, c2, c3), floatArrayOf(0f, 0.48f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, r, r, paint)
+            paint.shader = null
+            // Światło przy górnej krawędzi
+            paint.strokeWidth = maxOf(1f, strokeW / 2f); paint.color = if (lightEdge) argb(217, 255, 255, 255) else argb(51, 255, 255, 255)
+            c.drawLine(rect.left + r, rect.top + strokeW, rect.right - r, rect.top + strokeW, paint)
+        } else {
+            paint.color = stroke
+            c.drawRoundRect(rect, r, r, paint)
+        }
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/**
+ * Szkło w aucie bez okienek: miękka płyta pod tekstem. Kilka warstw zaokrąglonego prostokąta zmniejszających się do środka,
+ * więc brzeg jest rozmyty i nie wygląda jak ramka, a etykiety mapy pod napisami nie prześwitują (odpowiednik glassPlate na telefonie).
+ */
+private const val SHOW_PLATE = false
+
+internal class GlassCarPlate(private val light: Boolean, private val radius: Float, private val density: Float) :
+    android.graphics.drawable.Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun draw(c: Canvas) {
+        // Płyta pod tekstem usunięta na życzenie (czarne tło): w aucie sam tekst i cyfry, czytelność daje cień napisów
+        if (!SHOW_PLATE) return
+        paint.style = Paint.Style.FILL
+        paint.color = if (light) argb(46, 255, 255, 255) else argb(36, 0, 0, 0)
+        for (i in 0..7) {
+            val inset = i * 3.5f * density
+            rect.set(bounds.left + inset, bounds.top + inset, bounds.right - inset, bounds.bottom - inset)
+            if (rect.width() <= 0f || rect.height() <= 0f) break
+            val r = minOf(radius + (7 - i) * 0f, rect.width() / 2f, rect.height() / 2f)
+            c.drawRoundRect(rect, r, r, paint)
+        }
+    }
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+    @Deprecated("Deprecated in Java") override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+}
+
+/** Szkło w aucie: cień pod każdym napisem w widoku i jego dzieciach (ciemny w ciemnym motywie, jasny w jasnym), czytelny wprost na mapie. */
+internal fun View.applyGlassTextShadow(light: Boolean, density: Float) {
+    if (this is android.widget.TextView) {
+        val col = if (light) argb(255, 255, 255, 255) else argb(255, 0, 0, 0)
+        if (shadowColor != col || shadowRadius == 0f) setShadowLayer(12f * density, 0f, 0f, col)   // dzień/noc zmienia kolor cienia
+    } else if (this is android.view.ViewGroup) {
+        for (i in 0 until childCount) getChildAt(i).applyGlassTextShadow(light, density)
+    }
+}
 
 internal class ChamferDrawable(private val fill: Int, private val stroke: Int, private val strokeW: Float, private val cut: Float) :
     android.graphics.drawable.Drawable() {
@@ -135,7 +229,8 @@ internal object CarDims {
 
 internal fun View.carPanel(density: Float, radiusDp: Float, fill: Int, stroke: Int, strokePx: Int) {
     background = carPanelBackground(density, radiusDp, fill, stroke, strokePx)
-    elevation = 12f * density
+    // Szkło: cień platformy prześwitywałby przez półprzezroczyste tło
+    elevation = if (CockpitMode.glass) 0f else 12f * density
 }
 
 /**
@@ -150,8 +245,9 @@ object MapFonts {
 
     private fun load(numbers: Boolean, weight: Int): Typeface? {
         val c = appContext ?: return null
-        if (!CockpitMode.amber) return null
-        val base = androidx.core.content.res.ResourcesCompat.getFont(c, if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk) ?: return null
+        if (!CockpitMode.amber && !CockpitMode.glass) return null
+        val base = androidx.core.content.res.ResourcesCompat.getFont(c,
+            if (CockpitMode.glass) R.font.inter_tight else if (numbers) R.font.big_shoulders_display else R.font.schibsted_grotesk) ?: return null
         return if (android.os.Build.VERSION.SDK_INT >= 28) Typeface.create(base, weight, false) else base
     }
 }
@@ -371,11 +467,12 @@ internal class CarTopCard(private val ctx: Context, private val density: Float) 
         limitSign.speedState = RoadRef.speedState(state.speedKmh, signLimit)
         limitSign.camera = signLimit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
         // W nawigacji miejsce na znak limitu jest zawsze zarezerwowane (INVISIBLE), żeby teksty nie zmieniały szerokości
-        limitSign.visibility = if (signLimit != null) View.VISIBLE else if (state.navigating) View.INVISIBLE else View.GONE
+        limitSign.visibility = if (CockpitMode.glass) View.GONE   // Szkło: znak stoi przy prędkości (CarTripPanel), jak na telefonie
+            else if (signLimit != null) View.VISIBLE else if (state.navigating) View.INVISIBLE else View.GONE
 
         fun show(distText: CharSequence?, headline: String, subline: String?, sign: Int, frac: Float, urgent: Boolean = false, kind: Int = 0) {
             dist.visibility = if (distText != null) View.VISIBLE else View.GONE
-            if (distText != null) { dist.text = distText; dist.textSize = if (compact) 30f else 44f }
+            if (distText != null) { dist.text = distText; dist.textSize = if (CockpitMode.glass) (if (compact) 36f else 62f) else (if (compact) 30f else 44f) }
             head.text = headline
             val ref = RoadRef.parse(headline)
             plaque.set(ref)
@@ -520,6 +617,8 @@ internal class SpeedGaugeView(ctx: Context) : View(ctx) {
 
 private const val SPEED_SP_2 = 86f
 private const val SPEED_SP_3 = 66f
+private const val SPEED_SP_2_GLASS = 140f
+private const val SPEED_SP_3_GLASS = 110f
 
 /** Dolny panel jak na telefonie: PRZYJAZD · prędkościomierz z limitem · DO CELU. */
 internal class CarTripPanel(ctx: Context, private val density: Float) {
@@ -534,6 +633,16 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
     private val distLabel = text(ctx, 22f, true)
     private val distValue = text(ctx, 46f, true)
     private val simLabel = text(ctx, 16f, true)
+    /** Szkło: podpis „km/h” pod dużą liczbą prędkości (zamiast łuku wokół niej). */
+    private val unitText = text(ctx, 20f, true)
+    /** Szkło: „Wys. 12 m” pod dystansem, jak na telefonie. */
+    private val altText = text(ctx, 24f, true).apply { visibility = View.GONE }
+    /** Szkło: znak limitu obok prędkości (jak na telefonie), nie w karcie manewru. */
+    private val limitSign = LimitSignView(ctx).apply { visibility = View.GONE }
+    private lateinit var gaugeBox: android.widget.FrameLayout
+    private lateinit var leftCol: LinearLayout
+    private lateinit var rightCol: LinearLayout
+    private var glassLayout: Boolean? = null
     val view = LinearLayout(ctx)
 
     private fun text(ctx: Context, sp: Float, bold: Boolean) = TextView(ctx).apply {
@@ -555,8 +664,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             v.forEach { addView(it) }
         }
         etaLabel.text = "PRZYJAZD"
-        val left = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
-        val gaugeBox = android.widget.FrameLayout(ctx).apply {
+        leftCol = col(etaLabel, etaClock, etaDur, simLabel, gravity = Gravity.START)
+        val left = leftCol
+        gaugeBox = android.widget.FrameLayout(ctx).apply {
             addView(gauge, android.widget.FrameLayout.LayoutParams(-1, -1))
             // Tekst w środku łuku: oba wiersze wycentrowane względem siebie (węższy nie ucieka w lewo)
             listOf(speedText).forEach {
@@ -568,8 +678,12 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
             // Ramka tekstu ma miejsce na descendery, więc same cyfry wypadają ok. 2,5 dp nad środkiem: korekta optyczna
             speedText.translationY = d * 2.5f
             addView(speedText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            unitText.text = "km/h"
+            unitText.visibility = View.GONE
+            addView(unitText, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.CENTER).apply { topMargin = (74 * d).toInt() })
         }
-        val right = col(distLabel, distValue, gravity = Gravity.END)
+        val right = col(distLabel, distValue, altText, gravity = Gravity.END)
+        rightCol = right
         // Pola na całą szerokość kolumny, tekst wyśrodkowany: dystans w prawo, ale nie przyklejony do krawędzi
         listOf(distLabel, distValue).forEach {
             it.gravity = Gravity.CENTER_HORIZONTAL
@@ -588,8 +702,9 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         pal = p
         view.carPanel(density, CarDims.PANEL_RADIUS_DP, p.card, p.outline, (CarDims.HAIRLINE_DP * density).toInt().coerceAtLeast(1))
         gauge.pal = p
-        listOf(etaLabel, distLabel, limitText, simLabel).forEach { it.setTextColor(p.sub) }
-        listOf(etaClock, distValue).forEach { it.setTextColor(p.text) }
+        listOf(etaLabel, distLabel, limitText, simLabel, unitText, altText).forEach { it.setTextColor(p.sub) }
+        distValue.setTextColor(p.text)
+        etaClock.setTextColor(if (CockpitMode.glass) p.sub else p.text)   // Szkło: „przyjazd 10:03” przygaszony jak na telefonie
         etaDur.setTextColor(p.accent)   // czas do celu w kolorze akcentu (jak na telefonie)
     }
 
@@ -599,18 +714,21 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         view.visibility = if (show) View.VISIBLE else View.GONE
         if (!show || p == null) return
         if (pal.light != light) applyPalette(CarPalette(light))
+        applyGlassLayout(CockpitMode.glass)
 
         // Przystanek pośredni (np. dodana stacja): czas i dystans DO NIEGO, jak na telefonie
         val stopDist = p.stopDistanceM
         val toStop = stopDist != null
         val timeMs = if (toStop) p.stopTimeMs else state.etaMs   // ten sam czas co w powiadomieniu i w hoście
         val distM = stopDist ?: p.remainingM
-        etaClock.text = arrivalClock(timeMs)
-        etaDur.text = formatDuration(timeMs)
+        etaClock.text = if (CockpitMode.glass) "przyjazd " + arrivalClock(timeMs) else arrivalClock(timeMs)
+        etaDur.text = if (CockpitMode.glass) smallUnit(formatDuration(timeMs)) else formatDuration(timeMs)
         // Kolor akcentu motywu bez utrudnień (jak na telefonie), czerwony z korkami
         etaDur.setTextColor(if (state.trafficHindrance) pal.danger else pal.accent)
         distLabel.text = if (toStop) "DO PUNKTU" else "DO CELU"
-        distValue.text = formatDistanceShort(distM)
+        distValue.text = if (CockpitMode.glass) smallUnit(formatDistanceShort(distM)) else formatDistanceShort(distM)
+        val alt = state.altitudeM
+        altText.text = if (alt != null) altitudeLabel(alt) else ""
         simLabel.text = if (state.simulate) "TEST" else ""
         simLabel.visibility = if (state.simulate) View.VISIBLE else View.GONE
 
@@ -621,6 +739,72 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         limitText.text = ""   // limit widać już na znaku u góry
         gauge.limit = limit
         gauge.invalidate()
+        limitSign.limit = limit
+        limitSign.speedState = RoadRef.speedState(speed, limit)
+        limitSign.camera = limit != null && state.hazardKind == "camera" && state.hazardDistanceM in 5.0..1200.0
+    }
+
+    /**
+     * Szkło: prędkość jako duża sama liczba z podpisem „km/h” (jak na telefonie), bez łuku wokół. Pozostałe style zostają
+     * przy prędkościomierzu z łukiem. Przełączane w locie, bo styl można zmienić przy podłączonym aucie.
+     */
+    private fun applyGlassLayout(glass: Boolean) {
+        if (glassLayout == glass) return
+        glassLayout = glass
+        val d = density
+        gauge.visibility = if (glass) View.GONE else View.VISIBLE
+        unitText.visibility = if (glass) View.VISIBLE else View.GONE
+        speedText.translationY = if (glass) -14f * d else 2.5f * d
+        // Układ jak na telefonie: prędkość + znak limitu · DO CELU · POZOSTAŁO (czas) z „przyjazd”, wszystko większe.
+        // Inne style: PRZYJAZD · prędkościomierz · DO CELU
+        view.removeAllViews()
+        leftCol.removeAllViews()
+        limitSign.visibility = if (glass) View.VISIBLE else View.GONE
+        if (glass) {
+            etaLabel.text = "POZOSTAŁO"
+            // Jak na telefonie: kolumny wyrównane do lewej, podpis nad dużą liczbą, pod nią drobniejsza linia
+            listOf(etaLabel, etaDur, etaClock, simLabel).forEach { it.gravity = Gravity.START; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            listOf(distLabel, distValue, altText).forEach { it.gravity = Gravity.START; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            leftCol.gravity = Gravity.START; rightCol.gravity = Gravity.START
+            altText.visibility = View.VISIBLE
+            etaLabel.textSize = 26f; distLabel.textSize = 26f
+            etaClock.textSize = 28f; etaDur.textSize = 66f; distValue.textSize = 66f
+            unitText.text = "KM/H"
+            listOf(etaLabel, etaDur, etaClock, simLabel).forEach { leftCol.addView(it) }
+            view.addView(gaugeBox, LinearLayout.LayoutParams((196 * d).toInt(), (176 * d).toInt()))
+            view.addView(limitSign, LinearLayout.LayoutParams((84 * d).toInt(), (84 * d).toInt()).apply { leftMargin = (4 * d).toInt() })
+            view.addView(android.view.View(view.context), LinearLayout.LayoutParams(0, 1, 1f))   // rozpycha: DO CELU i POZOSTAŁO po prawej
+            view.addView(rightCol, LinearLayout.LayoutParams((210 * d).toInt(), -2).apply { leftMargin = (24 * d).toInt() })
+            view.addView(leftCol, LinearLayout.LayoutParams((230 * d).toInt(), -2))
+        } else {
+            etaLabel.text = "PRZYJAZD"
+            altText.visibility = View.GONE
+            listOf(distLabel, distValue).forEach { it.gravity = Gravity.CENTER_HORIZONTAL; it.layoutParams = LinearLayout.LayoutParams(-1, -2) }
+            rightCol.gravity = Gravity.END
+            etaLabel.textSize = 22f; distLabel.textSize = 22f
+            etaClock.textSize = 42f; etaDur.textSize = 30f; distValue.textSize = 46f
+            unitText.text = "km/h"
+            listOf(etaLabel, etaClock, etaDur, simLabel).forEach { leftCol.addView(it) }
+            view.addView(leftCol, LinearLayout.LayoutParams((140 * d).toInt(), -2))
+            view.addView(gaugeBox, LinearLayout.LayoutParams((156 * d).toInt(), (156 * d).toInt()))
+            view.addView(rightCol, LinearLayout.LayoutParams((140 * d).toInt(), -2).apply { leftMargin = (8 * d).toInt() })
+        }
+        speedText.textSize = if (glass) (if (speedDigits == 3) SPEED_SP_3_GLASS else SPEED_SP_2_GLASS) else (if (speedDigits == 3) SPEED_SP_3 else SPEED_SP_2)
+    }
+
+    /** „11,9 km” → liczba duża, jednostka o połowę mniejsza (jak na telefonie). */
+    private fun smallUnit(t: String): CharSequence {
+        val sp = android.text.SpannableString(t)
+        var i = 0
+        while (i < t.length) {
+            if (t[i].isLetter()) {   // jednostka od pierwszej litery do końca; „1 h 05 min” zostaje w całości liczbą
+                var j = i
+                while (j < t.length && (t[j].isLetter())) j++
+                sp.setSpan(android.text.style.RelativeSizeSpan(0.5f), i, j, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                i = j
+            } else i++
+        }
+        return sp
     }
 
     private var shownSpeed = -1f
@@ -633,7 +817,8 @@ internal class CarTripPanel(ctx: Context, private val density: Float) {
         val digits = if (t.length >= 3) 3 else 2
         if (digits != speedDigits) {
             speedDigits = digits
-            speedText.textSize = if (digits == 3) SPEED_SP_3 else SPEED_SP_2
+            speedText.textSize = if (CockpitMode.glass) (if (digits == 3) SPEED_SP_3_GLASS else SPEED_SP_2_GLASS)
+                else (if (digits == 3) SPEED_SP_3 else SPEED_SP_2)
         }
     }
 

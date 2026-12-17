@@ -193,7 +193,6 @@ object NavSession {
     private var roadHazardJob: Job? = null
     private var weatherJob: Job? = null
     private val announcedRoadHazards = HashSet<String>()
-    private var lastGlareAnnounceMs = 0L
     private val avoidedClosures = mutableListOf<GeoPoint>()
 
     private var uiVisible = false
@@ -1632,19 +1631,7 @@ object NavSession {
             }
         }
 
-        // Słońce nisko w kierunku jazdy: pasek i jednorazowy komunikat co najwyżej raz na 20 minut
-        val loc = cur.location
-        if (s.roadWarnings && text == null && loc != null && cur.bearingKnown && (speed ?: 0) >= 30 &&
-            SunTimes.glaringAhead(System.currentTimeMillis(), loc.lat, loc.lon, cur.bearing)) {
-            text = "Słońce w oczy"
-            kind = "roadhazard"
-            dist = 0.0
-            val now = System.currentTimeMillis()
-            if (!justSpoke && now - lastGlareAnnounceMs > 20 * 60_000L) {
-                lastGlareAnnounceMs = now
-                say("Słońce świeci w oczy, zwolnij")
-            }
-        }
+        // „Słońce w oczy” usunięte (zbędne, zwłaszcza w pochmurne dni): SunTimes.glaringAhead nie jest już używane w jeździe
 
         // Korki, wypadki, roboty drogowe (TomTom)
         val inc = (cur.incidents + cur.ndwHazards).filter { it.alongM > along - 20 && it.alongM - along < 3000 }

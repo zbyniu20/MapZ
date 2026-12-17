@@ -50,7 +50,19 @@ object PlaceSearch {
             val placeNames = all.filter { key(it) == "place" }.map { nameOf(it) }.filter { it.isNotBlank() }.toSet()
             val kept = all.filterNot { key(it) == "boundary" && nameOf(it) in placeNames }
 
-            return kept.mapNotNull { parse(it) }
+            // Miejscowość i gmina o tej samej nazwie w promieniu ok. 3 km to ten sam cel: zostaje pierwszy wpis.
+            // Dotyczy tylko miejscowości i granic; sklepy i firmy o tej samej nazwie zostają wszystkie.
+            val out = ArrayList<Place>()
+            for (f in kept) {
+                val pl = parse(f) ?: continue
+                val areaLike = key(f) == "place" || key(f) == "boundary"
+                val dup = areaLike && out.any {
+                    it.name.equals(pl.name, ignoreCase = true) &&
+                        Math.abs(it.point.lat - pl.point.lat) < 0.03 && Math.abs(it.point.lon - pl.point.lon) < 0.045
+                }
+                if (!dup) out.add(pl)
+            }
+            return out
         }
     }
 

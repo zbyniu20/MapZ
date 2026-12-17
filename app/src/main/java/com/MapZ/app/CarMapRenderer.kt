@@ -82,6 +82,8 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
     private var presentation: Presentation? = null
     private var mapView: MapView? = null
     private var map: MapLibreMap? = null
+    /** Styl graficzny, z którym zbudowano ekran auta (zmiana w Ustawieniach przeładowuje mapę). */
+    private var appliedUiStyle: String? = null
     private var style: Style? = null
 
     // Nakładki na mapie
@@ -840,7 +842,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         MapFonts.appContext = carContext.applicationContext
         // Styl graficzny ustawiamy przed budową widoków (czcionki i kształty powstają w konstruktorach). Bez tego Android Auto
         // uruchomiony bez ekranu telefonu startował w stylu Klasycznym.
-        CockpitMode.amber = settings(force = true).uiStyle == "amber"
+        CockpitMode.applyStyle(settings(force = true).uiStyle); appliedUiStyle = settings(force = false).uiStyle
         val glow = EdgeGlowView(ctx).apply { color = CarPalette(false).danger }
         root.addView(glow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         edgeGlow = glow
@@ -1045,7 +1047,9 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val tl = tv.layoutParams as? FrameLayout.LayoutParams ?: return@let
             tl.leftMargin = leftBase
             tl.bottomMargin = lp.bottomMargin
-            tl.rightMargin = 0
+            // Szkło (jak telefon poziomo): prędkość z limitem po lewej, DO CELU i POZOSTAŁO po prawej, panel na całą szerokość
+            tl.rightMargin = if (CockpitMode.glass) margin else 0
+            tl.width = if (CockpitMode.glass) FrameLayout.LayoutParams.MATCH_PARENT else FrameLayout.LayoutParams.WRAP_CONTENT
             tv.layoutParams = tl
         }
         stationPrompt?.view?.let { pv ->
@@ -1108,7 +1112,7 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             vehicle != "arrow" -> CockpitMarker.vehicle(vehicle, 96)
             else -> CockpitMarker.puck(96)
         })
-        val haloHex = MapLayers.brandHex()
+        val haloHex = MapLayers.puckHex()
         st.getLayer("me-halo")?.setProperties(PropertyFactory.circleColor(haloHex))
         st.getLayer("me-halo-outer")?.setProperties(PropertyFactory.circleColor(haloHex))
             st.getLayer("route-line")?.setProperties(
@@ -1326,10 +1330,11 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
             val toNext = state.progress?.distanceToNextM ?: Double.MAX_VALUE
             val toCurve = state.progress?.let { p -> if (p.nextCurve != null) p.distanceToCurveM else null } ?: Double.MAX_VALUE
             val nearest = minOf(toNext, toCurve)
-            val roadZoom = rampZoomCap(roundaboutZoomCap(
-                laneJunctionZoom(roadClassZoom(state.speedKmh, state.progress?.speedLimitKmh, nearest), state.lanes, toNext),
-                state.progress?.nextInstruction?.sign
-            ), state.progress?.nextInstruction?.text)
+            val roadZoom = navRoadZoom(
+                state.speedKmh, state.progress?.speedLimitKmh, toNext, toCurve,
+                state.progress?.nextCurve?.verySharp == true, state.lanes,
+                state.progress?.nextInstruction?.sign, state.progress?.nextInstruction?.text
+            )
             val zoom = (roadZoom + CAR_ZOOM_OFFSET + zoomOffset).coerceIn(12.5, 20.5)
             val tilt = navTilt(state.speedKmh, nearest)
             val extraTop = if (area != null) area.height() * CAR_LOOKAHEAD_PAD else 0.0
@@ -1700,7 +1705,20 @@ class CarMapRenderer(private val carContext: CarContext) : DefaultLifecycleObser
         // Styl graficzny z Ustawień (Android Auto może działać bez uruchomionego ekranu telefonu).
         // Globalnego CockpitMode.light nie ruszamy: auto ma własny dzień/noc, a widoki auta dostają [light] wprost,
         // więc nie przestawiamy palety telefonu.
-        CockpitMode.amber = settings(force = false).uiStyle == "amber"
+        val uiStyle = settings(force = false).uiStyle
+        CockpitMode.applyStyle(uiStyle)
+        // Styl graficzny zmieniony w Ustawieniach przy podłączonym aucie: przeładuj mapę (paleta, warstwy, obrazy)
+        if (appliedUiStyle != uiStyle) {
+            val first = appliedUiStyle == null
+            appliedUiStyle = uiStyle
+            if (!first) map?.let { loadStyle(it) }
+        }
+        if (CockpitMode.glass) {
+            // Szkło bez okienek: cienie pod tekstem we wszystkich elementach HUD (nowe widoki, np. sloty wstęgi, też je dostaną)
+            val dens = topStack?.resources?.displayMetrics?.density ?: carScale
+            listOf(topCard?.view, altCard?.view, tripPanel?.view, curveCard?.view, cornerRibbon?.view, idlePanel?.view,
+                warnView, statusBanner?.view).forEach { it?.applyGlassTextShadow(light, dens) }
+        }
         overlayDirty = true     // karty mogły zmienić rozmiar albo widoczność: ponowne rozmieszczenie płytek
         topCard?.update(state, light)
         altCard?.update(state, light)

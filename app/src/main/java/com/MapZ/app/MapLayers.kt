@@ -31,8 +31,18 @@ object MapLayers {
         }
     }
 
-    /** Kolor akcentu na mapie: limonka (Klasyczny) albo bursztyn */
-    fun brandHex(): String = if (CockpitMode.amber) "#F6B53C" else "#A8DD24"
+    /** Kolor akcentu na mapie: limonka (Klasyczny), bursztyn albo pomarańcz Szkła */
+    fun brandHex(): String = when {
+        CockpitMode.amber -> "#F6B53C"
+        CockpitMode.glass -> "#FF7A1A"
+        else -> "#A8DD24"
+    }
+
+    /** Kolor poświaty i koła dokładności wokół znacznika pozycji: w Szkle niebieski (jak strzałka), inaczej akcent stylu. */
+    fun puckHex(): String = when {
+        CockpitMode.glass -> if (CockpitMode.light) "#0EA5E9" else "#38BDF8"
+        else -> brandHex()
+    }
 
 
     // Darmowe style mapy bez klucza API (OpenFreeMap, dane OpenStreetMap)
@@ -385,13 +395,18 @@ object MapLayers {
         // Bez ostrej obwódki, cienia i błysków: ma wyglądać jak oznakowanie, nie jak naklejka.
         // lineMetrics jest potrzebne do gradientu wzdłuż linii.
         style.addSource(GeoJsonSource(MAN_LINE_SOURCE, GeoJsonOptions().withLineMetrics(true)))
+        // Dywan manewru: limonka (Cockpit, Bursztyn) albo pomarańcz Szkła (jak karta manewru)
+        val manHex = if (CockpitMode.glass) "#FF7A1A" else "#96CC1E"
+        val manR = if (CockpitMode.glass) 255 else 150
+        val manG = if (CockpitMode.glass) 122 else 204
+        val manB = if (CockpitMode.glass) 26 else 30
         val isBody = Expression.eq(Expression.geometryType(), Expression.literal("LineString"))
         val isHead = Expression.eq(Expression.geometryType(), Expression.literal("Polygon"))
         fun fade(alphaMax: Double) = Expression.interpolate(
             Expression.linear(), Expression.lineProgress(),
-            Expression.stop(0.0, Expression.rgba(150, 204, 30, 0.0)),
-            Expression.stop(0.55, Expression.rgba(150, 204, 30, alphaMax * 0.85)),
-            Expression.stop(1.0, Expression.rgba(150, 204, 30, alphaMax))
+            Expression.stop(0.0, Expression.rgba(manR, manG, manB, 0.0)),
+            Expression.stop(0.55, Expression.rgba(manR, manG, manB, alphaMax * 0.85)),
+            Expression.stop(1.0, Expression.rgba(manR, manG, manB, alphaMax))
         )
         style.addLayer(
             LineLayer("man-soft", MAN_LINE_SOURCE).withProperties(
@@ -413,7 +428,7 @@ object MapLayers {
         )
         style.addLayer(
             LineLayer("man-head-soft", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineColor(manHex),
                 PropertyFactory.lineOpacity(0.40f),
                 PropertyFactory.lineWidth(8f),
                 PropertyFactory.lineBlur(5f),
@@ -422,13 +437,13 @@ object MapLayers {
         )
         style.addLayer(
             FillLayer("man-head-fill", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.fillColor("#96CC1E"),
+                PropertyFactory.fillColor(manHex),
                 PropertyFactory.fillOpacity(0.93f)
             ).also { it.setFilter(isHead) }   // bez filtra wypełniałaby też linię pasa jako wielokąt
         )
         style.addLayer(
             LineLayer("man-head-edge", MAN_LINE_SOURCE).withProperties(
-                PropertyFactory.lineColor("#96CC1E"),
+                PropertyFactory.lineColor(manHex),
                 PropertyFactory.lineOpacity(0.93f),
                 PropertyFactory.lineWidth(4f),
                 PropertyFactory.lineBlur(1.2f),

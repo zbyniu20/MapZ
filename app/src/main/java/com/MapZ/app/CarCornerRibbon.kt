@@ -2,6 +2,7 @@ package com.MapZ.app
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
@@ -115,7 +116,7 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
         this.near = near
         corner = c
         distanceM = distM
-        background = carPanelBackground(d, 14f, pal.card, if (dangerous) pal.danger else pal.outline, (if (dangerous) 3 else 2) * d.toInt().coerceAtLeast(1))
+        background = carPanelBackground(d, 14f, pal.card, if (dangerous && !CockpitMode.glass) pal.danger else pal.outline, (if (dangerous && !CockpitMode.glass) 3 else 2) * d.toInt().coerceAtLeast(1))
         contentDescription = "${if (c.left) "Lewy" else "Prawy"} zakręt, ostrość ${c.severity}, za ${distText(distM)}"
         invalidate()
     }
@@ -160,22 +161,38 @@ private class CornerSlot(ctx: Context, private val d: Float) : View(ctx) {
             val t = theta * i / steps
             path.lineTo(startX + sign * (r * (1 - cos(t))).toFloat(), startY - l1 - (r * sin(t)).toFloat())
         }
+        // Szkło bez płyty pod spodem: ciemna (w jasnym motywie jasna) obwiednia pod łukiem, żeby ikona była wyraźna na mapie
+        val glass = CockpitMode.glass
+        val halo = if (textColor == Color.WHITE) Color.argb(235, 0, 0, 0) else Color.argb(235, 255, 255, 255)
+        if (glass) {
+            val keep = stroke.color
+            stroke.color = halo; stroke.strokeWidth = sw + 5f * d
+            canvas.drawPath(path, stroke)
+            stroke.color = keep; stroke.strokeWidth = sw
+        }
         canvas.drawPath(path, stroke)
         // Grot na końcu łuku, w kierunku jazdy po zakręcie
         val ex = startX + sign * spanX
         val ey = startY - l1 - (r * sin(theta)).toFloat()
         val hx = sign * sin(theta).toFloat(); val hy = -cos(theta).toFloat()
         val ah = sw * 1.5f
-        fill.color = tone
         path.rewind()
         path.moveTo(ex + hx * ah * 1.3f, ey + hy * ah * 1.3f)
         path.lineTo(ex - hy * ah + hx * 0.1f, ey + hx * ah + hy * 0.1f)
         path.lineTo(ex + hy * ah + hx * 0.1f, ey - hx * ah + hy * 0.1f)
         path.close()
+        if (glass) {
+            fill.color = halo
+            stroke.color = halo; stroke.strokeWidth = 4f * d
+            canvas.drawPath(path, stroke)   // obwiednia grotu
+            stroke.color = tone; stroke.strokeWidth = sw
+        }
+        fill.color = tone
         canvas.drawPath(path, fill)
         // Cyfra ostrości
         digit.color = tone
         digit.textSize = h * 0.5f
+        if (glass) { digit.setShadowLayer(10f * d, 0f, 0f, halo); dist.setShadowLayer(10f * d, 0f, 0f, halo) }
         canvas.drawText(c.severity.toString(), w * 0.74f, y0 + iconH * 0.86f, digit)
         // Odległość
         dist.color = textColor
