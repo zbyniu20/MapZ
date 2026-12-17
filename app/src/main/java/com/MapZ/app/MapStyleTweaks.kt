@@ -74,6 +74,29 @@ object MapStyleTweaks {
         label = "#B5BDC9", halo = "#12161C", waterLabel = "#44586E"
     )
 
+    /**
+     * Szkło, noc (motocockpit_dark.json, sekcja map): chłodny granat, wyraźna woda i zieleń (Holandia: kanały, łąki, wały),
+     * drogi cienkie i neutralne z ciemną obwódką, budynki ciche, żeby trasa (cyjan/pomarańcz) i panele były na pierwszym planie.
+     */
+    private val GLASS_NIGHT = Palette(
+        background = "#121922",
+        water = "#16384D", waterway = "#1E465C",
+        landcover = "#20392F", building = "#2A3441",
+        major = "#8A97A6", mid = "#6E7B8A", minor = "#515D6B",
+        casing = "#0D131A", casingMajor = "#0D131A", faint = "#38434F",
+        label = "#CBD4DF", halo = "#121922", waterLabel = "#5E93B3"
+    )
+
+    /** Szkło, dzień (motocockpit_light.json): chłodne tło, łagodny błękit wody i świeża zieleń, białe drogi z cienką szarą obwódką. */
+    private val GLASS_DAY = Palette(
+        background = "#E2E8F0",
+        water = "#8CC4EE", waterway = "#7DB9E8",
+        landcover = "#CBE0B5", building = "#CDD4DE",
+        major = "#FFFFFF", mid = "#FFFFFF", minor = "#F6F8FB",
+        casing = "#A9B6C6", casingMajor = "#94A3B8", faint = "#E8EDF3",
+        label = "#1E293B", halo = "#F1F5F9", waterLabel = "#2F6DA3"
+    )
+
     private var declutterStyle: Style? = null
     private val origFilters = HashMap<String, Expression?>()
 
@@ -205,7 +228,10 @@ object MapStyleTweaks {
     }
 
     fun apply(style: Style, styleName: String, car: Boolean = false) {
-        val p = if (styleName == "dark") (if (car) NIGHT_CAR else NIGHT) else DAY
+        // Szkło: własne palety dla telefonu; ekran auta zostaje na dotychczasowej palecie do segmentu 8
+        val glass = CockpitMode.glass && !car
+        val p = if (styleName == "dark") (if (car) NIGHT_CAR else if (glass) GLASS_NIGHT else NIGHT)
+        else (if (glass) GLASS_DAY else DAY)
         try { addPoiIcons(style, styleName == "dark", p.background) } catch (e: Exception) { logIgnored("MapStyleTweaks", e) }
         // Ekran auta: duże jednolite pola (tło, woda) dostają ledwie widoczną fakturę, a tereny zielone cienkie obrysy pól
         val texBg = TEX_BG + p.background
@@ -280,7 +306,7 @@ object MapStyleTweaks {
                             } else {
                                 layer.setProperties(PropertyFactory.lineColor(roadColors(p)))
                             }
-                            roadWidth(id)?.let { layer.setProperties(PropertyFactory.lineWidth(it)) }
+                            roadWidth(id, glass)?.let { layer.setProperties(PropertyFactory.lineWidth(it)) }
                         }
                         if (layer.sourceLayer == "waterway") {
                             layer.setProperties(PropertyFactory.lineColor(p.waterway))
@@ -419,11 +445,12 @@ object MapStyleTweaks {
      * Grubość linii po zoomie dla autostrad, dróg krajowych i głównych (ok. 25% więcej niż bazowy styl), także obwódek (+2 px).
      * Pozostałe klasy zostają ze stylem bazowym. Łączniki (link) są cieńsze.
      */
-    private fun roadWidth(id: String): Expression? {
+    private fun roadWidth(id: String, glass: Boolean = false): Expression? {
         val major = id.contains("motorway") || id.contains("trunk") || id.contains("primary")
         if (!major) return null
-        val k = (if (id.contains("link")) 0.6f else 1f) * (if (id.contains("primary") && !id.contains("trunk")) 0.8f else 1f)
-        val extra = if (id.contains("casing")) 2f else 0f
+        // Szkło: cieńsze drogi (ok. 80%) i tylko cienka obwódka (+0,8 px zamiast +2 px)
+        val k = (if (id.contains("link")) 0.6f else 1f) * (if (id.contains("primary") && !id.contains("trunk")) 0.8f else 1f) * (if (glass) 0.8f else 1f)
+        val extra = if (id.contains("casing")) (if (glass) 0.8f else 2f) else 0f
         return Expression.interpolate(
             Expression.exponential(1.4f), Expression.zoom(),
             Expression.stop(6, 0.6f * k + extra * 0.3f),

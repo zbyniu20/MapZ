@@ -2470,13 +2470,18 @@ fun MapScreen(mapView: MapView) {
                 // na mapie i etykiety ulic prześwitywały pod cyframi
                 val plateau = CockpitMode.light && glassFrameless
                 val sc = GlassTokens.scrim
+                // Ekran poziomy ma tylko ok. 400-450 dp wysokości: stałe 400 + 270 dp zakrywało całą mapę, więc zaciemnienie
+                // dostaje górny limit jako ułamek wysokości ekranu
+                val screenH = LocalConfiguration.current.screenHeightDp.dp
+                val topH = minOf(if (plateau) 400.dp else 330.dp, screenH * 0.45f)
+                val botH = minOf(if (plateau) 270.dp else 170.dp, screenH * 0.30f)
                 Box(
-                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(if (plateau) 400.dp else 330.dp)
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(topH)
                         .background(if (plateau) Brush.verticalGradient(0f to sc, 0.6f to sc.copy(alpha = sc.alpha * 0.95f), 1f to Color.Transparent)
                             else Brush.verticalGradient(listOf(sc, Color.Transparent)))
                 )
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(if (plateau) 270.dp else 170.dp)
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(botH)
                         .background(if (plateau) Brush.verticalGradient(0f to Color.Transparent, 0.4f to sc.copy(alpha = sc.alpha * 0.92f), 1f to sc)
                             else Brush.verticalGradient(listOf(Color.Transparent, sc)))
                 )
