@@ -50,6 +50,7 @@ internal class NavView(private val src: State<NavSession.State>) {
     val recordedCount: Int by derivedStateOf { src.value.recordedCount }
     val finishedRecording: List<Pair<GeoPoint, Long>>? by derivedStateOf { src.value.finishedRecording }
     val curveSeries: CurveSeries? by derivedStateOf { src.value.curveSeries }
+    val corners: List<Corner> by derivedStateOf { src.value.corners }
     val altitudeM: Double? by derivedStateOf { src.value.altitudeM }
     val lanes: List<Lane>? by derivedStateOf { src.value.lanes }
     val altOffer: NavSession.AltOffer? by derivedStateOf { src.value.altOffer }

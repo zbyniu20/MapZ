@@ -2599,6 +2599,7 @@ fun MapScreen(mapView: MapView) {
                                         recordedM = nav.recordedM,
                                         onRecord = { NavSession.toggleRecording() },
                                         curveSeries = nav.curveSeries,
+                                        corners = nav.corners,
                                         altitudeM = nav.altitudeM,
                                         lanes = nav.lanes,
                                         altSavingMin = nav.altOffer?.savingMin,

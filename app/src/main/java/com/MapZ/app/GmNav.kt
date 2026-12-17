@@ -368,6 +368,7 @@ fun GmNavigationOverlay(
     recordedM: Double = 0.0,
     onRecord: () -> Unit = {},
     curveSeries: CurveSeries? = null,
+    corners: List<Corner> = emptyList(),
     altitudeM: Double? = null,
     lanes: List<Lane>? = null,
     altSavingMin: Int? = null,
@@ -487,13 +488,29 @@ fun GmNavigationOverlay(
             // dopiero potem pasek zakrętów. Dzięki temu stos u góry nie zasłania drogi.
             val warningShown = (limit != null && speedKmh != null && speedKmh > limit + 20) ||
                 (hazardText != null && hazardKind != "curve")
-            if (!land && curveSeries != null && !arrived && curveSeries.distanceM <= 400.0 && lanes == null && !warningShown) {
-                CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
+            // Szkło: wstęga zakrętów jak w aucie (kolejne zakręty trasy); inaczej, albo gdy zakrętów z geometrii brak, karta serii
+            val ribbonAlong = progress?.alongM
+            val ribbonOn = glassFrameless && !arrived && ribbonAlong != null && CornerAhead.upcoming(corners, ribbonAlong).isNotEmpty()
+            if (!land && !arrived && lanes == null && !warningShown) {
+                if (ribbonOn && ribbonAlong != null) {
+                    CornerRibbon(corners, ribbonAlong, vertical = true)
+                } else if (curveSeries != null && curveSeries.distanceM <= 400.0) {
+                    CurveStrip(curveSeries, speedKmh, Modifier.fillMaxWidth())
+                }
             }
         }
 
         // ---------- Poziomo: ostrzeżenia po stronie mapy, obok lewej kolumny (nigdy pod dolnym panelem) ----------
         if (land) {
+            val landAlong = progress?.alongM
+            val landRibbon = glassFrameless && !arrived && landAlong != null && CornerAhead.upcoming(corners, landAlong).isNotEmpty()
+            // Szkło: wstęga zakrętów przy prawej krawędzi, od góry (jak w aucie), z lewej strony kolumny przycisków
+            if (landRibbon && landAlong != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).windowInsetsPadding(cutout).statusBarsPadding()
+                        .padding(end = 84.dp, top = 60.dp)
+                ) { CornerRibbon(corners, landAlong, vertical = false) }
+            }
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -506,7 +523,7 @@ fun GmNavigationOverlay(
             ) {
                 WarningBanners(limit, speedKmh, arrived, hazardText, hazardKind, hazardDistanceM, true, c)
                 // Poziomo seria zakrętów jak w aucie: od 500 m, niezależnie od pasów i ostrzeżeń (stoi pod ostrzeżeniem, nie zasłania karty)
-                if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0) {
+                if (curveSeries != null && !arrived && curveSeries.distanceM <= 500.0 && !landRibbon) {
                     CurveStrip(curveSeries, speedKmh, Modifier.widthIn(max = 440.dp))
                 }
             }
