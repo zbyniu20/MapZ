@@ -2228,7 +2228,7 @@ fun MapScreen(mapView: MapView) {
     LaunchedEffect(nav.navigating, followMode, freeCam, topStackPx, cutoutLeftPx, settings.panelSize) {
         snapshotFlow { FollowInputs(nav.location, nav.bearing, nav.bearingKnown, nav.accuracyM, nav.speedKmh, nav.progress) }
             .collectLatest { inputs ->
-        val loc = inputs.location ?: return@collectLatest
+            val loc = inputs.location ?: return@collectLatest
             if (!nav.navigating) {
                 // Ruch swobodny: znacznik jedzie płynnie między odczytami od ok. 7,6 km/h (histereza w SmoothFollower), a na postoju
                 // stoi w martwej strefie (dryf GPS go nie rusza). Czubek strzałki pokazuje kierunek jazdy, a gdy kierunek jest

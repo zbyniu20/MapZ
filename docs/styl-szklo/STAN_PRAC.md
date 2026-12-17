@@ -1,6 +1,6 @@
 # Szkło: stan prac i instrukcja dla następcy
 
-Stan na 2026-12-17, gałąź `claude/nifty-goodall-4x8o83`, PR #18 do `main` (otwarty, niezmergowany). Wersja **1.5.29 (kod 65) uznana przez użytkownika za gotową do Play**; ten plik i podbicie do 1.5.30 (kod 66) to osobny commit dokumentacyjny (bez zmian w kodzie aplikacji).
+Stan na 2026-12-17, gałąź `claude/nifty-goodall-4x8o83`, PR #18 do `main` (otwarty, niezmergowany). Wersja **1.5.29 (kod 65) uznana przez użytkownika za gotową do Play**; ten plik i podbicie do 1.5.30 (kod 66), potem 1.5.31 (kod 67) z poprawkami lintu (themes.xml targetApi, wcięcie w MapScreen) to osobny commit dokumentacyjny (bez zmian w kodzie aplikacji).
 
 **Segmenty 1-9 stylu Szkło są zrobione.** Zostały: poprawki wymienione niżej i warstwa inteligentna (segmenty 10-14 z `INSTRUKCJA.md`), dopiero po zgodzie użytkownika. Najpierw przeczytaj ten plik, potem `INSTRUKCJA.md`. Specyfikacja kolorów: `motocockpit_dark.json` i `motocockpit_light.json` (ten sam folder).
 

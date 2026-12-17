@@ -7,7 +7,7 @@
     <style name="Theme.MotoNav" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/mapz_splash_bg</item>
         <!-- Aplikacja sama przełącza dzień/noc: system nie może jej przyciemniać na siłę ("Przyciemnij więcej aplikacji") -->
-        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <!-- Android 16+: przy włączonym "Przyciemnij więcej aplikacji" system odwraca kolory każdej aplikacji z jasnym motywem
              (ignoruje forceDarkAllowed). MapZ ma własny tryb dzień/noc, więc zgłasza motyw jako nie-jasny. -->
         <item name="android:isLightTheme" tools:targetApi="29">false</item>
@@ -17,7 +17,7 @@
          ale zgłaszany jako nie-jasny, żeby "Przyciemnij więcej aplikacji" nie odwracało kart i plakietek w aucie.
          Jasny i ciemny wygląd paneli wybiera sama aplikacja (CarPalette). -->
     <style name="Theme.MotoNav.CarPresentation" parent="android:Theme.Material.Light.Dialog.Presentation">
-        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <item name="android:isLightTheme" tools:targetApi="29">false</item>
     </style>
 </resources>
